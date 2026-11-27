@@ -1,0 +1,241 @@
+{
+  "julia": "1.13.4",
+  "sysimage": "standard",
+  "backend": "cpu",
+  "profile": "cal2/profiles/simulator/cpu.yaml",
+  "instrument_commit": "66a072d",
+  "controlled_versions": {
+    "PipeWireAORTC": {
+      "version": "0.7.35",
+      "commit": "80136bb5acc25bd0602d60c547465c5ecaa12b0e",
+      "tree": "624d7f0fceabfa67a2fdb32e5362d7bec726d900"
+    },
+    "AdaptiveOpticsSimPipeWireHIL": {
+      "version": "0.5.11",
+      "commit": "f3acefe280b3310dfdb95fb467f0f4836d23c4e5",
+      "tree": "a7d97d6e7434d9cf1e48030dcaba284bb0c16cdc"
+    }
+  },
+  "unchanged_manifest_entries": 189,
+  "baseline": {
+    "rtc": "0.7.35",
+    "hil": "0.5.11",
+    "start_to_held_ready_s": 332.43807738204487,
+    "from_running_to_clean_quit_s": 10.62,
+    "synthetic_warmup_elapsed_s": 295.89963,
+    "manifest_sha256": "0db7a08195a4a9ade1232e6e0b2bf05358b60c12d9b80e3f269c5c0d6554e8d3"
+  },
+  "candidate_manifest_sha256": "b939f43ebbeebacba55767007f2bedee8a648926cd4f1863d1c5c39839e1ac47",
+  "trials": [
+    {
+      "trial": "manager-one",
+      "start_to_held_ready_s": 39.423667675,
+      "invocation": "6060762c113543c19bb534b6415c193e",
+      "mediasession_pid": 797114,
+      "source_journal": [
+        {
+          "monotonic_us": 653842530052,
+          "message": "Starting pipewireao-owner-6060762c113543c19bb534b6415c193e-simulator.service - PipeWireAO owner simulator..."
+        },
+        {
+          "monotonic_us": 653842565944,
+          "message": "Started pipewireao-owner-6060762c113543c19bb534b6415c193e-simulator.service - PipeWireAO owner simulator."
+        },
+        {
+          "monotonic_us": 653857506230,
+          "message": "\u250c Info: Preparing optical model"
+        },
+        {
+          "monotonic_us": 653859425417,
+          "message": "\u250c Info: Optical model prepared"
+        },
+        {
+          "monotonic_us": 653871019801,
+          "message": "\u250c Info: Preparing optical transport"
+        },
+        {
+          "monotonic_us": 653871379801,
+          "message": "\u250c Info: Optical transport prepared"
+        }
+      ],
+      "mode": "manager",
+      "from_running_to_clean_quit_s": 5.050399932,
+      "admitted": true,
+      "open_held_ready_and_running": true,
+      "cleanup_pid": 797114,
+      "systemd_stop": true,
+      "cleanup_complete": true,
+      "systemd_result": "success"
+    },
+    {
+      "trial": "live-one",
+      "start_to_held_ready_s": 40.285620454,
+      "invocation": "772debbbe9fd464bb060b0aadc1d0d05",
+      "mediasession_pid": 798531,
+      "source_journal": [
+        {
+          "monotonic_us": 653898107473,
+          "message": "Starting pipewireao-owner-772debbbe9fd464bb060b0aadc1d0d05-simulator.service - PipeWireAO owner simulator..."
+        },
+        {
+          "monotonic_us": 653898153299,
+          "message": "Started pipewireao-owner-772debbbe9fd464bb060b0aadc1d0d05-simulator.service - PipeWireAO owner simulator."
+        },
+        {
+          "monotonic_us": 653909970969,
+          "message": "\u250c Info: Preparing optical model"
+        },
+        {
+          "monotonic_us": 653911859452,
+          "message": "\u250c Info: Optical model prepared"
+        },
+        {
+          "monotonic_us": 653926868324,
+          "message": "\u250c Info: Preparing optical transport"
+        },
+        {
+          "monotonic_us": 653927164821,
+          "message": "\u250c Info: Optical transport prepared"
+        }
+      ],
+      "mode": "live",
+      "from_running_to_clean_quit_s": 6.752772747,
+      "admitted": true,
+      "open_held_ready_and_running": true,
+      "cleanup_pid": 798531,
+      "systemd_stop": true,
+      "cleanup_complete": true,
+      "systemd_result": "success",
+      "open_after_live_priming": true,
+      "live_pupil": {
+        "pupils_committed": 40,
+        "cadence_model_ns": 500000,
+        "packet_sha256": "46f37bc3997bd3afe40ce245f48237917998825298d39469060b4f4ee75cd33d",
+        "publisher": {
+          "domain": "abe54f82cee8d89bcc4e8e3a55c47d6e",
+          "sample_count": 40,
+          "wall_interval_ns": 250000000,
+          "transport": {
+            "pending": false,
+            "dropped": 0,
+            "gaps": 0,
+            "rejected": 0,
+            "failed": false
+          }
+        },
+        "service_start_to_first_pupil_release_s": 72.824350522
+      },
+      "outputs": {
+        "llowfs": {
+          "first_usable_camera_sequence": 1,
+          "exposure_ns": 2000000,
+          "last_input_sequence": 4,
+          "model_coverage_end_ns": 2000000,
+          "first_pupil_to_observed_usable_product_s": 175.450067979,
+          "service_start_to_observed_usable_product_s": 248.274418501,
+          "first_pupil_to_camera_s": 175.398109807,
+          "modal_residual_max_abs": 1.3318339e-06,
+          "physical_offset_max_abs": 0.0
+        },
+        "scc": {
+          "first_usable_camera_sequence": 2,
+          "exposure_ns": 10000000,
+          "last_input_sequence": 40,
+          "model_coverage_end_ns": 20000000,
+          "first_pupil_to_observed_usable_product_s": 1196.812622452,
+          "service_start_to_observed_usable_product_s": 1269.636972974,
+          "first_pupil_to_camera_s": 1196.768239283,
+          "modal_residual_max_abs": 5.864213e-07,
+          "physical_offset_max_abs": 0.0,
+          "pair_status": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "trial": "native-one",
+      "start_to_held_ready_s": 29.581236315,
+      "invocation": "cdb29fb430c34975b7a2c4703ca9b94e",
+      "mediasession_pid": 825052,
+      "source_journal": [
+        {
+          "monotonic_us": 655177031468,
+          "message": "Starting pipewireao-owner-cdb29fb430c34975b7a2c4703ca9b94e-simulator.service - PipeWireAO owner simulator..."
+        },
+        {
+          "monotonic_us": 655177069463,
+          "message": "Started pipewireao-owner-cdb29fb430c34975b7a2c4703ca9b94e-simulator.service - PipeWireAO owner simulator."
+        },
+        {
+          "monotonic_us": 655186039057,
+          "message": "\u250c Info: Preparing optical model"
+        },
+        {
+          "monotonic_us": 655187312128,
+          "message": "\u250c Info: Optical model prepared"
+        },
+        {
+          "monotonic_us": 655196917828,
+          "message": "\u250c Info: Preparing optical transport"
+        },
+        {
+          "monotonic_us": 655197169907,
+          "message": "\u250c Info: Optical transport prepared"
+        }
+      ],
+      "mode": "native",
+      "from_running_to_clean_quit_s": 3.921544964,
+      "admitted": true,
+      "open_held_ready_and_running": true,
+      "cleanup_pid": 825052,
+      "systemd_stop": false,
+      "cleanup_complete": true,
+      "systemd_result": "success"
+    },
+    {
+      "trial": "managed-failure",
+      "start_to_held_ready_s": 27.953955461,
+      "invocation": "6e99c449111446079bb63ff75dfab5ec",
+      "mediasession_pid": 825763,
+      "source_journal": [
+        {
+          "monotonic_us": 655219688076,
+          "message": "Starting pipewireao-owner-6e99c449111446079bb63ff75dfab5ec-simulator.service - PipeWireAO owner simulator..."
+        },
+        {
+          "monotonic_us": 655219713806,
+          "message": "Started pipewireao-owner-6e99c449111446079bb63ff75dfab5ec-simulator.service - PipeWireAO owner simulator."
+        },
+        {
+          "monotonic_us": 655228579671,
+          "message": "\u250c Info: Preparing optical model"
+        },
+        {
+          "monotonic_us": 655229867190,
+          "message": "\u250c Info: Optical model prepared"
+        },
+        {
+          "monotonic_us": 655239198041,
+          "message": "\u250c Info: Preparing optical transport"
+        },
+        {
+          "monotonic_us": 655239438632,
+          "message": "\u250c Info: Optical transport prepared"
+        },
+        {
+          "monotonic_us": 655244977721,
+          "message": "Stopping pipewireao-owner-6e99c449111446079bb63ff75dfab5ec-simulator.service - PipeWireAO owner simulator..."
+        },
+        {
+          "monotonic_us": 655245252890,
+          "message": "Stopped pipewireao-owner-6e99c449111446079bb63ff75dfab5ec-simulator.service - PipeWireAO owner simulator."
+        }
+      ],
+      "systemd_result": "signal",
+      "cleanup_pid": 826183,
+      "cleanup_complete": true,
+      "phase": "failed"
+    }
+  ]
+}
