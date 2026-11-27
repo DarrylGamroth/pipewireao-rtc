@@ -158,7 +158,7 @@ end
     @test occursin("\"--sysimage=/image/100%% \$\$rc.so\"", with_image)
     @test occursin("\"--threads=1,0\"", with_image)
     @test occursin("\"--\" -c %t/pipewireao-session-%i/\${INVOCATION_ID}/rtc/rtc.conf", with_image)
-    @test occursin("ExecStop=\"/launcher\" stop --unit", with_image)
+    @test occursin("ExecStop=\"/launcher\" request-stop --runtime-root", with_image)
     older_template = replace(template, I.INSTALLED_COMMAND => "@RTC_COMMAND@")
     legacy_template = replace(older_template, "@RTC_COMMAND@" => "@RTC_EXECUTABLE@")
     @test I.installed_unit(legacy_template, spec; launcher = "/launcher", package = "/app",
@@ -415,7 +415,8 @@ end
         sealed = I.installed_launcher(julia; environment = project, legacy = true)
         write(client, sealed)
         chmod(client, 0o755)
-        strict = I.installed_launcher(julia; environment = project, installed_cache = true)
+        strict = I.installed_launcher(julia; environment = project, installed_cache = true,
+            cooperative_stop = true)
         hook = I.install_service_launcher!(client, strict)
         @test hook != client && read(client, String) == sealed
         @test I.install_service_launcher!(hook, strict) == hook
@@ -457,8 +458,8 @@ end
         stop = hook_command(managed_unit, "ExecStop=")
         cleanup = hook_command(managed_unit, "ExecStopPost=")
         direct_stop = hook_command(direct_unit, "ExecStop=")
-        @test stop.exec == [hook, "stop", "--unit", unit, "--runtime-root", runtime]
-        @test direct_stop.exec == [stop.exec; "--direct"]
+        @test stop.exec == [hook, "request-stop", "--runtime-root", runtime]
+        @test direct_stop.exec == stop.exec
         @test cleanup.exec == [
             hook, "cleanup", "--invocation", invocation, "--runtime-root", runtime,
             "--source-role", "detector",
@@ -469,10 +470,11 @@ end
             [launch.S.ExecCommand(hook, retire.exec, false)], request,
         )
         stop_record = launch.S.ExecCommand(hook, direct_stop.exec, false)
-        @test launch.stop_hook_valid([stop_record], request; direct = true)
+        @test launch.stop_hook_valid([stop_record], request; cooperative = true)
         legacy_request = launch.Request(project, "/sdk", unit, client, runtime)
-        @test !launch.stop_hook_valid([stop_record], legacy_request; direct = true)
-        older_template = replace(template(""), I.INSTALLED_COMMAND => "@RTC_COMMAND@")
+        @test !launch.stop_hook_valid([stop_record], legacy_request; cooperative = true)
+        older_template = replace(template(""), I.INSTALLED_COMMAND => "@RTC_COMMAND@",
+            "request-stop --runtime-root" => "stop --unit %n --runtime-root")
         older_unit = render(older_template; launcher = client)
         historical_stop = hook_command(older_unit, "ExecStop=")
         @test historical_stop.exec[1] == client
@@ -489,7 +491,7 @@ end
             end
             rm(joinpath(shared, "compiled"); recursive = true)
             @test read(service, String) == config
-            for command in (stop, direct_stop, cleanup)
+            for command in (cleanup, retire)
                 @test read(command, String) == join(command.exec[2:end], '\n')
             end
             @test !isdir(joinpath(shared, "compiled"))
@@ -499,8 +501,11 @@ end
             cache = joinpath(project, science.RTC_CACHE_DIRECTORY)
             rm(cache; recursive = true)
             @test !success(pipeline(service; stdout = devnull, stderr = devnull))
-            for command in (stop, direct_stop, cleanup)
+            for command in (cleanup, retire)
                 @test !success(pipeline(command; stdout = devnull, stderr = devnull))
+            end
+            for command in (stop, direct_stop)
+                @test success(addenv(command, "INVOCATION_ID" => invocation, "MAINPID" => ""))
             end
             @test !isdir(cache)
             @test !isdir(joinpath(shared, "compiled"))

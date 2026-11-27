@@ -401,6 +401,7 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
                     values["Result"] == "signal" && !ispath(locator)
             end
             @test isempty(published_session(directory, id))
+            @test !isfile(joinpath(attached.runtime_root, attached.invocation * ".stopped"))
             for (unit, before) in ((core_unit, core), (provider_unit, provider_identity))
                 after = Systemd.properties(unit)
                 @test after["ActiveState"] == "active" && after["MainPID"] == before["MainPID"]
@@ -408,6 +409,29 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
             end
             registry = native_registry(socket, prefix, environment)
             @test !any(item -> item["type"] == "PipeWire:Interface:Link", registry)
+            @testset "systemd stop of a fresh RTC uses the MainPID" begin
+                run(systemctl("reset-failed", attached.unit))
+                run(systemctl("start", attached.unit))
+                fresh = Runtime.attach(attached.unit; deadline = deadline(20))
+                @test fresh.invocation != attached.invocation
+                run(systemctl("stop", fresh.unit))
+                stopped = Runtime.final_record(
+                    fresh.runtime_root; unit = fresh.unit, invocation = fresh.invocation,
+                )
+                @test stopped["phase"] == "stopped" && stopped["cleanup_complete"] === true
+                @test stopped["cleanup_pid"] == fresh.main_pid
+                @test stopped["systemd_stop"] === true
+                @test !haskey(stopped, "systemd_quit")
+                @test !ispath(stopped["discovery_locator"])
+                @test isfile(joinpath(fresh.runtime_root, fresh.invocation * ".stopped"))
+                @test !any(item -> item["type"] == "PipeWire:Interface:Link",
+                    native_registry(socket, prefix, environment))
+                for (unit, before) in ((core_unit, core), (provider_unit, provider_identity))
+                    after = Systemd.properties(unit)
+                    @test after["ActiveState"] == "active" && after["MainPID"] == before["MainPID"]
+                    @test after["InvocationID"] == before["InvocationID"]
+                end
+            end
             return nothing
         end
         touch(publish_request)
@@ -422,6 +446,9 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
         stopped = Runtime.stop!(attached; deadline = deadline(60))
         @test stopped["direct_attach"] && stopped["phase"] == "stopped"
         @test stopped["cleanup_complete"] && stopped["service_result"] == "success"
+        @test stopped["cleanup_pid"] == attached.main_pid
+        @test !haskey(stopped, "systemd_stop")
+        @test isfile(joinpath(attached.runtime_root, attached.invocation * ".stopped"))
         @test Runtime.final_record(stage)["invocation"] == handle.invocation
         @test Systemd.quiescent_unit(handle.unit)
         @testset "Native Quit withdraws installed discovery" begin

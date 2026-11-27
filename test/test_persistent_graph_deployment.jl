@@ -162,7 +162,7 @@ end
             executable = "/rtc", activation, external, direct)
         @test occursin("\"--compiled-modules=strict\"", unit)
         @test occursin("\"--\" -c \"$(direct.config)\"", unit)
-        @test occursin("--runtime-root %t/pipewireao-session-%i --direct", unit)
+        @test occursin("request-stop --runtime-root %t/pipewireao-session-%i", unit)
         @test occursin("After=core.service site-controller.service source.service", unit)
         @test occursin("Requisite=core.service site-controller.service source.service", unit)
         @test occursin("Wants=" * replace(analysis_unit, "@." => "@%i."), unit)

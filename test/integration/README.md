@@ -17,7 +17,7 @@ julia --startup-file=no --threads=2,1 --project="$application" \
 ## Classic CPU Ready-to-Quit regression
 
 `classic_shutdown.jl CPU_APPLICATION FRESH_STAGE NATIVE_PREFIX` starts a fresh
-non-actuating CPU session, stops it through systemd, and verifies the native
+non-actuating CPU session, sends native Quit, and verifies the native
 Quit acknowledgement and exact process/cgroup cleanup. Use the registered Classic project and pinned depot,
 the prefix's client config/module/SPA/library paths, and empty CUDA/ROCm device
 visibility. Automatic package GC and precompilation should be disabled.
@@ -28,6 +28,12 @@ is distinct from the unchanged five-second native effect bound.
 
 See the [shutdown qualification](../../docs/validation/classic-shutdown-20261021/README.md)
 for the native memory regression, deployment and fault recovery evidence.
+
+For a newly installed managed simulation, run
+`managed_session_lifecycle.jl APPLICATION FRESH_STAGE NATIVE_PREFIX CONTROLLER_NODE CASE`.
+The `ready-quit` case checks the native Offline reply, `systemd-stop` stops a
+held RTC, and `rtc-kill` checks emergency retirement after killing
+the RTC MainPID. The launch records identify the process that performed cleanup.
 
 ## Sealed simulation data flow
 

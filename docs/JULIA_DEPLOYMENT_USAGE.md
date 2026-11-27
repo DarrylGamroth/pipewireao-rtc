@@ -402,13 +402,18 @@ See [startup and cleanup](SYSTEMD_SESSION_STARTUP.md) for identity checks and
 ingress-first removal of the generated runtime units.
 
 Stop an installed session with `SessionRuntime.stop!` or `systemctl --user stop`.
-ExecStop sends native Quit and retains the correlated Offline acknowledgement
-in the invocation's `systemd_quit` record. ExecStopPost verifies exact
-systemd/owner cleanup. If the manager stop outcome is uncertain,
-`SessionRuntime.reconcile_stop!` observes cleanup without replaying it.
-Direct PipeWire clients can send native Quit and receive its terminal reply.
-Use `SessionRuntime.final_record` to read the retained cleanup result after
-the unit exits.
+For a newly installed unit, systemd requests shutdown from MediaSession and
+waits for the RTC process to exit. The launch ledger records `systemd_stop`
+when MediaSession accepts that request. MediaSession records its process ID
+as `cleanup_pid` after normal retirement. The post-exit hook reconciles an
+abnormal or incompletely retired invocation. If the stop outcome is uncertain,
+`SessionRuntime.reconcile_stop!` observes cleanup without replaying the request.
+
+Direct PipeWire clients can send native Quit and receive its correlated
+Offline reply. `SessionRuntime.stop!` uses this command for direct attachment.
+Read the process and service cleanup result after the unit exits with
+`SessionRuntime.final_record`. Historical installed units that submit a native
+Quit from ExecStop retain the attempt and acknowledgement in `systemd_quit`.
 
 Owner services use fresh names and `Restart=no`. Restart the session as a new
 whole cohort; do not restart a required owner in place. Retained runtime files
