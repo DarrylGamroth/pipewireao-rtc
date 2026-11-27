@@ -119,6 +119,36 @@ end
     end
 end
 
+@testset "cooperative stop hooks are bound to one invocation" begin
+    mktempdir() do root
+        launcher = joinpath(root, "session-hook")
+        write(launcher, SessionInstall.installed_launcher(
+            "/bin/false"; environment = root, installed_cache = true, cooperative_stop = true,
+        ))
+        chmod(launcher, 0o700)
+        invocation = "a"^32
+        marker = joinpath(root, invocation * ".stopped")
+        cleanup = `$launcher cleanup --invocation $invocation --runtime-root $root --source-role detector`
+        direct = `$launcher retire-direct --unit pipewireao-session@fixture.service --runtime-root $root`
+        success_env = ("INVOCATION_ID" => invocation, "SERVICE_RESULT" => "success",
+            "EXIT_CODE" => "exited", "EXIT_STATUS" => "0")
+        for hook in (cleanup, direct)
+            @test !success(addenv(hook, success_env...))
+        end
+        touch(marker)
+        for hook in (cleanup, direct)
+            @test success(addenv(hook, success_env...))
+            @test !success(addenv(addenv(hook, success_env...), "INVOCATION_ID" => "b"^32))
+            @test !success(addenv(addenv(hook, success_env...), "EXIT_STATUS" => "1"))
+            @test !success(addenv(addenv(hook, success_env...), "EXIT_CODE" => "killed"))
+        end
+        request = `$launcher request-stop --runtime-root $root`
+        @test !success(addenv(request, "INVOCATION_ID" => "../foreign", "MAINPID" => "1"))
+        @test success(addenv(request, "INVOCATION_ID" => invocation, "MAINPID" => ""))
+        @test !isfile(joinpath(root, invocation * ".stop"))
+    end
+end
+
 @testset "exact installed graceful stop hook" begin
     request = SessionLaunch.Request(
         "/sdk",
@@ -146,6 +176,10 @@ end
     @test !SessionLaunch.direct_retirement_hook_valid([command], request)
     @test !SessionLaunch.stop_hook_valid(direct_hook, request)
     @test !SessionLaunch.stop_hook_valid(hook, request; direct = true)
+    cooperative = [request.launcher, "request-stop", "--runtime-root", request.runtime_root]
+    @test SessionLaunch.stop_hook_valid([exec(request.launcher, cooperative, false)], request; cooperative = true)
+    @test !SessionLaunch.stop_hook_valid([exec(request.launcher, cooperative, true)], request; cooperative = true)
+    @test !SessionLaunch.stop_hook_valid([command], request; cooperative = true)
     for changed in (
         replace(hook, "stop --unit" => "control --unit"),
         replace(hook, "@test.service" => "@foreign.service"),
@@ -161,7 +195,7 @@ end
         joinpath(dirname(@__DIR__), "assets/deployment/pipewireao-session@.service.in"),
         String,
     )
-    @test "ExecStop=@LAUNCHER@ stop --unit %n --runtime-root %t/pipewireao-session-%i" in
+    @test "ExecStop=@LAUNCHER@ request-stop --runtime-root %t/pipewireao-session-%i" in
         split(template, '\n')
     @test first(findfirst("ExecStop=", template)) <
         first(findfirst("ExecStopPost=", template))

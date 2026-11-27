@@ -123,23 +123,23 @@ function direct_retirement_hook_valid(commands, request::Request)
     return shutdown_hook_valid(commands, argv)
 end
 
-function stop_hook_valid(commands::Vector{S.ExecCommand}, request::Request; direct = false)
+function stop_hook_argv(request::Request; direct = false, cooperative = false)
+    cooperative && return [request.launcher, "request-stop", "--runtime-root", request.runtime_root]
     argv = [request.launcher, "stop", "--unit", request.unit, "--runtime-root", request.runtime_root]
     direct && push!(argv, "--direct")
-    return shutdown_hook_valid(commands, argv)
+    return argv
 end
 
-function stop_hook_valid(value::AbstractString, request::Request; direct = false)
+function stop_hook_valid(commands::Vector{S.ExecCommand}, request::Request; direct = false, cooperative = false)
+    return shutdown_hook_valid(commands, stop_hook_argv(request; direct, cooperative))
+end
+
+function stop_hook_valid(value::AbstractString, request::Request; direct = false, cooperative = false)
     prefix =
         "{ path=" *
         request.launcher *
         " ; argv[]=" *
-        request.launcher *
-        " stop --unit " *
-        request.unit *
-        " --runtime-root " *
-        request.runtime_root *
-        (direct ? " --direct" : "") * " ; ignore_errors=no ; "
+        join(stop_hook_argv(request; direct, cooperative), " ") * " ; ignore_errors=no ; "
     startswith(value, prefix) || return false
     suffix = chopprefix(value, prefix)
     occursin(
@@ -180,8 +180,9 @@ function preparation_identity(request::Request, source_role::AbstractString; mai
     session_lifetime_valid(values) || fail("RTC unit has unexpected lifetime policy")
     cleanup_hook_valid(values["ExecStopPost"], request, source_role) ||
         fail("RTC unit lacks its exact emergency cleanup hook")
-    stop_hook_valid(values["ExecStop"], request) ||
-        fail("RTC unit lacks its exact native stop hook")
+    (stop_hook_valid(values["ExecStop"], request; cooperative = true) ||
+     stop_hook_valid(values["ExecStop"], request)) ||
+        fail("RTC unit lacks its exact stop hook")
     return S.Coordinator(request.unit, invocation, group, request.launcher),
         values["InactiveExitTimestampMonotonic"]
 end
@@ -1072,6 +1073,7 @@ function cleanup_record!(
     invocation,
     source_role;
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
+    service_result = get(ENV, "SERVICE_RESULT", ""),
 )
     validate_ledger(record)
     previous = Clocks.time_nanos(clock)
@@ -1136,16 +1138,16 @@ function cleanup_record!(
     end
     get(record, "unit_files_removed", false) ||
         S.remove_fragments!(runtime, record, deadline; clock)
-    result = get(ENV, "SERVICE_RESULT", "")
-    record["service_result"] = result
+    record["service_result"] = service_result
+    record["cleanup_pid"] = getpid()
     record["cleanup_complete"] = true
-    if result == "success" && record["error"] === nothing
+    if service_result == "success" && record["error"] === nothing
         record["phase"] = "stopped"
     else
         record["phase"] = "failed"
         record["error"] === nothing && (
             record["error"] =
-                "RTC service exited with result " * (isempty(result) ? "unknown" : result)
+                "RTC service exited with result " * (isempty(service_result) ? "unknown" : service_result)
         )
     end
     launch_record!(runtime, record)

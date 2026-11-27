@@ -143,6 +143,7 @@ function finish_direct_quit!(context::InstalledAdmission)
     get(record, "direct_attach", false) || return nothing
     record["phase"] = "stopped"
     record["cleanup_errors"] = String[]
+    record["cleanup_pid"] = getpid()
     record["cleanup_complete"] = true
     SessionLaunch.launch_record!(record["runtime"], record)
     return nothing

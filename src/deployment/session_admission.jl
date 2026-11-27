@@ -114,8 +114,11 @@ function _main_identity(request, invocation, record, config; manager = nothing, 
     (direct ? SessionLaunch.direct_retirement_hook_valid(values["ExecStopPost"], request) :
         SessionLaunch.cleanup_hook_valid(values["ExecStopPost"], request, record["source_role"])) ||
         throw(ArgumentError("RTC emergency cleanup hook changed"))
-    SessionLaunch.stop_hook_valid(values["ExecStop"], request; direct) ||
-        throw(ArgumentError("RTC native stop hook changed"))
+    cooperative_stop = SessionLaunch.stop_hook_valid(values["ExecStop"], request; cooperative = true)
+    (cooperative_stop || SessionLaunch.stop_hook_valid(values["ExecStop"], request; direct)) ||
+        throw(ArgumentError("RTC stop hook changed"))
+    get!(record, "cooperative_stop", cooperative_stop) == cooperative_stop ||
+        throw(ArgumentError("RTC stop policy changed during admission"))
     record["config"] == record["session_process"]["config"] == config ||
         throw(ArgumentError("RTC configuration differs from prepared process binding"))
     D.verify_session_process(pid, record["session_process"])
@@ -157,6 +160,30 @@ function installed_admission(config::AbstractString; clock = Clocks.SystemNanoCl
 end
 
 include("direct_attachment.jl")
+
+stop_request_path(context::InstalledAdmission) =
+    joinpath(context.request.runtime_root, context.invocation * ".stop")
+
+function finish_installed_quit!(context::InstalledAdmission, systemd_stop; clock)
+    record = context.record
+    direct = get(record, "direct_attach", false)
+    cooperative = get(record, "cooperative_stop", false)
+    direct || cooperative || return nothing
+    systemd_stop && (record["systemd_stop"] = true)
+    if direct
+        finish_direct_quit!(context)
+    else
+        SessionLaunch.cleanup_record!(
+            record["runtime"], record, context.invocation, record["source_role"];
+            service_result = "success", clock,
+        )
+        record["phase"] == "stopped" ||
+            throw(ArgumentError("RTC cohort retirement did not complete"))
+    end
+    # The post-exit hook also requires a successful exit from this invocation.
+    cooperative && touch(joinpath(context.request.runtime_root, context.invocation * ".stopped"))
+    return nothing
+end
 
 function _verify_main(context::InstalledAdmission; deadline, clock)
     _main_identity(
