@@ -128,9 +128,8 @@ function update!(session::Session, event::FilterChanged)
     return nothing
 end
 function update!(session::Session, event::ShutdownRequested)
-    request = Request(Quit())
-    submit!(session, request)
-    if event.systemd && session.machine.request === request
+    accepted = submit!(session, Request(Quit()))
+    if event.systemd && accepted
         something(session.admission).systemd_stop = true
     end
     return nothing

@@ -99,6 +99,43 @@ const Runtime = PipeWireAORTC.SessionRuntime
     end
 end
 
+@testset "Failed unit exit invalidates an in-process cleanup success" begin
+    mktempdir() do directory
+        unit = "pipewireao-session@fixture.service"
+        invocation = "a"^32
+        runtime = mkpath(joinpath(directory, invocation))
+        pid = typemax(Int32)
+        handle = Runtime.Handle(unit, directory, invocation, pid, UInt64(1), "/fixture", true, nothing)
+        record = Dict{String,Any}(
+            "version" => 2, "unit" => unit, "invocation" => invocation, "runtime" => runtime,
+            "session_pid" => pid, "session_start_ticks" => 1, "phase" => "stopped",
+            "cleanup_complete" => true, "cleanup_pid" => pid, "service_result" => "success",
+        )
+        PipeWireAORTC.Common.write_json(joinpath(runtime, "launch.json"), record)
+        systemctl = joinpath(directory, "systemctl")
+        write(systemctl, raw"""
+            #!/bin/sh
+            case "$2" in
+                show)
+                    printf '%s\n' "Id=$5" 'LoadState=loaded' "ActiveState=$RTC_STATE" \
+                        'MainPID=0' "InvocationID=$RTC_INVOCATION" 'ControlGroup='
+                    ;;
+                list-jobs) ;;
+                *) exit 2 ;;
+            esac
+            """)
+        chmod(systemctl, 0o700)
+        withenv("PATH" => directory, "RTC_INVOCATION" => invocation) do
+            withenv("RTC_STATE" => "failed") do
+                @test_throws "RTC service failed after reporting in-process cleanup" Runtime.reconcile_stop!(handle)
+            end
+            withenv("RTC_STATE" => "inactive") do
+                @test Runtime.reconcile_stop!(handle) == record
+            end
+        end
+    end
+end
+
 @testset "direct attach retains only the current unit incarnation" begin
     CLI = PipeWireAORTC.SessionCLI
     C = PipeWireAORTC.Common
