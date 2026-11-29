@@ -32,7 +32,9 @@
   versioned contracts. Compose declared complete-frame and row-block owners
   through those contracts. Keep frame processing and scheduling outside the RTC
   runner and keep SPA callbacks and worker machinery out of Algorithms.
-- AdaptiveOpticsSimPipeWireHIL owns simulator execution and startup settings.
+- [AdaptiveOpticsSimPipeWireHIL](https://github.com/DarrylGamroth/AdaptiveOpticsSimPipeWireHIL)
+  owns simulator execution and startup settings. Use its public repository for
+  HIL development and its registered releases for instrument environments.
   RTC retains cold export, calibration assets and native source-control and
   bootstrap contracts for independent providers. HEART remains an external
   owner. For an already-publishing input, use the
