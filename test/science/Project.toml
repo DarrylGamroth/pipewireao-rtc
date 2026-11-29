@@ -26,7 +26,7 @@ PipeWireAORTC = {path = "../.."}
 [compat]
 AdaptiveOpticsCalibration = "=0.17.5"
 AdaptiveOpticsSim = "=0.3.29"
-AdaptiveOpticsSimPipeWireHIL = "=0.5.12"
+AdaptiveOpticsSimPipeWireHIL = "=0.5.13"
 FITSIO = "0.17"
 FilterGraphAlgorithms = "=0.12.12"
 FilterGraphPipeWire = "=0.5.11"

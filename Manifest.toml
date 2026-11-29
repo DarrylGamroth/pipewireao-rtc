@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "131298ecf137e133820cbc371c7c68b3e800b323"
+project_hash = "c09771a4f8cc14245f380cb3338d26c04f647538"
 
 [[deps.Agent]]
 deps = ["StableTasks"]
