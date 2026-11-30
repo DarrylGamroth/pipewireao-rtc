@@ -104,7 +104,6 @@ jobs:
         with:
           directories: src,ext
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/main'
         with:
           name: core-coverage
           path: |
@@ -116,8 +115,6 @@ jobs:
 
   science:
     name: CPU science integration
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    environment: rtc-science
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     env:
@@ -135,9 +132,6 @@ jobs:
       - name: Select an uncached depot
         run: echo "JULIA_DEPOT_PATH=$RUNNER_TEMP/rtc-science-depot:" >> "$GITHUB_ENV"
       - name: Instantiate science dependencies in the disposable runner
-        env:
-          RTC_CALIBRATION_DEPLOY_KEY: ${{ secrets.RTC_CALIBRATION_DEPLOY_KEY }}
-          RTC_GRAPH_DEPLOY_KEY: ${{ secrets.RTC_GRAPH_DEPLOY_KEY }}
         run: bash .github/instantiate_science.sh
       - name: Test optical export and calibration on CPU
         run: julia --startup-file=no --code-coverage=@ --threads=4,0 --project=test/science test/science/runtests.jl cold
@@ -196,7 +190,7 @@ jobs:
             reports/core-coverage/lcov.info reports/core-coverage/management.info \
             reports/core-coverage/runtime-install.info reports/science-coverage/lcov.info
       - name: Upload combined line coverage using GitHub OIDC
-        if: "!cancelled() && hashFiles('combined.info') != ''"
+        if: "github.ref == 'refs/heads/main' && !cancelled() && hashFiles('combined.info') != ''"
         uses: codecov/codecov-action@v7
         with:
           files: combined.info
