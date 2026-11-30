@@ -839,13 +839,15 @@ function _complete_quit!(sm::Monitor, ticket::Endpoint.Ticket, facts::Facts)
         result == 0 && Endpoint.wait_terminal_release!(runtime.transport.endpoint, ticket)
     end
     sm.active = nothing
-    result == 0 && return Hsm.transition!(sm, :Stopped)
-    return Hsm.transition!(sm, :Done)
+    return result == 0
 end
 @on_event function (sm::Monitor{R}, ::QuitPending, ::TicketObserved, facts) where {R}
     ticket = something(sm.active)
     _check_ticket(sm.runtime, ticket)
-    facts.finished && return _complete_quit!(sm, ticket, facts)
+    if facts.finished
+        _complete_quit!(sm, ticket, facts) && return Hsm.transition!(sm, :Stopped)
+        return Hsm.transition!(sm, :Done)
+    end
     # Quit can race main entering its native blocking run loop. Repeat the
     # public hook until main excludes it before scientific close.
     _stop!(sm)
