@@ -1,6 +1,6 @@
 name = "PipeWireAORTC"
 uuid = "a3e2c7da-f73f-4284-8482-36ac422b34e6"
-version = "0.7.36"
+version = "0.7.37"
 authors = ["Darryl Gamroth <dgamroth@rubus.ca>"]
 
 [apps]
@@ -63,7 +63,7 @@ FilterGraphs = "0.10.3"
 Hsm = "0.3.3"
 JSON = "1.12"
 LinearAlgebra = "1"
-PipeWireAO = "0.9.6"
+PipeWireAO = "0.9.8"
 PipeWireAO_jll = "4.0.10"
 Pkg = "1"
 PrecompileTools = "1"

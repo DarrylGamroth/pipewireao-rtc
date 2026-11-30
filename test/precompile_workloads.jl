@@ -30,6 +30,7 @@ using PrecompileTools, TOML, Test
         required = Set(["ControlClient.bind_owner", "ControlClient.bind_marker",
             "MediaSession.precompile_admission", "MediaSession.precompile_installed_session",
             "MediaSession.prepare_parameter_ndarray!",
+            "OwnerBootstrapRuntime._complete_quit!",
             "ParameterSource.precompile_parameter_codecs!"])
         open(trace) do io
             for line in eachline(io)
