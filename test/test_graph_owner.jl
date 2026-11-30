@@ -507,6 +507,20 @@ end
             startup.precompile!(julia, package, package, [owner])
             @test read(observation, String) == revision
         end
+        cache = joinpath(startup.cache_depot(workload), "compiled", "v$(VERSION.major).$(VERSION.minor)")
+        image = only(filter(path -> endswith(path, ".ji"), readdir(cache; join = true)))
+        identity = PipeWireAORTC.SessionLaunch.graph_file_identity(image)
+        argv = copy(owner["argv"])
+        startup.configure_owner!(argv, package, owner)
+        index = findfirst(==("-e"), argv) + 1
+        argv[index] = replace(
+            argv[index], startup.ENTRY => "Base.root_module(Base.PkgId(\"ExportedGraphWarmup\"))"
+        )
+        run(addenv(
+            Cmd(argv), "JULIA_DEPOT_PATH" => join(DEPOT_PATH, ':'), "JULIA_LOAD_PATH" => "@:@stdlib",
+        ))
+        @test PipeWireAORTC.SessionLaunch.graph_file_identity(image) == identity
+
         owner["argv"][end] = "--qualify-at-install=true"
         redirect_stderr(devnull) do
             @test_throws ProcessFailedException startup.precompile!(julia, package, package, [owner])

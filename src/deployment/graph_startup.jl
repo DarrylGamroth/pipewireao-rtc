@@ -108,13 +108,15 @@ function configure_owner!(argv, package, owner)
     path = workload_directory(package, owner)
     path === nothing && return nothing
     index = findfirst(==(ENTRY), argv)
+    # Julia touches loaded cache files in the first depot. The sealed workload
+    # must use a later depot so its timestamps stay fixed across launches.
     argv[index] = """
         pushfirst!(LOAD_PATH, $(repr(path)))
-        pushfirst!(DEPOT_PATH, $(repr(cache_depot(path))))
+        push!(DEPOT_PATH, $(repr(cache_depot(path))))
         try
             Base.require(Main, :ExportedGraphWarmup)
         finally
-            popfirst!(DEPOT_PATH)
+            pop!(DEPOT_PATH)
             popfirst!(LOAD_PATH)
         end
         $ENTRY
