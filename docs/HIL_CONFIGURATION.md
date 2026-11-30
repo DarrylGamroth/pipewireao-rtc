@@ -142,8 +142,10 @@ assets; each graph role receives independent mutable numerical state. Compiled
 assets are materialized privately for AOS construction/preparation and then
 removed; repeated preparation recreates them from the verified snapshots. The
 product can be moved and loaded after the original source has been deleted.
-Preparation opens no core, quietly warms and resets the optical models, and
-publishes no synthetic camera frames. Science runs outside PipeWire callbacks.
+Optical preparation opens no core and builds the model and buffers.
+The first live inputs produce the first camera exposures. Offline qualification
+can explicitly exercise the numerical warmup and reset. Science runs outside
+PipeWire callbacks.
 
 Sensor and source streams honor the selected reference clock. These labels
 identify host timestamp readings; they do not establish clock synchronization

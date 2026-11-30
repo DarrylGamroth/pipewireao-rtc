@@ -345,27 +345,39 @@ ExecStopPost=$launcher cleanup --invocation \${INVOCATION_ID} --runtime-root $ro
             record = Launch.load_record(runtime, invocation, "detector")
             @test record["phase"] == "prepared"
             owners = record["owners"]
-            @test Set(keys(owners)) ==
-                Set(("core", "detector", "fgn", "parameters", "analysis-probe", "analysis-missing"))
+            required = Set(("core", "detector", "fgn", "parameters"))
+            optional = Set(("analysis-probe", "analysis-missing"))
+            @test issubset(required, keys(owners))
+            @test issubset(keys(owners), union(required, optional))
+            @test all(get(owners[role], "optional", false) for role in intersect(keys(owners), optional))
             detector_pid = owners["detector"]["pid"]
             detector_environment = split(read("/proc/$detector_pid/environ", String), '\0')
             @test "CUDA_CACHE_PATH=$(joinpath(root, "cuda-cache"))" in detector_environment
-            probe = owners["analysis-probe"]
-            @test probe["optional"] && probe["state"] == "submitted"
-            @test owners["analysis-missing"]["optional"]
-            @test occursin("missing-analysis.conf", only(record["analysis_errors"]))
-            # The public environment can load the analysis entry point and parse
-            # its configuration. Graph execution requires FilterGraphPipeWire.
-            @test Base.find_package("FilterGraphPipeWire") === nothing
-            wait_proof(60, "optional analysis process failure") do
-                S.properties(probe["unit"])["ActiveState"] == "failed"
+            probe = get(owners, "analysis-probe", nothing)
+            errors = record["analysis_errors"]
+            budget_error = "optional analysis startup budget exhausted"
+            # Required services can reach Ready if the optional startup budget
+            # expires before the analysis job can be queued.
+            if budget_error in errors
+                @test all(message -> message == budget_error || occursin("missing-analysis.conf", message), errors)
+                @test probe === nothing || S.quiescent_unit(probe["unit"])
+            else
+                @test issubset(optional, keys(owners))
+                @test probe["state"] == "submitted"
+                @test occursin("missing-analysis.conf", only(errors))
+                # The public environment can parse the analysis configuration.
+                # Graph execution requires FilterGraphPipeWire.
+                @test Base.find_package("FilterGraphPipeWire") === nothing
+                wait_proof(60, "optional analysis process failure") do
+                    S.properties(probe["unit"])["ActiveState"] == "failed"
+                end
+                failed = S.properties(
+                    probe["unit"]; extra = "Result,ExecMainStatus,ExecMainStartTimestampMonotonic"
+                )
+                @test failed["Result"] == "exit-code" && failed["ExecMainStatus"] == "1"
+                @test parse(Int64, failed["ExecMainStartTimestampMonotonic"]) >=
+                    parse(Int64, active["ActiveEnterTimestampMonotonic"])
             end
-            failed = S.properties(
-                probe["unit"]; extra = "Result,ExecMainStatus,ExecMainStartTimestampMonotonic"
-            )
-            @test failed["Result"] == "exit-code" && failed["ExecMainStatus"] == "1"
-            @test parse(Int64, failed["ExecMainStartTimestampMonotonic"]) >=
-                parse(Int64, active["ActiveEnterTimestampMonotonic"])
             @test S.properties(unit)["ActiveState"] == "active"
             @test record["owners"]["fgn"]["graph-nodes"] == ["managed.scale"]
             @test ispath(record["remote"])
@@ -407,8 +419,10 @@ ExecStopPost=$launcher cleanup --invocation \${INVOCATION_ID} --runtime-root $ro
             )
             @test all(S.quiescent_unit, S.listed_units(invocation))
             @test isempty(S.listed_jobs(invocation))
-            @test S.quiescent_unit(probe["unit"])
-            @test !islink(joinpath(S.runtime_unit_directory(), probe["unit"]))
+            if probe !== nothing
+                @test S.quiescent_unit(probe["unit"])
+                @test !islink(joinpath(S.runtime_unit_directory(), probe["unit"]))
+            end
             @test !ispath(record["remote"])
         catch
             run(ignorestatus(`journalctl --user -u $unit -n 35 --no-pager`))
