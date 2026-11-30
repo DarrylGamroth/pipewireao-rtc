@@ -462,11 +462,19 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
             @test after["MainPID"] == before["MainPID"]
             @test after["InvocationID"] == before["InvocationID"]
         end
-        registry = native_registry(socket, prefix, environment)
-        @test !any(item -> item["type"] == "PipeWire:Interface:Link", registry)
-        @test exported_port(registry, SOURCE, "out") == ports[][1]
+        # The independent queue publishes its counters once per second.
+        # The RTC can finish Quit before the core publishes the retirement.
+        local after_quit
+        wait_proof(10, "capture pool and pending loan retired after Quit") do
+            after_quit = native_registry(socket, prefix, environment)
+            queue = queue_properties(after_quit, QUEUE)
+            return queue["queue.state.capture-buffers"] == 0 &&
+                   queue["queue.state.pending-depth"] == 0
+        end
+        @test !any(item -> item["type"] == "PipeWire:Interface:Link", after_quit)
+        @test exported_port(after_quit, SOURCE, "out") == ports[][1]
         @testset "Native Quit returns the capture loan and retires its pool" begin
-            counters = quit_queue_counters(before_quit[], registry, QUEUE)
+            counters = quit_queue_counters(before_quit[], after_quit, QUEUE)
             @test counters["capture_buffers_before"] > 0
             @test counters["capture_buffers_after"] == 0
             @test counters["pending_before"] == 1 && counters["pending_after"] == 0
