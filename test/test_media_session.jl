@@ -648,6 +648,20 @@ end
     end
 end
 
+@testset "Only an admitted Quit can claim the shutdown request" begin
+    m = S.Machine(101; clock = zero_clock())
+    @test S.submit!(m, S.Request(S.Quit())) === true
+    first_effect = m.effect
+    @test S.submit!(m, S.Request(S.Quit())) === false
+    @test m.effect === first_effect
+
+    m = S.Machine(102; clock = zero_clock())
+    @test S.submit!(m, S.Request(S.Quit(); token = 7)) === true
+    first_effect = m.effect
+    @test S.submit!(m, S.Request(S.Quit())) === false
+    @test m.effect === first_effect
+end
+
 @testset "Accepted Quit precedes publication fence and survives fence failure" begin
     for disposition in (:complete, :fail, :expire, :late_completion)
         clock = Clocks.CachedNanoClock(0)

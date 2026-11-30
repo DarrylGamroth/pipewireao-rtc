@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "7f43c64e6c290adfbaa15080641225ac404483e6"
+project_hash = "f1e05fe64b7c3f43a798a84c2947ee82a5f3aa18"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -100,10 +100,10 @@ version = "0.3.29"
 
 [[deps.AdaptiveOpticsSimPipeWireHIL]]
 deps = ["AdaptiveOpticsSim", "Agent", "Clocks", "FITSIO", "PipeWireAO", "PipeWireAO_jll", "SHA", "UUIDs", "YAML"]
-git-tree-sha1 = "3fa732e9d6bc2202679731c8a4a4b096c6e5017c"
+git-tree-sha1 = "239fcc89f8384105126d7925e9b2e02624e98fb0"
 registries = "DarrylGamrothRegistry"
 uuid = "355e2bce-7765-4934-ac1c-873e1c98ec3d"
-version = "0.5.11"
+version = "0.5.13"
 
     [deps.AdaptiveOpticsSimPipeWireHIL.extensions]
     AdaptiveOpticsSimPipeWireHILCUDAExt = "CUDA"

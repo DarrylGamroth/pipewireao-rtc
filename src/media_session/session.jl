@@ -2,7 +2,10 @@ struct ClientBound <: AbstractEvent
     local_id::UInt32
     global_id::UInt32
 end
-struct ShutdownRequested <: AbstractEvent end
+struct ShutdownRequested <: AbstractEvent
+    systemd::Bool
+end
+ShutdownRequested() = ShutdownRequested(false)
 struct DiscoveryPublished <: AbstractEvent end
 struct PublicationFailed <: AbstractEvent
     reason::String
@@ -15,6 +18,7 @@ mutable struct Admission
     confirmation::Union{Nothing,Task}
     result::Union{Nothing,DiscoveryPublished,PublicationFailed}
     notified::Bool
+    systemd_stop::Bool
 end
 
 """One session's control state, owned by its creating task and OS thread.
@@ -123,8 +127,11 @@ function update!(session::Session, event::FilterChanged)
     required_lost!(session.machine, something(event.message, "session endpoint failed"))
     return nothing
 end
-function update!(session::Session, ::ShutdownRequested)
-    submit!(session, Request(Quit()))
+function update!(session::Session, event::ShutdownRequested)
+    accepted = submit!(session, Request(Quit()))
+    if event.systemd && accepted
+        something(session.admission).systemd_stop = true
+    end
     return nothing
 end
 
@@ -571,11 +578,26 @@ function serve!(session::Session)
     terminate = SignalSource(
         session.loop, Base.SIGTERM, (_, _) -> stage!(session.queue, ShutdownRequested())
     )
+    admission = session.admission
+    stop_file = if admission !== nothing && get(admission.deployment.record, "cooperative_stop", false)
+        SessionAdmission.stop_request_path(admission.deployment)
+    else
+        nothing
+    end
+    next_stop_check = Clocks.time_nanos(session.clock)
     try
         Agent.start(invoker)
         while !session.done
             try
                 work = Base.disable_sigint(() -> Agent.invoke_unchecked(invoker))
+                now = Clocks.time_nanos(session.clock)
+                if stop_file !== nothing && now >= next_stop_check
+                    next_stop_check = now + Int64(50_000_000)
+                    if isfile(stop_file)
+                        stage!(session.queue, ShutdownRequested(true))
+                        stop_file = nothing
+                    end
+                end
                 Agent.idle(idle_strategy, work)
                 # A productive turn skips the timer. Give same-thread effects a turn.
                 work > 0 && yield()
@@ -872,7 +894,7 @@ function Session(
         throw(ArgumentError("MediaSession requires PipeWireAO's owner-thread iterate! API"))
     deployment = attachment === nothing ? SessionAdmission.installed_admission(file; clock) : attachment.deployment
     admission = deployment === nothing ? nothing :
-        Admission(deployment, config["context.properties"]["remote.name"], nothing, nothing, nothing, false)
+        Admission(deployment, config["context.properties"]["remote.name"], nothing, nothing, nothing, false, false)
     queue = EventQueue()
     objects = Dict{UInt32,Object}()
     loop = MainLoop()
@@ -1115,8 +1137,13 @@ function run_session(config, attachment)
         rethrow()
     end
     close(session)
-    if result == 0 && session.admission !== nothing && session.admission.notified
-        SessionAdmission.finish_direct_quit!(session.admission.deployment)
+    admission = session.admission
+    if result == 0 && admission !== nothing && admission.notified
+        cooperative = get(admission.deployment.record, "cooperative_stop", false)
+        cooperative && session.machine.quit_failure !== nothing && return 1
+        SessionAdmission.finish_installed_quit!(
+            admission.deployment, admission.systemd_stop; clock = session.source_clock
+        )
     end
     return result
 end

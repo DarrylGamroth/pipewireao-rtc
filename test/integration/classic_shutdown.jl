@@ -62,11 +62,18 @@ function main(application, stage, prefix)
             @test reply["ok"] === true && reply["state"] == "Ready"
             audit(handle, stage)
             started = time_ns()
-            println("Ready; stopping the managed session")
+            println("Ready. Requesting native Quit.")
             flush(stdout)
-            final = W.stop!(handle)
+            handle.stop_attempted = true
+            quit = W.control!(handle, R.SessionCodec.RunnerCommand(:quit);
+                deadline = Cleanup.clock() + 20)
+            C.write_json(joinpath(stage, "quit.json"), quit)
+            @test quit["ok"] === true && quit["state"] == "Offline" &&
+                quit["result"]["shutdown"] === true
+            final = W.reconcile_stop!(handle)
             elapsed = (time_ns() - started) / 1e9
-            @test final["systemd_quit"]["accepted"] === true
+            @test final["cleanup_pid"] == handle.main_pid
+            @test !haskey(final, "systemd_stop") && !haskey(final, "systemd_quit")
             @test final["phase"] == "stopped" && final["cleanup_complete"] === true
             @test get(final, "error", nothing) === nothing
             Cleanup.observe_cleanup!(handle, stage; failed = false)
@@ -74,7 +81,7 @@ function main(application, stage, prefix)
                 "complete" => true,
                 "backend" => "cpu",
                 "started" => false,
-                "native_quit_accepted" => final["systemd_quit"]["accepted"],
+                "native_quit_accepted" => true,
                 "shutdown_and_cleanup_seconds" => elapsed,
                 "session_uuid" => ledger["session_uuid"],
                 "unit" => handle.unit,

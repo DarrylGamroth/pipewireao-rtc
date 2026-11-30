@@ -396,7 +396,7 @@ end
             @test activation["files"][hook] == P.SessionLaunch.graph_file_identity(hook)
             unit = read(joinpath(sealed_destination, "systemd/pipewireao-session@.service"), String)
             @test startswith(only(filter(startswith("ExecStop="), split(unit, '\n'))),
-                "ExecStop=\"$hook\" stop --unit %n")
+                "ExecStop=\"$hook\" request-stop --runtime-root")
             @test startswith(only(filter(startswith("ExecStopPost="), split(unit, '\n'))),
                 "ExecStopPost=\"$hook\" cleanup --invocation \${INVOCATION_ID}")
         end

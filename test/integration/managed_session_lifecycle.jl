@@ -173,20 +173,49 @@ function observe_progress(
     return record
 end
 
-function shutdown(handle, stage)
+function shutdown(handle, stage; native)
     started = time_ns()
-    final = W.stop!(handle)
-    Faults.checked(final["systemd_quit"]["accepted"] === true, "native Quit was not acknowledged")
+    final = if native
+        handle.stop_attempted = true
+        reply = request(handle, stage, "quit", ["quit"])
+        Faults.checked(
+            reply["state"] == "Offline" && reply["result"]["shutdown"] === true,
+            "native Quit did not complete Offline",
+        )
+        W.reconcile_stop!(handle)
+    else
+        W.stop!(handle)
+    end
+    Faults.checked(final["cleanup_pid"] == handle.main_pid, "cleanup ran outside MediaSession")
+    Faults.checked(
+        get(final, "systemd_stop", false) === !native && !haskey(final, "systemd_quit"),
+        "installed shutdown receipt differs from the request",
+    )
     Faults.observe_cleanup!(handle, stage; failed = false)
     return Dict(
         "elapsed_seconds" => (time_ns() - started) / 1e9,
         "quit_deadline_seconds" => 320,
-        "native_quit_accepted" => true,
+        "native_quit_accepted" => native ? true : nothing,
+        "systemd_stop" => !native,
         "final" => final,
     )
 end
 
-function lifecycle_case(application, stage, prefix; running)
+function abrupt_shutdown(handle, stage)
+    systemd = R.SystemdOwners
+    values = systemd.properties(handle.unit; deadline = Faults.clock() + 8)
+    Faults.checked(Faults.exact_manager(handle, values), "RTC incarnation changed before SIGKILL")
+    run(`systemctl --user kill --kill-whom=main --signal=SIGKILL $(handle.unit)`)
+    final = Faults.observe_cleanup!(handle, stage; failed = true)
+    Faults.checked(final["cleanup_pid"] != handle.main_pid, "external cleanup did not run")
+    Faults.checked(final["phase"] == "failed" && final["service_result"] == "signal",
+        "forced exit was not recorded")
+    Faults.checked(!isfile(joinpath(handle.runtime_root, handle.invocation * ".stopped")),
+        "forced exit left a graceful retirement receipt")
+    return Dict("final" => final)
+end
+
+function lifecycle_case(application, stage, prefix; running, native_quit = !running, abrupt = false)
     spec = D.profile(joinpath(application, "deployment.conf"), prefix)
     handle = nothing
     cohort = Faults.runtime_cohort(application, spec, prefix)
@@ -266,7 +295,8 @@ function lifecycle_case(application, stage, prefix; running)
             receipt["held"] = held
             receipt["restarted"] = final
         end
-        receipt["shutdown"] = shutdown(handle, stage)
+        receipt["shutdown"] = abrupt ? abrupt_shutdown(handle, stage) :
+                              shutdown(handle, stage; native = native_quit)
         receipt["completed"] = true
     catch error
         receipt["failure"] = sprint(showerror, error)
@@ -299,12 +329,18 @@ function main(application, stage, prefix; controller_node, command = nothing, ca
         command === nothing ? first(sort!(collect(keys(configuration["command_node"])))) :
         command
     sink = configuration["command_node"][selected_command]
-    case in ("all", "ready-quit", "stop-start", "link-removal", "controller-exit") ||
+    case in ("all", "ready-quit", "systemd-stop", "stop-start", "rtc-kill", "link-removal", "controller-exit") ||
         error("unknown lifecycle case")
     mkpath(stage; mode = 0o700)
     @testset "private managed application lifecycle: $case" begin
         case in ("all", "ready-quit") && lifecycle_case(
             application, joinpath(stage, "ready-quit"), prefix; running = false
+        )
+        case in ("all", "systemd-stop") && lifecycle_case(
+            application, joinpath(stage, "systemd-stop"), prefix; running = false, native_quit = false
+        )
+        case in ("all", "rtc-kill") && lifecycle_case(
+            application, joinpath(stage, "rtc-kill"), prefix; running = false, abrupt = true
         )
         case in ("all", "stop-start") && lifecycle_case(
             application, joinpath(stage, "stop-start"), prefix; running = true

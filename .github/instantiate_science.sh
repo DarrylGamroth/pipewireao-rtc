@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Used by the main-branch science job. Each dependency has its own read-only key.
+# Used by the main-branch science job. Private dependencies use separate read-only keys.
 set -euo pipefail
 umask 077
 keydir=$(mktemp -d "${RUNNER_TEMP}/rtc-keys.XXXXXXXX")
@@ -33,7 +33,6 @@ CONFIG
 }
 
 add_identity AdaptiveOpticsCalibration.jl RTC_CALIBRATION_DEPLOY_KEY
-add_identity AdaptiveOpticsSimPipeWireHIL.jl RTC_HIL_DEPLOY_KEY
 add_identity JuliaFilterGraph.jl RTC_GRAPH_DEPLOY_KEY
 julia --startup-file=no --project=test/science -e '
     using Pkg

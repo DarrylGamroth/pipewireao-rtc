@@ -1052,6 +1052,10 @@ function _stopped_record(
                 end
             end
             if !direct && get(record, "cleanup_complete", false) === true
+                if values["ActiveState"] == "failed" &&
+                   get(record, "cleanup_pid", nothing) == handle.main_pid
+                    throw(ArgumentError("RTC service failed after reporting in-process cleanup"))
+                end
                 isempty(get(record, "cleanup_errors", [])) ||
                     throw(ArgumentError("RTC emergency cleanup retained errors"))
                 return record
@@ -1104,8 +1108,8 @@ end
     stop!(handle; kwargs...)
 
 Stop the exact RTC and verify its cleanup and unit quiescence. Direct
-attachment sends native Quit to the selected endpoint. Managed sessions use
-systemd's stop and cleanup hooks. Use [`reconcile_stop!`](@ref) to observe
+attachment sends native Quit to the selected endpoint. For a managed session,
+systemd requests shutdown from its MainPID and waits for cleanup. Use [`reconcile_stop!`](@ref) to observe
 cleanup after an uncertain stop.
 """
 function stop!(

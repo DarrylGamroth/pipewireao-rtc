@@ -404,7 +404,15 @@ function main(application, stage, prefix)
     finally
         try
             final = W.stop!(handle)
-            checked(final["systemd_quit"]["accepted"] === true, "native Quit was not acknowledged")
+            if get(final, "cooperative_stop", false)
+                checked(
+                    final["cleanup_pid"] == handle.main_pid && final["systemd_stop"] === true &&
+                        !haskey(final, "systemd_quit"),
+                    "MediaSession did not complete the systemd stop request",
+                )
+            else
+                checked(final["systemd_quit"]["accepted"] === true, "native Quit was not acknowledged")
+            end
         catch stop_error
             try
                 C.write_json(

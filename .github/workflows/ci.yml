@@ -137,7 +137,6 @@ jobs:
       - name: Instantiate science dependencies in the disposable runner
         env:
           RTC_CALIBRATION_DEPLOY_KEY: ${{ secrets.RTC_CALIBRATION_DEPLOY_KEY }}
-          RTC_HIL_DEPLOY_KEY: ${{ secrets.RTC_HIL_DEPLOY_KEY }}
           RTC_GRAPH_DEPLOY_KEY: ${{ secrets.RTC_GRAPH_DEPLOY_KEY }}
         run: bash .github/instantiate_science.sh
       - name: Test optical export and calibration on CPU

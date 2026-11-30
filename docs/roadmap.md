@@ -23,6 +23,11 @@ each admitted all 20 Links, primed while open and accepted native Quit.
 [Deployment commands](../README.md#deploy-an-instrument-from-its-definitions) ·
 [Installed-session evidence](reviews/20261125-installed-session/REVIEW.md#implementation-and-verification)
 
+Newly installed RTC units pass systemd stop requests to MediaSession on its
+control task. Normal retirement runs in the RTC process after the native
+shutdown fence, with an invocation-specific receipt available to the emergency
+post-exit hook. [Installed cleanup](SYSTEMD_SESSION_STARTUP.md#cleanup)
+
 Direct installation now seals the node ownership and Link negotiation order.
 Generated retained graph services can start alongside the independent source
 and report systemd readiness after publishing native Prepared. MediaSession's

@@ -1550,8 +1550,9 @@ end
 submit!(m::Machine, r::Request) = (Hsm.dispatch!(m, _event(r.command), r); nothing)
 submit!(m::Machine, request::Request{Quit}) = submit!(m, request, _now(m))
 function submit!(m::Machine, request::Request{Quit}, admitted_at::Int64)
+    previous = m.request
     Hsm.dispatch!(m, :QuitRequested, (; request, admitted_at))
-    return nothing
+    return m.request === request && previous !== request
 end
 submitted!(m::Machine, t::EffectTicket) =
     (Hsm.dispatch!(m, :Submitted, EffectSubmitted(t)); nothing)

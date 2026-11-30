@@ -262,37 +262,38 @@ applied correction separately. The timing hooks run during owner startup.
 
 ## Cleanup
 
-An explicit service stop first runs the installed `ExecStop` one-shot client.
-It verifies the exact service invocation, main PID/start time, caller cgroup,
-and native session UUID, then requests native Quit once. The session HSM
-decides whether to accept the command. It coordinates source hold and
-outstanding command adoption, graph stop, Link withdrawal and terminal owner
-acknowledgements within its five-second effect deadline. ExecStop records
-the attempt before submission, uses an eight-second request bound, and
-waits for the same RTC process to exit within its 30-second helper budget.
-That budget begins after package load. systemd's 300-second watchdog also
-bounds compilation, I/O and client close.
-A failed, missing or unknown acknowledgement is not retried.
+On a newly installed unit, `systemctl --user stop` writes the invocation's
+stop request in its private runtime directory. MediaSession reads the request
+on its control task and submits it to the same HSM that handles operator
+native Quit. The HSM coordinates source hold and outstanding command adoption,
+graph stop, Link withdrawal and terminal owner acknowledgements within its
+five-second effect deadline. Native Quit publishes its correlated Offline
+completion after those effects. The local stop request records
+`systemd_stop` in the launch ledger, and the service stop waits for MainPID
+to exit. A Julia signal could interrupt an owner task that is already
+retiring resources. The handoff uses a shell and
+`/usr/bin/waitpid --exited` from util-linux. systemd's stop timeout bounds the
+wait and permits forced recovery.
 
-For direct attachment, the kernel and PipeWire close the RTC connection on
-process exit. The retained graph owners retire their attachments when the
-native claimant disappears, and systemd retires the RTC's parameter and
-analysis units. The installed post-exit hook retires the exact invocation's
-discovery locator after an abnormal exit. A successful normal exit skips the
-Julia cleanup client. A replacement needs fresh admission before it can start.
+MediaSession closes its PipeWire connection and withdraws discovery before
+retiring the managed cohort. It cancels invocation-owned starts, checks the
+private core and source before stopping consumers, waits for owner cgroups
+to empty, and removes the invocation's target and runtime unit definitions.
+The successful ledger records the RTC's PID as `cleanup_pid`. Direct
+attachment releases that session's Links and native claims. Independent
+sources, cores and retained graph service processes keep their identities.
+systemd retires direct attachment's RTC-scoped parameter and analysis units.
 
-When the RTC starts a managed owner cohort, systemd runs the installed
-emergency cleanup client after exit.
-Fresh invocation names are exclusive and services use `Restart=no`. On failure
-or exit, cancel all cohort/member start jobs, revoke and prove the private core
-and source empty, then stop consumers. Stop the target only after owner
-quiescence. Remove only exact invocation-owned runtime unit links and files;
-retain the launch ledger and fence cleanup on identity or ownership uncertainty.
-An unreadable ledger permits ingress revocation but fences consumer/file removal.
-
-The session HSM coordinates required owner shutdown. Invocation cleanup revokes
-the required core and sources before stopping optional analysis. An optional
-observer can finish shutdown independently of the native Quit acknowledgement.
+The installed post-exit hook checks both a clean process exit and the
+retirement receipt for the same invocation before skipping the Julia
+cleanup client. The small request and completion files live in the unit's
+private runtime directory and carry the unique invocation ID in their names.
+An interrupted activation, failed shutdown or abrupt exit runs the
+emergency hook. A managed fallback revokes owned ingress before stopping
+consumers, and fences consumer and file cleanup if the ledger is unreadable
+or ownership is uncertain. The direct fallback retires the exact
+invocation's discovery locator. Reinstall the unit to select this handoff.
+Existing installed units use the shutdown hooks from their pinned RTC.
 
 ## Implementation and validation
 
