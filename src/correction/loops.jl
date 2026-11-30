@@ -383,7 +383,11 @@ function attach_timers!(observer::Observer, loop::PipeWireAO.ThreadLoop, wake)
         throw(ArgumentError("correction-loop timers are already attached"))
     try
         for sm in observer.loops
-            sm.timer = PipeWireAO.TimerSource(loop, (_, _) -> wake())
+            timer = PipeWireAO.TimerSource(loop, (_, _) -> wake())
+            sm.timer = timer
+            # The wake callback can capture a concrete graph type. Prepare
+            # destruction before admitting the graph owner.
+            precompile(close, (typeof(timer),))
         end
     catch
         close(observer)

@@ -818,33 +818,34 @@ end
     sm.active = nothing
     return Hsm.transition!(sm, :Fault)
 end
-@on_event function (sm::Monitor{R}, ::QuitPending, ::TicketObserved, facts) where {R}
+function _complete_quit!(sm::Monitor, ticket::Endpoint.Ticket, facts::Facts)
     runtime = sm.runtime
-    ticket = something(sm.active)
-    _check_ticket(runtime, ticket)
-    if facts.finished
-        result = facts.error === nothing ? Int32(0) : Int32(-Base.Libc.EIO)
-        lifecycle = result == 0 ? Codec.Stopped : Codec.Fault
-        _ticket_effect(runtime) do
-            with_thread_loop_lock(runtime.transport.loop) do _
-                result == 0 && Endpoint.retain_controller!(runtime.transport.endpoint, ticket)
-                _publish!(sm, lifecycle)
-                Endpoint.complete!(
-                    runtime.transport,
-                    ticket,
-                    lifecycle;
-                    result,
-                    message = facts.error === nothing ? "" : _message(facts.error),
-                    terminal = result == 0,
-                )
-            end
-            Endpoint.flush_terminal!(runtime.transport, ticket.deadline)
-            result == 0 && Endpoint.wait_terminal_release!(runtime.transport.endpoint, ticket)
+    result = facts.error === nothing ? Int32(0) : Int32(-Base.Libc.EIO)
+    lifecycle = result == 0 ? Codec.Stopped : Codec.Fault
+    _ticket_effect(runtime) do
+        with_thread_loop_lock(runtime.transport.loop) do _
+            result == 0 && Endpoint.retain_controller!(runtime.transport.endpoint, ticket)
+            _publish!(sm, lifecycle)
+            Endpoint.complete!(
+                runtime.transport,
+                ticket,
+                lifecycle;
+                result,
+                message = facts.error === nothing ? "" : _message(facts.error),
+                terminal = result == 0,
+            )
         end
-        sm.active = nothing
-        result == 0 && return Hsm.transition!(sm, :Stopped)
-        return Hsm.transition!(sm, :Done)
+        Endpoint.flush_terminal!(runtime.transport, ticket.deadline)
+        result == 0 && Endpoint.wait_terminal_release!(runtime.transport.endpoint, ticket)
     end
+    sm.active = nothing
+    result == 0 && return Hsm.transition!(sm, :Stopped)
+    return Hsm.transition!(sm, :Done)
+end
+@on_event function (sm::Monitor{R}, ::QuitPending, ::TicketObserved, facts) where {R}
+    ticket = something(sm.active)
+    _check_ticket(sm.runtime, ticket)
+    facts.finished && return _complete_quit!(sm, ticket, facts)
     # Quit can race main entering its native blocking run loop. Repeat the
     # public hook until main excludes it before scientific close.
     _stop!(sm)
@@ -1313,14 +1314,24 @@ function _precompile_runtime!(
     kwargs = NamedTuple{(:clock,),Tuple{N}}
     precompile(Core.kwcall, (kwargs, typeof(serve!), Runtime{T})) ||
         error("cannot compile native bootstrap monitor before startup")
-    _precompile_owner_routes!(Monitor{Runtime{T},N})
+    monitor = Monitor{Runtime{T},N}
+    _precompile_owner_routes!(monitor)
     precompile(finish!, (Runtime{T},))
     precompile(close, (Runtime{T},))
     precompile(Endpoint.flush_terminal!, (T, Int64))
     endpoint = fieldtype(T, :endpoint)
     ticket = Endpoint.Ticket{Client.command_type(Codec.PROFILE)}
+    # Bootstrap commands arrive through a decoded union. Compile the concrete
+    # Quit event and its terminal cleanup before the shared shutdown deadline.
+    request = Core.Compiler.return_type(
+        Endpoint.requested_event,
+        Tuple{Endpoint.Envelope.RequestHeader,Codec.Command{:quit},Vector{UInt8},Int64},
+    )
+    precompile(Hsm.dispatch!, (endpoint, Symbol, request))
+    precompile(_complete_quit!, (monitor, ticket, Facts))
     precompile(Endpoint.retain_controller!, (endpoint, ticket))
     precompile(Endpoint.wait_terminal_release!, (endpoint, ticket))
+    precompile(close, (endpoint,))
     return nothing
 end
 
