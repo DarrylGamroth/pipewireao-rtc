@@ -64,6 +64,12 @@ using PipeWireAORTC: SessionLaunch, SessionInstall
     @test exited["process_exit_remaining_ns"] == 2
 end
 
+@testset "operator help and deployment arguments" begin
+    main = PipeWireAORTC.SessionCLI.main
+    @test redirect_stdout(() -> main(["--help"]), devnull) == 0
+    @test_throws ArgumentError main(["deploy", "--instrument", "example"])
+end
+
 @testset "installed restart requires an explicit valid session" begin
     main = PipeWireAORTC.SessionCLI.main
     @test_throws ArgumentError main(["restart"])

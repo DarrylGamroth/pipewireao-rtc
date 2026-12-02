@@ -762,6 +762,16 @@ function finish_install(
     return destination
 end
 
+function install_arguments(argv; required = ["package", "destination", "pipewire-prefix"])
+    return C.cli_arguments(
+        argv;
+        required,
+        allowed = ["julia-executable", "julia-sysimage", "git-repository", "git-commit", "graph-installation"],
+        flags = ["persistent-graph-owners"],
+        repeats = ["external-owner"],
+    )
+end
+
 """
     main(argv=ARGS)
 
@@ -773,13 +783,7 @@ Use `--graph-installation` to select an existing graph installation or repeat
 `--external-owner role=unit.service` for site-owned services.
 """
 function main(argv = ARGS)
-    args = C.cli_arguments(
-        argv;
-        required = ["package", "destination", "pipewire-prefix"],
-        allowed = ["julia-executable", "julia-sysimage", "git-repository", "git-commit", "graph-installation"],
-        flags = ["persistent-graph-owners"],
-        repeats = ["external-owner"],
-    )
+    args = install_arguments(argv)
     return install(args)
 end
 

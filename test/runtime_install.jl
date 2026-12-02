@@ -246,8 +246,11 @@ end
             declaration["owners"]
         installed_detector = joinpath(directory, "installed detector")
         run(app_command(
-            cli, "install", `--package $prepared --destination $installed_detector --pipewire-prefix $prefix`
+            cli, "deploy", `--instrument $definitions --profile $instrument_profile --host $host
+                --environment $environment --destination $installed_detector --pipewire-prefix $prefix`
         ))
+        @test file_hashes(definitions) == data_before
+        @test read(joinpath(installed_detector, "Manifest.toml")) == read(joinpath(prepared, "Manifest.toml"))
         @test isfile(joinpath(installed_detector, "systemd", "pipewireao-session@.service"))
         @test D.application_environment(external_spec, installed_detector) == installed_detector
 

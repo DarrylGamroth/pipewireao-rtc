@@ -362,6 +362,33 @@ function restart_session(session_id::AbstractString; clock = Clocks.SystemNanoCl
     end
 end
 
+const DEPLOY_OPTIONS = ["instrument", "profile", "host", "environment", "destination", "pipewire-prefix"]
+
+function export_definitions(args, destination; output = stdout)
+    # Resolve optional science packages in the site's pinned environment.
+    runtime = Dict("kind" => "registered", "project" => ".")
+    environment = D.application_environment(Dict("runtime" => runtime), args.environment)
+    script = joinpath(PipeWireAORTC.package_root(), "scripts", "export_instrument.jl")
+    julia = Base.julia_cmd().exec[1]
+    command = `$julia --startup-file=no --project=$environment $script $(args.instrument) $destination $(args.profile) $(args.host)`
+    run(pipeline(addenv(command, "JULIA_LOAD_PATH" => "@:@stdlib",
+        "PIPEWIREAO_PREFIX" => abspath(args.pipewire_prefix)); stdout = output))
+    return nothing
+end
+
+const OPERATOR_HELP = """
+    pipewireao-rtc-session deploy --instrument DIR --profile FILE --host FILE --environment DIR --pipewire-prefix DIR --destination NEW_DIR
+        Install an instrument from its definitions in one step.
+    pipewireao-rtc-session export  (same six options as deploy)
+        Prepare a portable application for later installation.
+    pipewireao-rtc-session install --package DIR --pipewire-prefix DIR --destination NEW_DIR
+        Install a previously exported application.
+    pipewireao-rtc-session sessions
+        List local session records and their discovery status.
+    pipewireao-rtc-session -- control --session UUID -- status|session-start|session-stop|quit
+        Send a native command to one exact session. Start the installed service to reach Ready.
+    """
+
 """
     main(argv=ARGS)
 
@@ -372,24 +399,25 @@ throw; the executable wrapper preserves Julia's error reporting and exit status.
 function main(argv = ARGS)
     isempty(argv) && throw(
         ArgumentError(
-            "expected export, install, prepare, stop, retire-direct, cleanup, sessions, select-session, control or restart",
+            "use --help for operator commands; expected deploy, export, install, prepare, stop, retire-direct, cleanup, sessions, select-session, control or restart",
         ),
     )
     command = first(argv)
     rest = argv[2:end]
-    if command == "export"
-        args = C.cli_arguments(rest; required = [
-            "instrument", "profile", "host", "environment", "destination", "pipewire-prefix",
-        ])
-        # Resolve optional science packages in the site's pinned environment.
-        runtime = Dict("kind" => "registered", "project" => ".")
-        environment = D.application_environment(Dict("runtime" => runtime), args.environment)
-        script = joinpath(PipeWireAORTC.package_root(), "scripts", "export_instrument.jl")
-        julia = Base.julia_cmd().exec[1]
-        inputs = [args.instrument, args.destination, args.profile, args.host]
-        command = `$julia --startup-file=no --project=$environment $script $inputs`
-        run(addenv(command, "JULIA_LOAD_PATH" => "@:@stdlib",
-            "PIPEWIREAO_PREFIX" => abspath(args.pipewire_prefix)))
+    if command in ("--help", "-h", "help")
+        isempty(rest) || throw(ArgumentError("help takes no arguments"))
+        print(OPERATOR_HELP)
+    elseif command == "export"
+        args = C.cli_arguments(rest; required = DEPLOY_OPTIONS)
+        export_definitions(args, args.destination)
+    elseif command == "deploy"
+        args = SessionInstall.install_arguments(rest; required = DEPLOY_OPTIONS)
+        installed = mktempdir() do staging
+            package = joinpath(staging, "application")
+            export_definitions(args, package; output = devnull)
+            return SessionInstall.install((; args..., package))
+        end
+        println(installed)
     elseif command == "install"
         SessionInstall.main(rest)
     elseif command == "prepare"
