@@ -1,8 +1,9 @@
 # Requires the pinned science environment and a Linux systemd user manager.
 module RetainedGraphServiceTests
 
-using Test, TOML, UUIDs, PipeWireAO, PipeWireAORTC
+using Test, TOML, UUIDs, PipeWireAO, PipeWireAORTC, FilterGraphAlgorithms
 include(joinpath(@__DIR__, "..", "control_private_core.jl"))
+include(joinpath(@__DIR__, "..", "independent_camera_configuration.jl"))
 
 const RTC = PipeWireAORTC
 const L = RTC.SessionLaunch
@@ -44,16 +45,7 @@ function registered_environment(directory, application)
 end
 
 function fixture(package, name, cpu, julia)
-    write(joinpath(package, "graph.conf"), """
-filter.graph = {
-    nodes = [ { name=correction type=ndarray label=leaky-integrator-f32
-        config={ extent=2 initial_state=0 input_schema=$SCHEMA output_schema=$SCHEMA }
-        props={ gain=-0.05 pole=1 closed=false } } ]
-    links=[]
-    inputs=[ { name=residual endpoint="correction:input" } ]
-    outputs=[ { name=offset endpoint="correction:output" } ]
-}
-""")
+    independent_camera_configuration(package; closed = false)
     write(joinpath(package, "core.conf"), """
 context.properties = { core.daemon = true core.name = private.sock support.dbus = false library.use-fallback = false }
 context.spa-libs = { support.* = support/libspa-support }
@@ -95,22 +87,25 @@ context.modules = [
             "client" => Dict(role => "client.conf" for role in roles),
             "placement" => Dict(role => placement for role in roles),
             "environment" => Dict("OPENBLAS_NUM_THREADS" => "1"),
-            "artifacts" => Dict(asset => nothing for asset in
-                ("graph.conf", "client.conf", "core.conf", "session.conf")),
+            "artifacts" => Dict(asset => nothing for asset in ("composition.conf", "left.conf",
+                "right.conf", "shared.conf", "client.conf", "core.conf", "session.conf")),
             "node-owners" => Dict("retained.detector" => "detector", "retained.sink" => "detector",
                 GRAPH => ROLE),
             "owners" => [
                 Dict("role" => "detector", "control-protocol" => "external-stream"),
                 Dict(
                     "role" => ROLE, "bootstrap-protocol" => "pipewireao.rtc.owner-bootstrap/1",
-                    "bootstrap-node" => MAILBOX, "environment" => Dict(),
+                    "bootstrap-node" => MAILBOX, "environment" => Dict("TMPDIR" => "/proc"),
                     "argv" => [
                         julia, "--startup-file=no", "--threads=3,0", "--project=@PACKAGE@",
                         "-e", RTC.GraphStartup.ENTRY, "--", "--session-run-control",
-                        "--graph", "@PACKAGE@/graph.conf", "--name", GRAPH,
+                        "--graph", "@PACKAGE@/composition.conf", "--name", GRAPH,
                         "--bootstrap-node", MAILBOX, "--bootstrap-instance",
                         "@BOOTSTRAP_INSTANCE_CONTROLLER@", "--remote", "@RUNTIME@/@REMOTE@",
-                        "--correction-property", "correction:closed", "--prime-on-output", "offset",
+                        "--correction-property", "left-integrator:closed",
+                        "--correction-property", "right-integrator:closed",
+                        "--prime-on-output", "left-integrator:closed=left-correction",
+                        "--prime-on-output", "right-integrator:closed=right-correction",
                     ],
                 ),
             ],
@@ -125,7 +120,7 @@ function start_provider(unit, cpu, command, environment)
         --property=CPUAffinity=$cpu --property=TimeoutStopSec=8s $arguments $command`)
 end
 
-function graph_attachment(external, service, item)
+function graph_attachment(external, service, item; quit = false)
     deadline = RTC.ControlClient.monotonic() + 180
     check() = S.alive(service) || error("retained graph service exited: $(service.unit)")
     instance = parse(Int64, L.graph_bootstrap_instance(service.invocation))
@@ -135,6 +130,9 @@ function graph_attachment(external, service, item)
             RTC.OwnerBootstrapCodec.Connected
         L.verify_persistent_service!(service, item; attached = true)
         graph = only(find_globals(connection.client.registry; properties = ("node.name" => GRAPH,)))
+        if quit
+            @test B.quit!(connection; deadline, check).lifecycle == RTC.OwnerBootstrapCodec.Stopped
+        end
         return (; graph = graph.properties["object.serial"], bootstrap = connection.client.serial)
     finally
         close(connection)
@@ -184,7 +182,7 @@ function verify_retained_service(directory, prefix)
         @test L.reference_persistent_graphs(
             package, replacement, prefix, replacement_spec, external
         ) == installed
-        open(io -> println(io, "# changed replacement asset"), joinpath(replacement, "graph.conf"), "a")
+        open(io -> println(io, "# changed replacement branch"), joinpath(replacement, "left.conf"), "a")
         @test_throws "referenced graph input differs" L.reference_persistent_graphs(
             package, replacement, prefix, replacement_spec, external
         )
@@ -200,6 +198,8 @@ function verify_retained_service(directory, prefix)
             detector_nodes = Set(("retained.detector", "retained.sink"))
             wait_proof(() -> issubset(detector_nodes, keys(published_nodes(prefix, external, environment))),
                 20, "independent detector and sink")
+            nodes = published_nodes(prefix, external, environment)
+            detectors = Dict(node => nodes[node] for node in detector_nodes)
             run(systemctl("link", "--runtime", fragment))
             run(systemctl("start", graph_unit))
             withenv(L.GRAPH_MANIFEST_ENV => installed.digest) do
@@ -214,7 +214,7 @@ function verify_retained_service(directory, prefix)
                     package, prefix, spec, external, coordinator, ledger
                 ).services[ROLE]
                 service = retain()
-                first_attachment = graph_attachment(external, service, item)
+                first_attachment = graph_attachment(external, service, item; quit = true)
                 L.record_external_service!(ledger, service, spec["placement"][ROLE])
                 ledger["owners"][ROLE]["persistent"] = true
                 L.cleanup_role!(ledger, ROLE, nothing)
@@ -226,6 +226,8 @@ function verify_retained_service(directory, prefix)
                 end
                 next_attachment = graph_attachment(external, service, item)
                 @test next_attachment.graph != first_attachment.graph
+                nodes = published_nodes(prefix, external, environment)
+                @test all(nodes[node] == serial for (node, serial) in detectors)
                 run(systemctl("restart", graph_unit))
                 @test !S.alive(service)
                 @test_throws "unit differs from its installed service" L.verify_persistent_service!(
@@ -233,13 +235,14 @@ function verify_retained_service(directory, prefix)
                 )
                 restarted = retain()
                 @test restarted.invocation != service.invocation
-                @test graph_attachment(external, restarted, item).graph != next_attachment.graph
+                nodes = published_nodes(prefix, external, environment)
+                @test haskey(nodes, MAILBOX) && !haskey(nodes, GRAPH)
                 run(systemctl("stop", graph_unit))
                 @test !S.alive(restarted)
                 @test success(systemctl("is-active", "--quiet", external.core))
                 @test success(systemctl("is-active", "--quiet", external.source))
                 nodes = published_nodes(prefix, external, environment)
-                @test issubset(detector_nodes, keys(nodes))
+                @test all(nodes[node] == serial for (node, serial) in detectors)
                 @test isempty(intersect((GRAPH, MAILBOX), keys(nodes)))
             end
         catch
@@ -255,7 +258,7 @@ function verify_retained_service(directory, prefix)
     end
 end
 
-@testset "Installed retained graph is reused, restarted and withdrawn independently" begin
+@testset "Installed retained composition reattaches with unwritable scratch" begin
     prefix = realpath(String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir))
     mktempdir("/var/tmp"; prefix = "rtc-retain-") do directory
         verify_retained_service(directory, prefix)

@@ -37,141 +37,7 @@ const FGA = FilterGraphAlgorithms
     )
 end
 
-# Cold composition data exercises the warmup generator's input routing only;
-# numerical chopped processing is covered by calibration_chopped.jl.
-function independent_camera_configuration(directory; closed)
-    node(name, label, config) =
-        Dict("name" => name, "type" => "ndarray", "label" => label, "config" => config)
-    port(name, endpoint) = Dict("name" => name, "endpoint" => endpoint)
-    link(output, input) = Dict("output" => output, "input" => input)
-    for name in ("left", "right")
-        pixels = node(
-            name * "-pixels",
-            "pixel-selection-f32",
-            Dict(
-                "image_size" => [2, 3],
-                "mask" => fill(true, 6),
-                "input_schema" => "test/image/1",
-                "output_schema" => FGA.CONTROLLER_RESIDUAL_ERROR_V1,
-            ),
-        )
-        integrator = node(
-            name * "-integrator", "closed-loop-integrator-f32", Dict("state_length" => 6)
-        )
-        integrator["props"] = Dict("closed" => closed)
-        document = Dict(
-            "filter.graph" => Dict(
-                "nodes" => [pixels, integrator],
-                "links" => [
-                    link(
-                        name * "-pixels:selected-pixels",
-                        name * "-integrator:residual-error",
-                    ),
-                ],
-                "inputs" => [
-                    port(name * "-image", name * "-pixels:image"),
-                    port(name * "-feedback", name * "-integrator:constraint-feedback"),
-                ],
-                "outputs" =>
-                    [port(name * "-correction", name * "-integrator:correction")],
-            ),
-        )
-        PipeWireAORTC.ScienceExport.write_spa_config(
-            joinpath(directory, name * ".conf"), document
-        )
-    end
-    combination(name, schema, left, right) = node(
-        name,
-        "vector-linear-combination-f32",
-        Dict(
-            "extent" => 6,
-            "schema" => schema,
-            "left_scale" => left,
-            "right_scale" => right,
-        ),
-    )
-    command_map(name, input_schema, output_schema) = node(
-        name,
-        "dense-vector-reconstructor-f32",
-        Dict(
-            "input_count" => 6,
-            "output_count" => 6,
-            "initial_reconstructor" => [Float32(row == column) for row in 1:6 for column in 1:6],
-            "input_schema" => input_schema,
-            "output_schema" => output_schema,
-            "reconstructor_schema" => "test/coordinate-map/1",
-        ),
-    )
-    shared = Dict(
-        "filter.graph" => Dict(
-            "nodes" => [
-                combination("sum", FGA.CONTROLLER_COMMAND_V1, 1, 1),
-                command_map(
-                    "to-pdm", FGA.CONTROLLER_COMMAND_V1, FGA.REQUESTED_PDM_COMMAND_V1
-                ),
-                node(
-                    "conditioner",
-                    "pdm-command-f32",
-                    Dict(
-                        "actuator_count" => 6,
-                        "command_limits" => [-1, 1],
-                        "slew_limit" => nothing,
-                        "initial_current" => nothing,
-                        "quantization_origin" => nothing,
-                        "quantization_step" => nothing,
-                        "dither_seed" => nothing,
-                    ),
-                ),
-                command_map(
-                    "to-controller",
-                    FGA.PDM_CONSTRAINT_FEEDBACK_V1,
-                    FGA.CONTROLLER_CONSTRAINT_FEEDBACK_V1,
-                ),
-                combination("left-return", FGA.CONTROLLER_CONSTRAINT_FEEDBACK_V1, 0.5, 0),
-                combination("right-return", FGA.CONTROLLER_CONSTRAINT_FEEDBACK_V1, 0.5, 0),
-            ],
-            "links" => [
-                link("sum:output", "to-pdm:ordered-input"),
-                link("to-pdm:output", "conditioner:requested"),
-                link("conditioner:constraint-feedback", "to-controller:ordered-input"),
-                (
-                    link("to-controller:output", name * ":" * side) for
-                    name in ("left-return", "right-return") for
-                    side in ("left", "right")
-                )...,
-            ],
-            "inputs" =>
-                [port("left-command", "sum:left"), port("right-command", "sum:right")],
-            "outputs" => [
-                port("command", "conditioner:demanded"),
-                port("left-returned", "left-return:output"),
-                port("right-returned", "right-return:output"),
-            ],
-        ),
-    )
-    PipeWireAORTC.ScienceExport.write_spa_config(joinpath(directory, "shared.conf"), shared)
-    path = joinpath(directory, "composition.conf")
-    PipeWireAORTC.ScienceExport.write_spa_config(
-        path,
-        Dict(
-            "filter.composition" => Dict(
-                "branches" => [
-                    Dict(
-                        "name" => name,
-                        "graph" => name * ".conf",
-                        "input" => name * "-image",
-                        "correction" => name * "-correction",
-                        "feedback" => name * "-feedback",
-                        "shared-input" => name * "-command",
-                        "shared-feedback" => name * "-returned",
-                    ) for name in ("left", "right")
-                ],
-                "shared" => "shared.conf",
-            ),
-        ),
-    )
-    return path
-end
+include("independent_camera_configuration.jl")
 
 @testset "composition warmup dispatch preserves independent and simultaneous arrivals" begin
     mktempdir() do directory
@@ -215,32 +81,73 @@ end
     end
 end
 
-@testset "retained camera composition restores open controllers on a fresh attachment" begin
+function first_camera_outputs(composition)
+    camera = Symbol("left-image")
+    inputs = NamedTuple{(camera,)}((ones(Float32, 2, 3),))
+    acquisition = FGA.SampleAcquisitionIdentity(ntuple(_ -> UInt8(1), 16), 1, 1)
+    metadata = NamedTuple{(camera,)}((FGA.SampleMetadata(1; terminal = true,
+        acquisition_identity = acquisition,
+        reference_timestamp = FGA.SampleReferenceTimestamp(UInt64(1))),))
+    outputs = map(format -> zeros(format.element_type, format.shape),
+        FilterGraphs.output_formats(composition))
+    available = FilterGraphs.process!(outputs, composition, inputs, metadata)
+    @test available.command
+    @test outputs.command == zeros(Float32, 6)
+    return (; available, outputs)
+end
+
+function retained_graph_files()
+    filter(readdir("/proc/self/fd"; join = true)) do path
+        islink(path) && startswith(readlink(path), "/memfd:pipewireao-retained-graph ")
+    end
+end
+
+@testset "retained composition has sealed declarations and fresh open controllers" begin
     mktempdir() do directory
         path = independent_camera_configuration(directory; closed = false)
         prefix = String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir)
-        document, files, members = withenv("PIPEWIREAO_PREFIX" => prefix) do
+        withenv("PIPEWIREAO_PREFIX" => prefix, "TMPDIR" => "/proc") do
             document = G.persistent_graph_document(path)
             files = PipeWireAORTC.GraphOwner.composition_files(document, path)
-            return document, files, map(G.persistent_graph_document, files)
-        end
-        algorithms = FGA.algorithms()
-        properties = ("left-integrator:closed", "right-integrator:closed")
-        first_attachment = G.prepare_persistent_graph(document, members, algorithms)
-        try
-            @test G.check_persistent_corrections(first_attachment, properties) === nothing
-            FilterGraphs.replace_properties!(first_attachment, first(properties) => true)
-            @test_throws ArgumentError G.check_persistent_corrections(first_attachment, properties)
-            foreach(rm, [path; files])
-            next_attachment = G.prepare_persistent_graph(document, members, algorithms)
+            shared = read(last(files))
+            existing = retained_graph_files()
+            write(last(files), read(path))
+            @test_throws "persistent composition members must be ordinary graphs" G.retain_graph_configuration(path)
+            @test retained_graph_files() == existing
+            write(last(files), shared)
+
+            configuration = G.retain_graph_configuration(path)
             try
-                @test G.check_persistent_corrections(next_attachment, properties) === nothing
-                @test FilterGraphs.composition_observation(next_attachment).sequence == 0
+                @test length(setdiff(retained_graph_files(), existing)) == length(files) + 1
+                @test_throws SystemError write(G.configuration_path(first(configuration.files)), "modified")
+                algorithms = FGA.algorithms()
+                properties = ("left-integrator:closed", "right-integrator:closed")
+                first_attachment = G.prepare_persistent_graph(configuration, algorithms)
+                expected, identity = try
+                    @test G.check_persistent_corrections(first_attachment, properties) === nothing
+                    outputs = first_camera_outputs(first_attachment)
+                    FilterGraphs.replace_properties!(first_attachment, first(properties) => true)
+                    @test_throws ArgumentError G.check_persistent_corrections(first_attachment, properties)
+                    outputs, FilterGraphs.composition_observation(first_attachment).identity
+                finally
+                    FilterGraphPipeWire.close_execution(first_attachment)
+                end
+
+                write(first(files), "replaced branch")
+                foreach(rm, [path; files[2:end]])
+                next_attachment = G.prepare_persistent_graph(configuration, algorithms)
+                try
+                    @test G.check_persistent_corrections(next_attachment, properties) === nothing
+                    @test FilterGraphs.composition_observation(next_attachment).sequence == 0
+                    @test first_camera_outputs(next_attachment) == expected
+                    @test FilterGraphs.composition_observation(next_attachment).identity.domain != identity.domain
+                finally
+                    FilterGraphPipeWire.close_execution(next_attachment)
+                end
             finally
-                FilterGraphPipeWire.close_execution(next_attachment)
+                PipeWireAORTC.GraphOwner.close_persistent_owner((; configuration))
             end
-        finally
-            FilterGraphPipeWire.close_execution(first_attachment)
+            @test retained_graph_files() == existing
         end
     end
 end

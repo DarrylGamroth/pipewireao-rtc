@@ -366,6 +366,7 @@ function precompile_graph_warmup end
 function run_owner end
 function prepare_persistent_owner end
 function run_persistent_owner end
+function close_persistent_owner end
 
 "Return RTC metadata profiles for the optional graph integration's public data ports."
 function metadata_profiles end
@@ -444,15 +445,19 @@ function _main(
                     joinpath(directory, ENV["INVOCATION_ID"] * ".stop")
         binding = merge(binding, (; stop_file))
         retained = nothing
-        while stop_file === nothing || !isfile(stop_file)
-            with_owner(binding) do admitted
-                runtime = admitted.bootstrap_runtime
-                if retained === nothing
-                    options, entries = options_for(admitted)
-                    retained = Base.invokelatest(prepare_persistent_owner, options, runtime, entries)
+        try
+            while stop_file === nothing || !isfile(stop_file)
+                with_owner(binding) do admitted
+                    runtime = admitted.bootstrap_runtime
+                    if retained === nothing
+                        options, entries = options_for(admitted)
+                        retained = Base.invokelatest(prepare_persistent_owner, options, runtime, entries)
+                    end
+                    Base.invokelatest(run_persistent_owner, retained, runtime)
                 end
-                Base.invokelatest(run_persistent_owner, retained, runtime)
             end
+        finally
+            retained === nothing || Base.invokelatest(close_persistent_owner, retained)
         end
     else
         with_owner(binding) do admitted
@@ -476,8 +481,8 @@ the manifest. Multidimensional images require explicit
 axes. FITS startup does not change legacy raw `--parameter` file semantics.
 `--persistent` keeps the service process, graph configuration, and typed FITS
 startup arrays across RTC sessions. Each attachment gets a fresh held, open
-workspace and native endpoint identities. This mode requires an ordinary
-complete-frame CPU graph with session run control.
+workspace and native endpoint identities. This mode requires a complete-frame CPU
+graph with session run control. Compositions retain sealed graph declarations in memory.
 `--correction-property NODE:PROPERTY` declares a Boolean correction-loop property
 for RTC-owned adoption tracking; repeat it for independent declared loops.
 This does not change startup closure, lifecycle, or the scientific controller.
