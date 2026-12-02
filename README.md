@@ -145,6 +145,9 @@ reuse one site environment when their dependencies are compatible.
 
 For a local installation, run the operator CLI once from an account with the
 site runtime and native prefix installed. Use a new destination directory.
+The `deploy` command was added after 0.7.37. To use it from this checkout,
+install the CLI with `Pkg.Apps.develop(path="/absolute/path/to/pipewireao-rtc")`.
+The registered 0.7.37 CLI supports the separate `export` and `install` commands.
 
 ```sh
 pipewireao-rtc-session deploy --instrument "$instrument" \
