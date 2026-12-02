@@ -72,6 +72,45 @@ The JSON receipts retain observed sequences, the inferred gaps between received
 labels and the two-second Stop observation window. Their validation scope is
 functional sample delivery and identity consistency at the lossy queue boundary.
 
+### Standalone CAL2 live priming
+
+Select a calibrated standalone CAL2 CPU application with the two controller
+graphs and the external-pupil optical simulator. Start the source service and
+core on a fresh private socket using the
+[independent-source procedure](../../docs/HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source).
+Bind the test RTC unit to those services and leave the RTC unit stopped. Keep
+the external pupil port free for the probe. Use the current RTC package in the
+controller and client environments, with a matching native prefix.
+
+In one terminal, let the probe drive the optical simulator's normal pupil input
+with six 2 ms packets and observe both live camera outputs. Use the simulator's
+Julia environment and an unused absolute stage path.
+
+```sh
+julia --startup-file=no --threads=2,1 --project="$simulator_project" \
+  test/integration/cal2_priming_pupil.jl "$application" "$private_socket" "$stage"
+```
+
+After `$stage/source-ready.json` appears, start the test RTC and run the native
+command probe in a second terminal. The pupil probe resumes after the native
+Start acknowledgement and holds the next exposure at each checkpoint.
+
+```sh
+systemctl --user start "$rtc_unit"
+julia --startup-file=no --threads=2,1 --project="$rtc_project" \
+  test/integration/cal2_live_priming.jl "$rtc_unit" "$stage/control"
+```
+
+The command probe checks both corrections are open and unprimed at Ready. It
+asks to close SCC after LLOWFS primes and again after one SCC exposure. It
+requires a refusal and an unchanged generation at both checkpoints. After it
+observes a live alternating SCC pair, it requires SCC closure to adopt a new
+generation while LLOWFS stays open. It submits Stop and Quit and records the
+native completions. The pupil probe retains the camera identities and checks
+that the same LLOWFS generation advances after Quit. Stop the test-owned
+simulator and core after both probes exit. These checks exercise the setup's
+live control and camera behavior on a CPU optical simulator.
+
 ### Capture-buffer release on Quit
 
 The shared `portable_direct_session.jl` regression starts an independent CPU

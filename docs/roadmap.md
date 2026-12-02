@@ -20,6 +20,12 @@ explicit first correction, clean Quit and reattach before promoting the next
 instrument pins. Target-host cadence qualification has a separate gate.
 [Repair disposition and evidence](reviews/20261202-project/REVIEW.md#repair-disposition)
 
+MediaSession now admits a guarded Close using the read-only primed property
+of the selected controller. The installed CAL2 profile uses separate SCC and
+LLOWFS graphs. A retained multi-camera Julia composition remains a separate
+qualification item.
+[Controller priming evidence](validation/controller-primed-20261202/README.md)
+
 ### Installed session and retained graph lifecycle
 
 The Julia operator app exports instrument definitions in a selected

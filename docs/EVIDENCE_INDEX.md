@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Can LLOWFS data or a single SCC exposure authorize SCC closure? | [Standalone CAL2 and native FGN priming](validation/controller-primed-20261202/README.md) |
 | Which shared defects were found and repaired after 0.7.37? | [Original findings, repair disposition and checks](reviews/20261202-project/REVIEW.md#repair-disposition) |
 | How long does managed CAL2 CPU startup and Quit take when both controllers prime on live frames? | [Service timing, first usable exposures and failure cleanup](validation/cal2-managed-live-prime-20261127/README.md) |
 | Does native Quit return a pending capture loan while its provider stays up? | [Shared CPU Quit regression and Classic CUDA check](validation/shared-quit-20261126/README.md) |
