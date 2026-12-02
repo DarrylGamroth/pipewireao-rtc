@@ -118,7 +118,11 @@ end
             configuration = G.retain_graph_configuration(path)
             try
                 @test length(setdiff(retained_graph_files(), existing)) == length(files) + 1
-                @test_throws SystemError write(G.configuration_path(first(configuration.files)), "modified")
+                branch_path = G.configuration_path(first(configuration.files))
+                @test_throws SystemError open(branch_path, "r+") do file
+                    write(file, UInt8(0))
+                    flush(file)
+                end
                 algorithms = FGA.algorithms()
                 properties = ("left-integrator:closed", "right-integrator:closed")
                 first_attachment = G.prepare_persistent_graph(configuration, algorithms)
