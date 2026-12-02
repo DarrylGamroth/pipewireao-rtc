@@ -22,6 +22,16 @@ independent source's lifetime.
 | RTC-RV-06 | Retained composition owners keep sealed declarations in memory. Each attach creates fresh scientific state and releases service-owned descriptors on shutdown. [Installed service test](../../../test/integration/retained_graph_service.jl) |
 | RTC-RV-07 | Wire status and group snapshots are constructed on inspection. Native admission still queries held status. [Owner-loop test](../../../test/media_session_private_core.jl) |
 
+In a private-core fixture, 1,000 warmed owner duty cycles returned zero work.
+With zero, one and eight execution groups, the reviewed revision allocated
+3,104,000, 5,152,000 and 18,864,000 Julia heap bytes respectively. The repaired
+owner allocated 128,000 bytes in each case. The measurement includes the
+ordinary control duty cycle. With eight groups, three two-second observation
+windows in a configuring RTC waiting for an absent source used 509, 113 and
+107 ms of process CPU before repair and 111, 88 and 66 ms after repair.
+These short windows on a shared host include runtime activity. They establish
+neither deployed idle CPU utilization nor scientific callback timing.
+
 The operator can now deploy from definitions in one command. The site supplies
 its reusable environment, host placement and native prefix. Export remains
 available for distribution. Two superseded replay archives totaling 36,510,116
@@ -31,8 +41,8 @@ checksums. [Deployment](../../../README.md#deploy-an-instrument-from-its-definit
 
 **Retained multi-camera correction.** FilterGraphPipeWire 0.5.15 rejects a
 frame observer on a prepared composition. The installed scratch-free reattach
-check exercises a composition without that observer. A separate numerical
-test verifies that fresh integrators start open and reproduce the first output.
+check exercises a composition without that observer. The paired installed test passed 20 checks each for ordinary and composed
+graphs. A separate numerical test verifies that fresh integrators start open and reproduce the first output.
 A retained composition with live guarded correction still needs a way for its
 owner to report branch-specific frame validity. A silent camera and an invalid
 arrival must be distinguishable. Keep this configuration outside qualification
