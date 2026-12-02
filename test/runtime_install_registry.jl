@@ -101,7 +101,7 @@ end
 
 function write_registered_coverage(output, directory, package, root)
     open(output, "w") do io
-        for action in ("export", "install")
+        for action in ("export", "install", "deploy")
             report = joinpath(directory, action * ".info")
             selected = false
             for record in eachline(report)

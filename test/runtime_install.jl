@@ -249,6 +249,12 @@ end
             cli, "deploy", `--instrument $definitions --profile $instrument_profile --host $host
                 --environment $environment --destination $installed_detector --pipewire-prefix $prefix`
         ))
+        installed_export = joinpath(directory, "installed from export")
+        run(app_command(
+            cli, "install", `--package $prepared --destination $installed_export --pipewire-prefix $prefix`
+        ))
+        @test D.profile(joinpath(installed_detector, "deployment.conf"), prefix) ==
+            D.profile(joinpath(installed_export, "deployment.conf"), prefix)
         @test file_hashes(definitions) == data_before
         @test read(joinpath(installed_detector, "Manifest.toml")) == read(joinpath(prepared, "Manifest.toml"))
         @test isfile(joinpath(installed_detector, "systemd", "pipewireao-session@.service"))
