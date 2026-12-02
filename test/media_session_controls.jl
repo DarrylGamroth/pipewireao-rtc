@@ -473,8 +473,6 @@ end
     primed = prefix * ".primed"
     @test correction_status_field(primed)
     declarations[primed] = PropertyDeclaration(SPA.POD_BOOL, false)
-    frame_observer = "pipewireao.frame-observer.state"
-    values[frame_observer] = Pod("active")
     @test_throws ArgumentError check_correction!(
         runtime, RunningOrigin(), "graph", values, updates, declarations
     )
@@ -483,20 +481,24 @@ end
         runtime, RunningOrigin(), "graph", values, updates, declarations
     )
     values[primed] = Pod(true)
-    @test check_correction!(
-        runtime, RunningOrigin(), "graph", values, updates, declarations
-    ) === nothing
-    values[frame_observer] = Pod("failed")
+    # A legacy-only owner cannot attest to the health of its frame callback.
     @test_throws ArgumentError check_correction!(
         runtime, RunningOrigin(), "graph", values, updates, declarations
     )
+    canonical = "controller:closed.primed"
+    values[canonical] = Pod(true)
+    declarations[canonical] = PropertyDeclaration(SPA.POD_BOOL, false)
+    @test check_correction!(
+        runtime, RunningOrigin(), "graph", values, updates, declarations
+    ) === nothing
     @test check_correction!(
         runtime, RunningOrigin(), "graph", values,
         Dict("controller:closed" => Pod(false)), declarations,
     ) === nothing
-    delete!(declarations, primed)
-    delete!(values, primed)
-    delete!(values, frame_observer)
+    for field in (primed, canonical)
+        delete!(declarations, field)
+        delete!(values, field)
+    end
     @test_throws ArgumentError check_correction!(
         runtime, ReadyOrigin(), "graph", values, updates, declarations
     )
@@ -558,6 +560,54 @@ end
     @test_throws MethodError recovery_reference_fresh(values, 1.099999)
     @test correction_status_field(prefix * ".state")
     @test !correction_status_field(prefix * ".unsupported")
+end
+@testset "Close uses the selected controller's read-only primed status" begin
+    control = "scc:closed"
+    primed = control * ".primed"
+    alias = CORRECTION_PREFIX * primed
+    config = Dict("session" => Dict("graphs" => [
+        Dict("node.name" => "graph", "primed-controls" => [control]),
+    ]))
+    runtime = Runtime(Vector{Pod}[]; configuration = config)
+    values = Dict(
+        control => Pod(false), "scc:requested-generation" => Pod(Int64(0)),
+        "scc:active-generation" => Pod(Int64(0)),
+        "pipewireao.run-control.actual-state" => Pod("running"),
+        "llowfs:closed.primed" => Pod(true),
+    )
+    declarations = Dict{String,PropertyDeclaration}()
+    check(desired; origin = RunningOrigin()) = check_correction!(
+        runtime, origin, "graph", values, Dict(control => Pod(desired)), declarations,
+    )
+    @test_throws ArgumentError check(true)
+    @test check(false) === nothing
+    declarations[primed] = PropertyDeclaration(SPA.POD_BOOL, false)
+    @test_throws ArgumentError check(true)
+    for value in (Pod(false), Pod(Int32(1)))
+        values[primed] = value
+        @test_throws ArgumentError check(true)
+    end
+    values[primed] = Pod(true)
+    for info in (PropertyDeclaration(SPA.POD_BOOL, true), PropertyDeclaration(SPA.POD_INT, false))
+        declarations[primed] = info
+        @test_throws ArgumentError check(true)
+    end
+    declarations[primed] = PropertyDeclaration(SPA.POD_BOOL, false)
+    @test check(true) === nothing
+    @test_throws ArgumentError check(true; origin = ReadyOrigin())
+    values["scc:active-generation"] = Pod(Int64(1))
+    @test_throws ArgumentError check(true)
+    values["scc:active-generation"] = Pod(Int64(0))
+    runtime.groups["loop"] = Group(["graph"], String[], false)
+    @test_throws ArgumentError check(true)
+    runtime.groups["loop"] = Group(["graph"], String[], true)
+    values["pipewireao.run-control.actual-state"] = Pod("stopped")
+    @test_throws ArgumentError check(true)
+    values["pipewireao.run-control.actual-state"] = Pod("running")
+    # Incomplete versioned profiles must still be rejected.
+    values[alias] = Pod(false)
+    declarations[alias] = PropertyDeclaration(SPA.POD_BOOL, false)
+    @test_throws ArgumentError check(true)
 end
 @testset "coupled recovery admission follows the indexed controller proof" begin
     config = Dict(

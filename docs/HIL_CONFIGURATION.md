@@ -209,9 +209,11 @@ source, controller ports, Links and placement. The operator can now
 Start processing. Both correction loops start open. LLOWFS needs one
 usable exposure, while SCC needs both members of a valid chopped pair.
 While open, neither controller integrates the residual. Each controller's
-`pipewireao.correction-control.correction:closed.primed` readback identifies
-when its declared modal residual has been observed from live camera data.
-A close request before that point is refused. Submit a new close request
+read-only `correction:closed.primed` property reports whether its graph has
+observed a usable modal residual from its own camera while open. MediaSession
+reads this property on the graph that receives the Close request. An LLOWFS
+measurement cannot authorize SCC closure. A close request before SCC's valid
+pair is refused. Submit a new close request
 when the loop is ready. A fresh RTC starts both loops open. Within an
 existing session, Reset clears the priming evidence and preserves the
 applied closure setting. Open the loop first to repeat open-loop priming.

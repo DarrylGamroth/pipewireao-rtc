@@ -50,7 +50,7 @@ function prepare_priming(graph, options, property, ports::Tuple)
     end
     pyramid = output_format.schema == FilterGraphAlgorithms.PYRAMID_RECONSTRUCTION_PIXELS_V1
     return CorrectionPriming{output,camera,validity,pyramid,typeof(controller),typeof(sensor)}(
-        controller, sensor, CorrectionLoops.STATUS_PREFIX * property * ".primed", Threads.Atomic{Bool}(false),
+        controller, sensor, property * ".primed", Threads.Atomic{Bool}(false),
     )
 end
 
@@ -205,17 +205,27 @@ correction_observation(loops, supervision, ::Nothing) = correction_observation(l
 function correction_observation(loops, supervision,
                                 priming::Tuple{CorrectionPriming,Vararg{CorrectionPriming}})
     observation = correction_observation(loops, supervision)
-    info = map(priming) do observer
+    # Keep the version-1 alias for installed clients that use it to guard Close.
+    fields = [name for observer in priming for name in
+        (observer.property, CorrectionLoops.STATUS_PREFIX * observer.property)]
+    info = map(fields) do name
         PipeWireAO.SPA.PropInfo(
-            observer.property, PipeWireAO.Pod(false);
+            name, PipeWireAO.Pod(false);
             display_name = "Primed by live data", group = "Correction control",
             params = true, flags = PipeWireAO.SPA.PROPERTY_READONLY,
         )
     end
     function status(props, available)
         result = observation.property_getter(props, available)
+        # A failed frame callback may leave its last measurement in ready.
+        # The adapter supplies its latched health alongside this Props snapshot.
+        observing = available && any(props.values) do (name, value)
+            name == "pipewireao.frame-observer.state" && PipeWireAO.pod_value(String, value) == "active"
+        end
         for observer in priming
-            push!(result.values, observer.property => PipeWireAO.Pod(available && observer.ready[]))
+            value = PipeWireAO.Pod(observing && observer.ready[])
+            push!(result.values, observer.property => value,
+                CorrectionLoops.STATUS_PREFIX * observer.property => value)
         end
         return result
     end
@@ -226,7 +236,7 @@ function correction_observation(loops, supervision,
     end
     return (;
         property_observer = loops,
-        property_info = [observation.property_info; collect(info)],
+        property_info = [observation.property_info; info],
         property_getter = status,
         frame_observer = observe,
     )

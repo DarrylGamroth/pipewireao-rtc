@@ -658,3 +658,48 @@ end
         @test !launch.installed_fragment_matches(instance, fragment, digest, unit)
     end
 end
+
+@testset "session priming guards follow graph owner declarations" begin
+    entry = PipeWireAORTC.GraphStartup.ENTRY
+    owner(arguments) = Dict(
+        "role" => "controller",
+        "argv" => ["julia", "-e", entry, "--", arguments...],
+    )
+    graph = Dict{String,Any}("node.name" => "science")
+    session = Dict{String,Any}("graphs" => [graph])
+    spec = Dict{String,Any}(
+        "owners" => [owner(["--correction-property", "integrator:closed"])],
+        "node-owners" => Dict("science" => "controller"),
+    )
+    @test SessionConfiguration.primed_session(spec, session) == session
+    push!(only(spec["owners"])["argv"], "--prime-on-output=measurement")
+    guarded = SessionConfiguration.primed_session(spec, session)
+    @test only(guarded["graphs"])["primed-controls"] == ["integrator:closed"]
+    @test !haskey(graph, "primed-controls")
+    only(guarded["graphs"])["primed-controls"] = ["other:closed"]
+    @test_throws SessionConfiguration.ConfigurationError SessionConfiguration.primed_session(
+        spec, guarded
+    )
+
+    spec["owners"] = [owner([
+        "--correction-property=a:closed", "--correction-property", "b:closed",
+        "--prime-on-output=a:closed=measurement", "--prime-on-output", "b:closed=residual,valid",
+    ])]
+    @test only(SessionConfiguration.primed_session(spec, session)["graphs"])["primed-controls"] ==
+        ["a:closed", "b:closed"]
+    pop!(only(spec["owners"])["argv"])
+    pop!(only(spec["owners"])["argv"])
+    @test_throws ArgumentError SessionConfiguration.primed_session(spec, session)
+
+    native = Dict("owners" => [Dict("role" => "controller", "argv" => ["native-controller"])])
+    graph["primed-controls"] = ["native:closed"]
+    @test SessionConfiguration.primed_session(native, session) == session
+    graph["primed-controls"] = ["n$i:closed" for i in 1:17]
+    @test SessionConfiguration.primed_session(native, session) == session
+    D = PipeWireAORTC.DeploymentConfiguration
+    for invalid in ("native:closed", ["unqualified"], ["a:closed", "a:closed"],
+        ["a:closed:primed"], ["a:gain"], [1], ["a/invalid:closed"])
+        graph["primed-controls"] = invalid
+        @test_throws D.DeploymentError SessionConfiguration.primed_session(native, session)
+    end
+end
