@@ -3,7 +3,12 @@ using Test, PipeWireAO, PipeWireAORTC
 import Clocks
 import PipeWireAORTC: ControlCodec, ControlClient, RunnerCodec, SessionCodec
 module Session
-import PipeWireAORTC.MediaSession: Identity, QUIT_OPERATION, STATUS_OPERATION
+import PipeWireAORTC.MediaSession: Identity,
+    QUIT_OPERATION,
+    SESSION_STOP_OPERATION,
+    START_GROUP_OPERATION,
+    STATUS_OPERATION,
+    STOP_GROUP_OPERATION
 include(joinpath(@__DIR__, "..", "src", "media_session", "ingress.jl"))
 end
 const I = Session.Ingress
@@ -33,12 +38,13 @@ function gate()
 end
 function request(
     token,
-    operation = :groups;
+    operation = :groups,
+    args...;
     budget = Int64(5_000_000_000),
     controller = CONTROLLER,
     endpoint = Int64(17),
 )
-    command = R.RunnerCommand(operation)
+    command = R.RunnerCommand(operation, args...)
     return R.encode_request(
         C.RequestHeader(
             controller, endpoint, Int64(token), R.operation_id(command), budget
@@ -170,7 +176,7 @@ end
     I.controller_removed!(g, FACTS.identity.global_id, FACTS.identity.serial)
     I.take_actions!(g)
     @test isempty(g.controllers)
-    @test_throws ArgumentError I.controllers!(g, fill(FACTS, 33))
+    @test_throws ArgumentError I.controllers!(g, [FACTS, FACTS])
 end
 @testset "receipt budget and dispatched controller loss" begin
     g, clock = gate()
@@ -264,6 +270,62 @@ end
         @test isempty(select_actions(I.DispatchRequest, admit!(g, request(2, :quit))))
     end
 end
+@testset "Stop supersedes only a pending execution-group mutation" begin
+    for operation in (:start_group, :stop_group)
+        g, clock = gate()
+        I.state!(g, R.Running)
+        I.take_actions!(g)
+        old = only(
+            select_actions(
+                I.DispatchRequest,
+                admit!(g, request(1, operation, "science"; budget = Int64(1))),
+            ),
+        ).ticket
+        # Rejected preemption changes neither correlation slot.
+        admit!(g, request(1, :session_stop))
+        @test rejection(g).result == -Base.Libc.ESTALE
+        @test g.pending === old && g.retired === nothing
+        admit!(
+            g, request(2, :session_stop; budget = Int64(1)); received = old.deadline - 2
+        )
+        @test rejection(g).result == -Base.Libc.ETIMEDOUT
+        @test g.pending === old && g.retired === nothing
+        actions = admit!(g, request(2, :session_stop))
+        stop = only(select_actions(I.DispatchRequest, actions)).ticket
+        @test g.pending === stop && g.retired === old
+        @test isempty(select_actions(I.DispatchRequest, admit!(g, request(3))))
+        @test rejection(g).result == -Base.Libc.EBUSY
+
+        # The fenced ticket's cancellation comes from the machine. Its former
+        # request deadline cannot fault the replacement Stop.
+        Clocks.update!(clock, old.deadline)
+        I.complete!(g, old, reply(old; failure = true); unknown = true)
+        @test isempty(select_actions(I.AuthorityFailed, I.take_actions!(g)))
+        @test completion(g).token == 1 && completion(g).operation == old.header.operation
+        @test g.pending === stop && g.retired === nothing
+        I.complete!(g, old, reply(old; failure = true))
+        @test isempty(I.take_actions!(g))
+    end
+    g, _ = gate()
+    I.state!(g, R.Running)
+    I.take_actions!(g)
+    pending = only(select_actions(I.DispatchRequest, admit!(g, request(1)))).ticket
+    admit!(g, request(2, :session_stop))
+    @test rejection(g).result == -Base.Libc.EBUSY
+    @test g.pending === pending && g.retired === nothing
+
+    g, _ = gate()
+    I.state!(g, R.Running)
+    I.take_actions!(g)
+    pending = only(
+        select_actions(I.DispatchRequest, admit!(g, request(1, :stop_group, "science"))),
+    ).ticket
+    I.state!(g, R.Fault)
+    I.take_actions!(g)
+    admit!(g, request(2, :session_stop))
+    @test rejection(g).result == -Base.Libc.EBUSY
+    @test g.pending === pending && g.retired === nothing
+end
 @testset "administrative payloads retain exact public arity" begin
     g, _ = gate()
     header = C.RequestHeader(
@@ -279,7 +341,7 @@ end
     g = I.Gate(17; clock = Clocks.CachedNanoClock(Int64(10_000_000_000)), owner_pid = 19)
     I.take_actions!(g)
     rows = [
-        I.Controller(S.Identity(i, i + 100, i + 200, i + 300), "client-$i") for i in 1:32
+        I.Controller(S.Identity(i, i + 100, i + 200, i + 300), "client-$i") for i in 2:33
     ]
     I.controllers!(g, rows)
     publication = only(select_actions(I.PublishRecords, I.take_actions!(g)))
@@ -288,18 +350,40 @@ end
         pod_value(SPA.Struct, fields["pipewireao.rtc.session.controllers"]).values
     ) == 32
     @test sizeof(publication.capability) <= 64 * 1024
+    existing = last(rows).identity
+    controller = C.ControllerIdentity(
+        existing.global_id, existing.serial, Int64(existing.instance)
+    )
+    pending = only(
+        select_actions(I.DispatchRequest, admit!(g, request(1; controller))),
+    ).ticket
+    extra = I.Controller(S.Identity(1, 151, 251, 351), "new-client")
+    # An unadmitted observation may precede a retained controller in a snapshot.
+    I.controllers!(g, [extra; rows])
+    actions = I.take_actions!(g)
+    @test isempty(select_actions(I.AuthorityFailed, actions))
+    @test g.pending === pending
+    @test I.admitted_controller(g, existing.global_id) == last(rows)
+    @test I.admitted_controller(g, extra.identity.global_id) === nothing
+    refused = C.ControllerIdentity(UInt32(1), UInt64(151), Int64(251))
+    @test isempty(select_actions(I.DispatchRequest, admit!(g, request(2; controller = refused))))
+    @test rejection(g).controller == refused && rejection(g).result == -Base.Libc.ESTALE
+    @test g.pending === pending
+    I.complete!(g, pending, reply(pending))
+    @test length(select_actions(I.PublishRecords, I.take_actions!(g))) == 1
+    @test completion(g).token == 1 && completion(g).result == 0
     I.controllers!(g, I.Controller[])
     I.take_actions!(g)
-    I.controllers!(g, [I.Controller(S.Identity(33, 133, 233, 333), "new-client")])
+    I.controllers!(g, [extra])
     publication = only(select_actions(I.PublishRecords, I.take_actions!(g)))
     fields = Dict(SPA.Props(publication.capability).values)
     @test isempty(
         pod_value(SPA.Struct, fields["pipewireao.rtc.session.controllers"]).values
     )
     @test length(g.controllers) == 32
-    I.controller_removed!(g, UInt32(1), UInt64(101))
+    I.controller_removed!(g, UInt32(2), UInt64(102))
     I.take_actions!(g)
-    I.controllers!(g, [I.Controller(S.Identity(33, 133, 233, 333), "new-client")])
+    I.controllers!(g, [extra])
     publication = only(select_actions(I.PublishRecords, I.take_actions!(g)))
     fields = Dict(SPA.Props(publication.capability).values)
     @test length(

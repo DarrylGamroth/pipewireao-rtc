@@ -394,7 +394,7 @@ end
 
 `effect` is a bounded single-slot outbox and remains the current ticket until a
 correlated terminal event. The owner drains cancellation before starting the
-replacement effect. Replies have capacity two: a cancelled request and Quit.
+replacement effect. Replies have capacity two, including a cancelled request.
 No method in this machine performs native I/O, polls an owner or runs science.
 Wire lifecycle uses RunnerCodec.Lifecycle; transient Hsm states are private.
 The clock must implement `Clocks.AbstractNanoClock`. Its signed nanosecond
@@ -1421,6 +1421,14 @@ end
     return Hsm.transition!(m, :ResettingSourcesHold)
 end
 @on_event function (m::Machine, ::Admitted, ::StopRequested, r)
+    _begin!(m, r, m.lifecycle_origin)
+    _issue!(m, HoldSources())
+    return Hsm.transition!(m, :StoppingSources)
+end
+@on_event function (m::Machine, ::ControllingGroup, ::StopRequested, r)
+    group = something(m.request)
+    _retire!(m)
+    _reply!(m, group, :Failed; error = "Cancelled by session Stop", unknown = m.mutated)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, HoldSources())
     return Hsm.transition!(m, :StoppingSources)

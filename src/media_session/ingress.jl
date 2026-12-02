@@ -6,7 +6,10 @@ import Hsm
 import Clocks
 import ..Identity
 import ..QUIT_OPERATION
+import ..SESSION_STOP_OPERATION
+import ..START_GROUP_OPERATION
 import ..STATUS_OPERATION
+import ..STOP_GROUP_OPERATION
 import ...ControlCodec
 import ...ControlClient
 import ...RunnerCodec
@@ -294,7 +297,8 @@ function _candidate!(gate, pod, received::Int64)
         return nothing
     end
 end
-function _accept!(gate, ticket)
+_group_operation(operation) = operation in (START_GROUP_OPERATION, STOP_GROUP_OPERATION)
+function _accept!(gate, ticket; supersede = false)
     if ticket.header.token <= gate.last_token
         _reject!(gate, ticket.header, -Base.Libc.ESTALE, "Session token already used or superseded")
         return false
@@ -305,9 +309,19 @@ function _accept!(gate, ticket)
         )
         return false
     end
+    if supersede
+        gate.retired === nothing ||
+            throw(ArgumentError("retired public request slot is occupied"))
+        gate.retired = gate.pending
+    end
     gate.last_token = ticket.header.token
     gate.pending = ticket
     _emit!(gate, DispatchRequest(ticket))
+    operation = ticket.header.operation
+    # Another controller needs the accepted token to issue a superseding request.
+    if _group_operation(operation) || operation == SESSION_STOP_OPERATION
+        _publish!(gate)
+    end
     return true
 end
 function _locate(gate, ticket)
@@ -335,7 +349,10 @@ function _cancel!(gate, ticket, message)
     return nothing
 end
 function _check!(gate)
-    for attempt in (gate.pending, gate.retired)
+    # After Stop supersedes a group mutation, its retired request is retained
+    # solely for the cancellation reply. Only Stop still owns the operation.
+    retired = _closing(gate) ? gate.retired : nothing
+    for attempt in (gate.pending, retired)
         attempt === nothing && continue
         _controller(gate, attempt.header) === nothing &&
             (_cancel!(gate, attempt, "Session controller disappeared or changed"); continue)
@@ -348,8 +365,6 @@ function _state_after(gate; closing = _closing(gate))
     return closing ? :QuitApplying : :Applying
 end
 function _update_controllers!(gate, observed::Vector{Controller})
-    length(observed) <= MAX_CONTROLLERS ||
-        throw(ArgumentError("too many native controller observations"))
     length(unique(facts.identity.global_id for facts in observed)) == length(observed) ||
         throw(ArgumentError("duplicate controller global ID"))
     for record in gate.controllers
@@ -361,12 +376,12 @@ function _update_controllers!(gate, observed::Vector{Controller})
         end
     end
     for facts in observed
+        length(gate.controllers) < MAX_CONTROLLERS || break
         _valid(facts) || continue
         any(
             record -> _same_incarnation(record.facts.identity, facts.identity),
             gate.controllers,
         ) && continue
-        length(gate.controllers) < MAX_CONTROLLERS || continue
         push!(gate.controllers, ControllerRecord(facts, false))
     end
     _check!(gate)
@@ -400,35 +415,19 @@ end
 @on_event function (gate::Gate, ::Applying, ::Received, event)
     ticket = _candidate!(gate, event.pod, event.received)
     ticket === nothing && return Hsm.EventHandled
-    if ticket.header.operation != QUIT_OPERATION
+    operation = ticket.header.operation
+    quitting = operation == QUIT_OPERATION
+    stopping_group = operation == SESSION_STOP_OPERATION &&
+                     gate.lifecycle == RunnerCodec.Running &&
+                     _group_operation(something(gate.pending).header.operation)
+    if !(quitting || stopping_group)
         _reject!(gate, ticket.header, -Base.Libc.EBUSY, "Session operation already pending")
         return Hsm.EventHandled
     end
-    if ticket.header.token <= gate.last_token || _now(gate) >= ticket.deadline
-        _reject!(
-            gate,
-            ticket.header,
-            ticket.header.token <= gate.last_token ? -Base.Libc.ESTALE : -Base.Libc.ETIMEDOUT,
-            "Stale or expired shutdown request",
-        )
-        return Hsm.EventHandled
-    end
-    gate.retired === nothing ||
-        throw(ArgumentError("retired public request slot is occupied"))
-    gate.retired = gate.pending
-    gate.pending = nothing
-    _accept!(gate, ticket)
-    nextstate = _state_after(gate; closing = true)
-    nextstate == Hsm.current(gate) && return Hsm.EventHandled
-    if nextstate === :Idle
-        return Hsm.transition!(gate, :Idle)
-    elseif nextstate === :Applying
-        return Hsm.transition!(gate, :Applying)
-    elseif nextstate === :QuitApplying
+    if _accept!(gate, ticket; supersede = true) && quitting
         return Hsm.transition!(gate, :QuitApplying)
-    else
-        return Hsm.transition!(gate, :Closed)
     end
+    return Hsm.EventHandled
 end
 @on_event function (gate::Gate, ::Closing, ::Received, event)
     ticket = _candidate!(gate, event.pod, event.received)

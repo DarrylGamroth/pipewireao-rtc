@@ -18,6 +18,11 @@ The version-1 bundle contains `result.yaml`, `context.yaml`, concrete
 graph and artifacts. Git retains earlier selections and provenance; staging
 does not copy archive directories or create `history_sha256` manifests.
 
+`prepare_bundle_graph` builds a self-contained graph from the verified
+`graph.conf` snapshot. Each runtime parameter comes from a FITS snapshot
+whose SHA-256 matches the manifest. Graph compositions require separate
+graph declarations outside the version-1 bundle manifest.
+
 A `kind: fits` context entry declares `path`, `hdu`, `axes`, logical `shape`,
 `type` and `storage_order: row-major`. Paths resolve inside the directory
 containing `context.yaml`. A frozen bundle verifies each artifact against

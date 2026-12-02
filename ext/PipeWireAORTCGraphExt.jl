@@ -246,17 +246,12 @@ function Owner.prepare_persistent_owner(options, runtime, entries)
     algorithms = FilterGraphPipeWire.algorithm_declarations(;
         packages = options.packages, algorithms = options.algorithms, builtins = options.builtins,
     )
-    document = persistent_graph_document(options.graph)
-    composition = map(Owner.composition_files(document, abspath(options.graph))) do file
-        child = persistent_graph_document(file)
-        haskey(child, "filter.composition") &&
-            throw(ArgumentError("persistent composition members must be ordinary graphs"))
-        return child
-    end
-    Bootstrap.preparation_check!(runtime)
     options = merge(options, (; persistent = true))
     parameters = Ref{Union{Nothing,Vector{Pair{Symbol,Array}}}}(nothing)
-    return (; options, algorithms, document, composition, entries, parameters)
+    configuration = retain_graph_configuration(
+        options.graph; check = () -> Bootstrap.preparation_check!(runtime)
+    )
+    return (; options, algorithms, configuration, entries, parameters)
 end
 
 function persistent_graph_document(path)
@@ -266,28 +261,72 @@ function persistent_graph_document(path)
     return document
 end
 
-function prepare_persistent_graph(document, composition, algorithms)
-    isempty(composition) && return FilterGraphs.prepare_graph(deepcopy(document); algorithms)
-    # FilterGraphs prepares compositions through its path-based API. Materialize
-    # only the retained declarations, with paths local to this preparation.
-    return mktempdir() do directory
-        names = map(eachindex(composition)) do index
-            name = "graph-$index.conf"
-            PipeWireAORTC.ScienceExport.write_spa_config(
-                joinpath(directory, name), composition[index]
-            )
-            return name
-        end
-        descriptor = deepcopy(document)
-        config = descriptor["filter.composition"]
-        for (branch, name) in zip(config["branches"], names)
-            branch["graph"] = name
-        end
-        config["shared"] = last(names)
-        path = joinpath(directory, "composition.conf")
-        PipeWireAORTC.ScienceExport.write_spa_config(path, descriptor)
-        return FilterGraphs.prepare_composition(path; algorithms)
+struct RetainedComposition
+    files::Vector{IOStream}
+end
+
+configuration_path(file::IOStream) = "/proc/self/fd/$(Base.cconvert(Cint, Base.fd(file)))"
+
+function snapshot_graph_configuration(document)
+    payload = PipeWireAORTC.ScienceExport.spa_config_payload(document, nothing)
+    flags = Cuint(0x01 | 0x02) # MFD_CLOEXEC | MFD_ALLOW_SEALING
+    descriptor = @ccall memfd_create("pipewireao-retained-graph"::Cstring, flags::Cuint)::Cint
+    Base.systemerror("memfd_create", descriptor < 0)
+    file = Base.fdio(descriptor, true)
+    try
+        write(file, payload)
+        flush(file)
+        # F_ADD_SEALS with F_SEAL_SEAL | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_WRITE.
+        result = @ccall fcntl(descriptor::Cint, 1033::Cint; 0x0f::Cint)::Cint
+        Base.systemerror("seal retained graph", result < 0)
+        return file
+    catch
+        close(file)
+        rethrow()
     end
+end
+
+function retain_graph_configuration(path; check = Returns(nothing))
+    document = persistent_graph_document(path)
+    members = Owner.composition_files(document, abspath(path))
+    check()
+    isempty(members) && return document
+
+    # FilterGraphs opens composition members by path. Keep one immutable RAM
+    # snapshot for the service lifetime so attachments share only declarations.
+    files = sizehint!(IOStream[], length(members) + 1)
+    try
+        for member_path in members
+            member = persistent_graph_document(member_path)
+            haskey(member, "filter.composition") &&
+                throw(ArgumentError("persistent composition members must be ordinary graphs"))
+            push!(files, snapshot_graph_configuration(member))
+            check()
+        end
+        config = document["filter.composition"]
+        for (branch, file) in zip(config["branches"], files)
+            branch["graph"] = configuration_path(file)
+        end
+        config["shared"] = configuration_path(last(files))
+        push!(files, snapshot_graph_configuration(document))
+        check()
+        return RetainedComposition(files)
+    catch
+        foreach(close, files)
+        rethrow()
+    end
+end
+
+prepare_persistent_graph(document::AbstractDict, algorithms) =
+    FilterGraphs.prepare_graph(deepcopy(document); algorithms)
+
+prepare_persistent_graph(composition::RetainedComposition, algorithms) =
+    FilterGraphs.prepare_composition(configuration_path(last(composition.files)); algorithms)
+
+function Owner.close_persistent_owner(retained)
+    configuration = retained.configuration
+    configuration isa RetainedComposition && foreach(close, configuration.files)
+    return nothing
 end
 
 check_persistent_corrections(composition::FilterGraphs.PreparedComposition, declared) =
@@ -313,12 +352,12 @@ function check_persistent_corrections(graph, declared)
 end
 
 function Owner.run_persistent_owner(retained, runtime)
-    (; options, algorithms, document, composition, entries, parameters) = retained
+    (; options, algorithms, configuration, entries, parameters) = retained
     Bootstrap.preparation_check!(runtime)
     # Each attachment gets fresh Plans and Workspaces. The retained configuration
     # and calibration never participate in runtime property or NDArray adoption.
     graph = Common.startup_phase(options.name, "prepare graph") do
-        prepare_persistent_graph(document, composition, algorithms)
+        prepare_persistent_graph(configuration, algorithms)
     end
     try
         check_persistent_corrections(graph, options.correction_properties)

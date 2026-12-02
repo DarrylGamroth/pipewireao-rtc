@@ -207,9 +207,10 @@ function apply_calibration_settings! end
 """
     prepare_bundle_graph(directory)
 
-Read a verified calibration bundle and prepare its graph with each FITS
-parameter checked against the typed formats. The caller owns the returned
-execution and closes it with `FilterGraphPipeWire.close_execution`.
+Prepare a self-contained graph from its verified calibration bundle. Check each
+FITS parameter against the manifest and the typed graph formats. Graph
+compositions reference declarations outside the bundle manifest. The caller
+owns the returned execution and closes it with `FilterGraphPipeWire.close_execution`.
 """
 function prepare_bundle_graph end
 

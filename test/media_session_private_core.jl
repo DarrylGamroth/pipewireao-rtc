@@ -63,6 +63,26 @@ include("control_private_core.jl")
             @test S.local_controller(session, session.controller.global_id) == session.controller
             @test session.client_id > 0
             @test session.machine.lifecycle == PipeWireAORTC.RunnerCodec.Configuring
+            # Idle turns must not construct wire payloads. Queries during
+            # startup still see the current facts at command admission.
+            @test session.machine.observation === S.Observation(nothing, nothing)
+            S.submit!(session, S.Request(S.Status()))
+            reply = only(S.take_replies!(session.machine))
+            @test reply.outcome === :Observed
+            @test reply.details === session.machine.observation.status
+            @test reply.details !== nothing
+            session.groups["test"] = S.Group(String[], String[], false)
+            try
+                S.submit!(session, S.Request(S.Groups()))
+                reply = only(S.take_replies!(session.machine))
+                @test reply.outcome === :Observed
+                @test S.PolicyPod(reply.details) == S.PolicyPod(S.groups_details(session))
+                snapshot = session.machine.observation
+                Agent.do_work(session)
+                @test session.machine.observation === snapshot
+            finally
+                delete!(session.groups, "test")
+            end
             S.observe_controllers!(session)
             S.drain!(session)
             S.observe_controllers!(session)

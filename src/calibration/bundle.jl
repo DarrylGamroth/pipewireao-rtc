@@ -36,6 +36,14 @@ function _bundle_hash(value::AbstractString, label)
     return value
 end
 
+function _bundle_snapshot(directory, name, maximum, report, key)
+    path = _bundle_file(directory, name; maximum)
+    bytes = Artifacts.file_snapshot(path, maximum; check = Returns(nothing))
+    bytes2hex(sha256(bytes)) == _bundle_hash(report[key], key) ||
+        throw(ArgumentError("calibration bundle $key mismatch"))
+    return path, bytes
+end
+
 _bundle_report(report) =
     throw(ArgumentError("calibration result must be a mapping with string keys"))
 function _bundle_report(report::AbstractDict)
@@ -129,7 +137,9 @@ basename, and runtime parameter names. Verify context, graph and artifact
 hashes and any declared FITS reference hashes before return. Scientific array
 interpretation belongs to the caller.
 """
-function read_bundle(directory::AbstractString)
+read_bundle(directory::AbstractString) = _read_bundle(directory).bundle
+
+function _read_bundle(directory::AbstractString)
     isdir(directory) && !islink(directory) ||
         throw(ArgumentError("calibration bundle must be a non-symlink directory"))
     entries = Set(readdir(directory))
@@ -155,13 +165,13 @@ function read_bundle(directory::AbstractString)
     for key in _BUNDLE_INTEGRITY_FIELDS
         haskey(report, key) || throw(ArgumentError("calibration result is missing $key"))
     end
-    context_path = _bundle_file(directory, "context.yaml"; maximum = 1024^2)
-    graph = _bundle_file(directory, "graph.conf"; maximum = 16 * 1024^2)
-    for (key, path) in (("context_sha256", context_path), ("graph_sha256", graph))
-        Common.sha256_file(path) == _bundle_hash(report[key], key) ||
-            throw(ArgumentError("calibration bundle $key mismatch"))
-    end
-    context = Common.read_yaml(context_path)
+    context_path, context_bytes = _bundle_snapshot(
+        directory, "context.yaml", 1024^2, report, "context_sha256",
+    )
+    graph, graph_bytes = _bundle_snapshot(
+        directory, "graph.conf", 16 * 1024^2, report, "graph_sha256",
+    )
+    context = Common.parse_yaml(context_bytes, context_path)
     _bundle_mapping(context, "context")
     artifact_directory = joinpath(directory, "artifacts")
     isdir(artifact_directory) && !islink(artifact_directory) ||
@@ -212,7 +222,7 @@ function read_bundle(directory::AbstractString)
         haskey(artifacts, filename) ||
             throw(ArgumentError("calibration parameter has no artifact: $name"))
     end
-    return (;
+    bundle = (;
         report,
         context,
         graph,
@@ -220,6 +230,7 @@ function read_bundle(directory::AbstractString)
         parameter_names = String.(parameter_names),
         parameter_files = Dict{String,String}(parameter_files),
     )
+    return (; bundle, graph_text = String(graph_bytes))
 end
 
 """

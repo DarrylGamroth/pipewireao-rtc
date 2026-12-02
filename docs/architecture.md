@@ -1,8 +1,12 @@
 # PipeWireAO development RTC architecture
 
-Status: active development and non-actuating deployment baseline; implementation underway
-
-Review date: 2026-10-01
+MediaSession admits the declared peers, creates the session Links and owns
+Ready, Running, Stop and Quit. PipeWire drives the frame clock and buffer
+handoff. FGN and FilterGraphs execute the scientific algorithms. A detector
+or simulator can run independently across RTC restarts. The operating contract
+defines the lifecycle transitions and execution-group commands.
+[Current ownership decision](#accepted-workstation-integration-boundary) ·
+[Operating contract](operations.md) · [Current qualification](roadmap.md#current-work)
 
 ## Decision
 
@@ -34,7 +38,7 @@ PipeWireAO `filter.graph` configuration. The runner MUST NOT parse filter-graph
 internals, invent a second session graph language, or schedule frame processing
 itself.
 
-One session-level Statig lifecycle initially owns every required endpoint,
+The original Statig lifecycle owned every required endpoint,
 filter-graph instance, and link. Configuration is successful only when the
 whole declared session is ready; session start, stop, retry, and unload apply
 to the session as a unit. PipeWire remains responsible for scheduling and can

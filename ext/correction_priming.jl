@@ -40,10 +40,7 @@ function prepare_priming(graph, options, property, ports::Tuple)
     controller = checked.nodes[index].prepared
     get(FilterGraphAlgorithms.property_values(controller.plan), :closed, nothing) === false ||
         throw(ArgumentError("correction priming requires an initially open correction loop"))
-    camera = priming_camera(graph, output, index)
-    if validity !== nothing && priming_camera(graph, validity, index) !== camera
-        throw(ArgumentError("correction priming validity must come from the selected camera"))
-    end
+    camera = priming_camera(graph, options, index, output, validity)
     sensor = if validity_format !== nothing &&
             validity_format.schema == FilterGraphAlgorithms.SHACK_HARTMANN_VALIDITY_V1
         route = checked.output_routes[findfirst(==(validity), keys(checked.output_formats))]
@@ -79,21 +76,64 @@ function priming_format(options, formats, output)
     return format
 end
 
-function priming_camera(graph::FilterGraphs.PreparedGraph, output, index)
-    output_index = findfirst(==(output), keys(FilterGraphs.output_formats(graph)))
-    source = FilterGraphs.output_metadata_source_inputs(graph)[output_index]
-    source != 0 || throw(ArgumentError("correction priming requires an acquisition-sourced graph output"))
-    return keys(FilterGraphs.input_formats(graph))[source]
+function priming_inputs!(inputs, visited, graph, ::FilterGraphs.ExternalInput{Index}) where {Index}
+    push!(inputs, Index)
+    return nothing
 end
-function priming_camera(graph::FilterGraphs.PreparedComposition, output, index)
+function priming_inputs!(inputs, visited, graph, ::FilterGraphs.NodeOutput{Node}) where {Node}
+    Node in visited && return nothing
+    push!(visited, Node)
+    for route in graph.input_routes[Node]
+        priming_inputs!(inputs, visited, graph, route)
+    end
+    return nothing
+end
+
+function priming_inputs(graph, routes, feedback)
+    inputs, visited = BitSet(), BitSet()
+    for route in routes
+        priming_inputs!(inputs, visited, graph, route)
+    end
+    feedback === nothing || delete!(inputs, feedback)
+    return inputs
+end
+
+function priming_camera(graph::FilterGraphs.PreparedGraph, options, index, output, validity)
+    names = keys(FilterGraphs.input_formats(graph))
+    feedback = get(options, :feedback, nothing)
+    feedback_index = feedback === nothing ? nothing : findfirst(==(first(feedback)), names)
+    # Graph-local delayed feedback does not represent an acquisition.
+    inputs = priming_inputs(graph, graph.input_routes[index], feedback_index)
+    length(inputs) == 1 || throw(
+        ArgumentError("correction priming requires one acquisition input for its controller"),
+    )
+    camera = only(inputs)
+    sources = FilterGraphs.output_metadata_source_inputs(graph)
+    for port in (output, validity)
+        port === nothing && continue
+        output_index = findfirst(==(port), keys(FilterGraphs.output_formats(graph)))
+        sources[output_index] == camera &&
+            priming_inputs(graph, (graph.output_routes[output_index],), feedback_index) == inputs ||
+            throw(ArgumentError("correction priming output '$port' must come from its controller's camera"))
+    end
+    return names[camera]
+end
+
+function priming_camera(graph::FilterGraphs.PreparedComposition, options, index, output, validity)
     output_index = findfirst(==(output), keys(FilterGraphs.output_formats(graph)))
-    source = FilterGraphs.output_metadata_source_inputs(graph)[output_index]
+    sources = FilterGraphs.output_metadata_source_inputs(graph)
+    source = sources[output_index]
     branch = findfirst(candidate -> candidate.controller_index == index, graph.branches)
     source != 0 && branch !== nothing ||
         throw(ArgumentError("correction priming output must belong to its controller's camera branch"))
     camera = keys(FilterGraphs.input_formats(graph))[source]
     graph.branches[branch].camera === camera ||
         throw(ArgumentError("correction priming output must belong to its controller's camera branch"))
+    if validity !== nothing
+        validity_index = findfirst(==(validity), keys(FilterGraphs.output_formats(graph)))
+        sources[validity_index] == source ||
+            throw(ArgumentError("correction priming validity must come from the selected camera"))
+    end
     return camera
 end
 

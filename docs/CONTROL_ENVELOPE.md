@@ -73,6 +73,12 @@ comparison. Tokens advance globally within the endpoint incarnation. A different
 controller using the same token is rejected; neither client automatically retries.
 Every completion and correlated rejection includes the controller identity.
 
+For the RTC session endpoint, Quit can supersede pending work. While Running,
+session Stop can also supersede StartGroup or StopGroup. The superseding caller
+uses a token above the advertised accepted frontier. The displaced request keeps
+its correlation until its cancellation reply is published. A group change
+already submitted to its owner has an unknown outcome until reconciled.
+
 The owner validates the controller's actual registry incarnation. A caller marker
 may be an inactive no-port Filter, scoped to the calibration run, with its actual
 object.serial and advertised instance. This records lifetime, not a new science

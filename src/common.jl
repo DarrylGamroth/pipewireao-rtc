@@ -223,6 +223,15 @@ function read_yaml(path::AbstractString; maximum::Integer = 1024 * 1024)
     maximum >= 0 || throw(ArgumentError("negative YAML size bound"))
     isfile(path) && filesize(path) <= maximum ||
         throw(ArgumentError("YAML input exceeds size bound or is missing: $path"))
+    payload = open(path, "r") do io
+        read(io, maximum + 1)
+    end
+    length(payload) <= maximum ||
+        throw(ArgumentError("YAML input grew beyond size bound: $path"))
+    return parse_yaml(payload, path)
+end
+
+function parse_yaml(payload, path)
     function mapping(constructor, node)
         explicit = Set{String}()
         merge_seen = false
@@ -243,11 +252,6 @@ function read_yaml(path::AbstractString; maximum::Integer = 1024 * 1024)
         )
     end
     constructors = Dict("tag:yaml.org,2002:map" => mapping)
-    payload = open(path, "r") do io
-        read(io, maximum + 1)
-    end
-    length(payload) <= maximum ||
-        throw(ArgumentError("YAML input grew beyond size bound: $path"))
     documents = collect(YAML.load_all(IOBuffer(payload), constructors))
     length(documents) == 1 ||
         throw(ArgumentError("YAML configuration requires exactly one document: $path"))

@@ -176,7 +176,7 @@ commands path at the workstation's two-kilohertz offer rate.
 The archive contains the complete release ledgers, callback and stage
 records, GC hook records, environment, placement, and co-resident
 snapshots, summaries, and the launcher and analysis changes.
-[Evidence archive](evidence.tar.zst) · [SHA-256](evidence.tar.zst.sha256)
+[Evidence archive](https://github.com/DarrylGamroth/pipewireao-rtc/blob/e4dac0d647dc0015f8e5f30bf45e1dcb1cd92a0b/docs/validation/gpi2-traced-replay-20261122/evidence.tar.zst) · [SHA-256](evidence.tar.zst.sha256)
 
 From this report's directory, extract the new archive along with the
 unchanged files from the released replay and earlier trace archive.
@@ -184,11 +184,14 @@ unchanged files from the released replay and earlier trace archive.
 ```sh
 record="$PWD"
 scratch="$(mktemp -d)"
-sha256sum -c evidence.tar.zst.sha256
-tar --zstd -xf "$record/../rtc-0728-running/replay-evidence.tar.zst" -C "$scratch" \
+ref=e4dac0d647dc0015f8e5f30bf45e1dcb1cd92a0b
+git show "$ref:docs/validation/gpi2-traced-replay-20261122/evidence.tar.zst" > "$scratch/evidence.tar.zst"
+git show "$ref:docs/validation/rtc-0728-running/replay-evidence.tar.zst" > "$scratch/replay-evidence.tar.zst"
+(cd "$scratch" && sha256sum -c "$record/evidence.tar.zst.sha256" && sha256sum -c "$record/../rtc-0728-running/replay-evidence.tar.zst.sha256")
+tar --zstd -xf "$scratch/replay-evidence.tar.zst" -C "$scratch" \
     build.sh replay.c core.conf client.conf client-rt.conf replay.conf replay-rt.conf \
     env tools/analyze.py tools/fixture.jl
-tar --zstd -xf "$record/evidence.tar.zst" -C "$scratch"
+tar --zstd -xf "$scratch/evidence.tar.zst" -C "$scratch"
 prior=docs/validation/gpi2-deadline-misses-20261109
 git show 5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea:"$prior/evidence.tar.gz" > "$scratch/evidence.tar.gz"
 (cd "$scratch" && sha256sum -c "$record/../gpi2-deadline-misses-20261109/evidence.tar.gz.sha256")

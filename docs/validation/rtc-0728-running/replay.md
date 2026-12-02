@@ -144,17 +144,19 @@ receipt timestamps, the analyzed summaries, live placement and
 co-resident snapshots, logs, registered package identities and manifest,
 and the exact launcher, analysis and client sources. The external corpus
 and calibration assets are identified by hashes.
-[Evidence archive](replay-evidence.tar.zst) ·
+[Evidence archive](https://github.com/DarrylGamroth/pipewireao-rtc/blob/e4dac0d647dc0015f8e5f30bf45e1dcb1cd92a0b/docs/validation/rtc-0728-running/replay-evidence.tar.zst) ·
 [SHA-256](replay-evidence.tar.zst.sha256)
 
 From this report's directory, verify the archive and regenerate the
 summaries.
 
 ```sh
-sha256sum -c replay-evidence.tar.zst.sha256
-mkdir replay-evidence
-tar --zstd -xf replay-evidence.tar.zst -C replay-evidence
-cd replay-evidence
+record="$PWD"
+scratch="$(mktemp -d)"
+git show e4dac0d647dc0015f8e5f30bf45e1dcb1cd92a0b:docs/validation/rtc-0728-running/replay-evidence.tar.zst > "$scratch/replay-evidence.tar.zst"
+cd "$scratch"
+sha256sum -c "$record/replay-evidence.tar.zst.sha256"
+tar --zstd -xf replay-evidence.tar.zst
 python3 tools/analyze.py fifo-1-rt
 python3 tools/analyze.py fifo-2-rt
 ```

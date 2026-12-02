@@ -386,24 +386,45 @@ validate_parameter_override_artifact(artifact) =
     throw(ArgumentError("Parameter Port override must be a FITSArtifact"))
 
 function Calibration.prepare_bundle_graph(calibration::AbstractString)
-    bundle = Calibration.read_bundle(calibration)
-    return FilterGraphPipeWire.prepare_service_graph(
-        bundle.graph;
-        initial_parameters = formats -> begin
-            Set(string.(keys(formats))) == Set(bundle.parameter_names) || throw(
-                ArgumentError("calibration runtime parameter manifest differs from graph"),
-            )
-            entries = [
-                GraphOwner.FITSBinding(
-                    name,
-                    PipeWireAORTC.Artifacts.FITSArtifact(
-                        bundle.artifacts[bundle.parameter_files[string(name)]];
-                        axes = length(format.shape) > 1 ?
-                               collect(reverse(1:length(format.shape))) : nothing,
-                    ),
-                ) for (name, format) in pairs(formats)
-            ]
-            GraphOwner.prepare_bindings(entries, formats)
-        end,
+    return prepare_bundle_graph(Calibration._read_bundle(calibration))
+end
+
+function prepare_bundle_graph(verified)
+    (; bundle, graph_text) = verified
+    # FilterGraphs exposes a document constructor. Its SPA-JSON parser is
+    # internal and also reads the ordinary path-based graph declarations.
+    document = FilterGraphs._parse_spa_json(graph_text)
+    haskey(document, "filter.composition") && throw(
+        ArgumentError("calibration bundle requires a self-contained graph; composition files are outside its manifest"),
     )
+    graph = FilterGraphs.prepare_graph(document; algorithms = FGA.algorithms())
+    try
+        formats = FilterGraphs.parameter_formats(graph)
+        Set(string.(keys(formats))) == Set(bundle.parameter_names) || throw(
+            ArgumentError("calibration runtime parameter manifest differs from graph"),
+        )
+        entries = [
+            GraphOwner.FITSBinding(
+                name,
+                PipeWireAORTC.Artifacts.FITSArtifact(
+                    bundle.artifacts[bundle.parameter_files[string(name)]];
+                    axes = length(format.shape) > 1 ? Tuple(reverse(eachindex(format.shape))) : nothing,
+                ),
+            ) for (name, format) in pairs(formats)
+        ]
+        prepared = GraphOwner.prepare_artifacts(entries, formats)
+        manifest = bundle.report["artifact_sha256"]
+        for (port, artifact) in prepared
+            name = bundle.parameter_files[string(port)]
+            artifact.provenance["original_sha256"] == manifest[name] ||
+                throw(ArgumentError("calibration artifact hash mismatch: $name"))
+        end
+        isempty(prepared) || FilterGraphs.replace_parameters!(
+            graph, (port => artifact.data for (port, artifact) in prepared)...,
+        )
+        return graph
+    catch
+        FilterGraphPipeWire.close_execution(graph)
+        rethrow()
+    end
 end

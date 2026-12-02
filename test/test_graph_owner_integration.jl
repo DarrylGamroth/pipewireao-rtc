@@ -11,6 +11,7 @@ using PipeWireAORTC
 using FilterGraphPipeWire
 using FilterGraphs
 using FilterGraphAlgorithms
+using PipeWireAO: Pod, SPA
 
 @test Base.get_extension(PipeWireAORTC, :PipeWireAORTCGraphExt) !== nothing
 @test hasmethod(PipeWireAORTC.GraphOwner.run_owner, Tuple{Any,Any,Any})
@@ -202,6 +203,184 @@ end
         @test !observer.ready[]
         @test check_allocations(observer, native_storage, metadata) == 0
         @test_throws ArgumentError extension.prepare_priming(options, graph)
+    finally
+        FilterGraphPipeWire.close_execution(graph)
+    end
+end
+
+@testset "Plain graph priming follows each controller's camera" begin
+    extension = Base.get_extension(PipeWireAORTC, :PipeWireAORTCGraphExt)
+    fga = FilterGraphAlgorithms
+    cameras = ("left", "right")
+    graph = mktemp() do path, io
+        nodes = join(map(cameras) do camera
+            """
+            { type = ndarray name = $(camera)-sensor label = shack-hartmann-image-f32
+              config = { image_size = [ 2 2 ] image_schema = test/detector/1
+                subaperture_size = [ 2 2 ] subaperture_count = 1
+                initial_subaperture_origins = [ [ 0 0 ] ] coordinate_scale = 1
+                pixel_threshold = 0 flux_threshold = 0 reference_slopes = null active = [ true ] } }
+            { type = ndarray name = $(camera)-reconstructor label = shwfs-reconstructor-f32
+              config = { reconstructed_count = 2 subaperture_count = 1
+                initial_reconstructor = [ 1 0 0 1 ] reconstructed_schema = test/residual/1 } }
+            { type = ndarray name = $camera label = leaky-integrator-f32
+              config = { extent = 2 initial_state = 0
+                input_schema = test/residual/1 output_schema = test/command/1 }
+              props = { gain = -0.05 pole = 1 closed = false } }
+            """
+        end)
+        links = join(map(cameras) do camera
+            """
+            { output = "$(camera)-sensor:slopes" input = "$(camera)-reconstructor:slopes" }
+            { output = "$(camera)-reconstructor:reconstructed" input = "$camera:input" }
+            """
+        end)
+        write(io, """
+        filter.graph = {
+            nodes = [ $nodes
+                { type = ndarray name = mixed label = vector-linear-combination-f32
+                  config = { extent = 2 left_scale = 1 right_scale = 1 schema = test/residual/1 } }
+            ]
+            links = [ $links
+                { output = "left-reconstructor:reconstructed" input = "mixed:left" }
+                { output = "right-reconstructor:reconstructed" input = "mixed:right" }
+            ]
+            inputs = [
+                { name = left endpoint = "left-sensor:image" }
+                { name = right endpoint = "right-sensor:image" }
+            ]
+            outputs = [
+                { name = left_residual endpoint = "left-reconstructor:reconstructed" }
+                { name = left_validity endpoint = "left-sensor:validity" }
+                { name = right_residual endpoint = "right-reconstructor:reconstructed" }
+                { name = right_validity endpoint = "right-sensor:validity" }
+                { name = mixed_residual endpoint = "mixed:output" }
+            ]
+        }
+        """)
+        close(io)
+        FilterGraphs.prepare_graph(path; algorithms = fga.algorithms())
+    end
+    try
+        options = (;
+            session_run_control = true, capture_backend = nothing, execution = "complete-frame",
+            correction_properties = ["left:closed", "right:closed"],
+        )
+        left_ports = (:left_residual, :left_validity)
+        right_ports = (:right_residual, :right_validity)
+        priming(left, right) = extension.prepare_priming(
+            merge(options, (; prime_on_output = ("left:closed" => left, "right:closed" => right))),
+            graph,
+        )
+        @test_throws r"controller's camera" priming(right_ports, right_ports)
+        @test_throws r"controller's camera" priming(left_ports, left_ports)
+        @test_throws r"controller's camera" priming((:left_residual, :right_validity), right_ports)
+        @test_throws r"controller's camera" priming(left_ports, (:right_residual, :left_validity))
+        @test_throws r"controller's camera" priming((:mixed_residual, :left_validity), right_ports)
+        left, right = priming(left_ports, right_ports)
+        @test !left.controller.plan.closed && !right.controller.plan.closed
+        outputs = (;
+            left_residual = zeros(Float32, 2), left_validity = [false],
+            right_residual = zeros(Float32, 2), right_validity = [false],
+            mixed_residual = zeros(Float32, 2),
+        )
+        sample(camera) = fga.SampleMetadata(
+            1; exposure_duration_nanoseconds = 2_000_000,
+            acquisition_identity = fga.SampleAcquisitionIdentity(ntuple(_ -> UInt8(camera), 16), 1, 1),
+        )
+        availability = FilterGraphs.process!(
+            outputs, graph, (; left = ones(Float32, 2, 2), right = ones(Float32, 2, 2)),
+            (; left = sample(1), right = sample(2)),
+        )
+        @test all(availability)
+        @test only(outputs.left_validity) && only(outputs.right_validity)
+        metadata = map(
+            receipt -> fga.AdmittedSampleMetadata(true, receipt), FilterGraphs.output_metadata(graph),
+        )
+        absent = fga.AdmittedSampleMetadata(false, fga.SampleMetadata(0))
+        left_metadata = merge(metadata, (; right_residual = absent, right_validity = absent))
+        right_metadata = merge(metadata, (; left_residual = absent, left_validity = absent))
+        session = PipeWireAORTC.MediaSession
+        runtime = (;
+            configuration = Dict(
+                "node.pids" => Dict("graph" => 19),
+                "owners" => [Dict("pid" => 19, "bootstrap-node" => "bootstrap", "bootstrap-instance" => "17")],
+            ),
+            groups = ((; nodes = ("graph",), running = true),),
+        )
+        for (observer, own, other, property) in (
+            (left, left_metadata, right_metadata, "left:closed"),
+            (right, right_metadata, left_metadata, "right:closed"),
+        )
+            name = first(split(property, ':'))
+            status = session.CORRECTION_PREFIX * property
+            values = Dict(
+                "pipewireao.correction-control.version" => Pod(Int32(1)),
+                "pipewireao.correction-control.owner-instance" => Pod(Int64(17)),
+                "pipewireao.run-control.actual-state" => Pod("running"),
+                "pipewireao.frame-observer.state" => Pod("active"),
+                status * ".state" => Pod("Open"), status * ".fault" => Pod(""),
+                status * ".requested" => Pod(false), property => Pod(false),
+                name * ":requested-generation" => Pod(Int64(0)),
+                name * ":active-generation" => Pod(Int64(0)),
+            )
+            declarations = Dict(observer.property => session.PropertyDeclaration(SPA.POD_BOOL, false))
+            updates = Dict(property => Pod(true))
+            function check_close()
+                values[observer.property] = Pod(observer.ready[])
+                return session.check_correction!(
+                    runtime, session.RunningOrigin(), "graph", values, updates, declarations,
+                )
+            end
+
+            observer(Val(:frame), outputs, other)
+            @test !observer.ready[]
+            @test_throws r"requires a valid live open-loop measurement" check_close()
+            observer(Val(:frame), outputs, own)
+            @test observer.ready[]
+            @test !observer.controller.plan.closed
+            @test check_close() === nothing
+            FilterGraphs.replace_properties!(graph, property => true)
+            observer(Val(:frame), outputs, own)
+            @test observer.controller.plan.closed && !observer.ready[]
+        end
+    finally
+        FilterGraphPipeWire.close_execution(graph)
+    end
+end
+
+@testset "Plain graph priming distinguishes acquisition from graph-local feedback" begin
+    extension = Base.get_extension(PipeWireAORTC, :PipeWireAORTCGraphExt)
+    graph = mktemp() do path, io
+        write(io, """
+        filter.graph = {
+            nodes = [
+                { type = ndarray name = correction label = closed-loop-integrator-f32
+                  config = { state_length = 2 } props = { closed = false } }
+                { type = ndarray name = allocation label = corrector-allocation-f32
+                  config = { controller_command_count = 2 stage_command_counts = [ 2 ]
+                    update_periods = [ 1 ] command_projection = [ 1 0 0 1 ]
+                    realization_projection = [ 1 0 0 1 ] section_count = 1
+                    initial_coefficients = null command_limits = [ [ -1 -1 ] [ 1 1 ] ]
+                    slew_limits = null command_schema = test/corrector-command/1 } }
+            ]
+            links = [ { output = "correction:correction" input = "allocation:controller-command" } ]
+            inputs = [ "correction:residual-error" "correction:constraint-feedback" ]
+            outputs = [ "correction:correction" "allocation:controller-constraint-feedback" ]
+        }
+        """)
+        close(io)
+        FilterGraphs.prepare_graph(path; algorithms = FilterGraphAlgorithms.algorithms())
+    end
+    try
+        options = (;
+            prime_on_output = :correction, session_run_control = true,
+            capture_backend = nothing, execution = "complete-frame",
+            correction_properties = ["correction:closed"],
+        )
+        @test_throws r"one acquisition input" extension.prepare_priming(options, graph)
+        local_feedback = (Symbol("constraint-feedback"), Symbol("controller-constraint-feedback"))
+        @test !only(extension.prepare_priming(merge(options, (; feedback = local_feedback)), graph)).ready[]
     finally
         FilterGraphPipeWire.close_execution(graph)
     end
