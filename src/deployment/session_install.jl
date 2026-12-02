@@ -201,6 +201,7 @@ function install_direct!(
         D.decode(path, prefix)
     end
     configuration_api = PipeWireAORTC.SessionConfiguration
+    session = configuration_api.primed_session(spec, session)
     links = D.session_links(session)
     configuration = configuration_api.runtime_configuration(
         remote, Dict("session" => session),

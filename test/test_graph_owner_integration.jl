@@ -11,7 +11,7 @@ using PipeWireAORTC
 using FilterGraphPipeWire
 using FilterGraphs
 using FilterGraphAlgorithms
-using PipeWireAO: Pod, SPA
+using PipeWireAO: PipeWireAO, Pod, SPA
 
 @test Base.get_extension(PipeWireAORTC, :PipeWireAORTCGraphExt) !== nothing
 @test hasmethod(PipeWireAORTC.GraphOwner.run_owner, Tuple{Any,Any,Any})
@@ -184,7 +184,27 @@ end
         @test check_allocations(observer, native_storage, metadata) == 0
         loops = PipeWireAORTC.CorrectionLoops.Observer(options.correction_properties, Int64(1))
         try
-            callback = extension.correction_observation(loops, nothing, (observer,)).frame_observer
+            observation = extension.correction_observation(loops, nothing, (observer,))
+            callback = observation.frame_observer
+            canonical = "correction:closed.primed"
+            alias = PipeWireAORTC.CorrectionLoops.STATUS_PREFIX * canonical
+            for name in (canonical, alias)
+                info = only(filter(item -> item.name == name, observation.property_info))
+                @test info.flags & SPA.PROPERTY_READONLY != 0
+                @test PipeWireAO.pod_type(info.type) == SPA.POD_BOOL
+            end
+            open = SPA.Props("correction:closed" => false, "correction:requested-generation" => Int64(0),
+                "correction:active-generation" => Int64(0))
+            for (available, health, expected) in (
+                (true, "active", true), (true, "failed", false), (true, nothing, false),
+                (false, "active", false),
+            )
+                props = SPA.Props(copy(open.values))
+                isnothing(health) || push!(props.values, "pipewireao.frame-observer.state" => Pod(health))
+                status = Dict(observation.property_getter(props, available).values)
+                @test PipeWireAO.pod_value(Bool, status[canonical]) === expected
+                @test status[canonical].data == status[alias].data
+            end
             @test check_allocations(callback, native_storage, metadata) == 0
         finally
             close(loops)
@@ -318,7 +338,6 @@ end
                 "pipewireao.correction-control.version" => Pod(Int32(1)),
                 "pipewireao.correction-control.owner-instance" => Pod(Int64(17)),
                 "pipewireao.run-control.actual-state" => Pod("running"),
-                "pipewireao.frame-observer.state" => Pod("active"),
                 status * ".state" => Pod("Open"), status * ".fault" => Pod(""),
                 status * ".requested" => Pod(false), property => Pod(false),
                 name * ":requested-generation" => Pod(Int64(0)),

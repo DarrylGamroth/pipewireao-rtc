@@ -36,12 +36,16 @@ Ready-origin transactions may update ordinary scalars, but cannot toggle
 correction or request/release protective recovery. Running-origin transactions
 still require the exact owner incarnation, running group and native Run proof.
 """
-correction_running!(runtime, ::ReadyOrigin, name, values) =
-    throw(ArgumentError("correction control requires a running session"))
-function correction_running!(runtime, ::RunningOrigin, name, values)
+function correction_running!(runtime, origin, name, values)
+    require_running_graph!(runtime, origin, name, values)
     correction_long(values, CORRECTION_PREFIX * "owner-instance") ==
     correction_owner_instance(runtime.configuration, name) ||
         throw(ArgumentError("correction graph owner incarnation changed"))
+    return nothing
+end
+require_running_graph!(runtime, ::ReadyOrigin, name, values) =
+    throw(ArgumentError("correction control requires a running session"))
+function require_running_graph!(runtime, ::RunningOrigin, name, values)
     admitted = false
     for group in Base.values(runtime.groups)
         if name in group.nodes
@@ -257,6 +261,14 @@ function check_parameter_correction(values)
     end
     return nothing
 end
+function require_primed!(values, declarations, field)
+    info = get(declarations, field, nothing)
+    info !== nothing && !info.writable && info.kind == PolicySPA.POD_BOOL &&
+        correction_bool(values, field) ||
+        throw(ArgumentError("correction closure requires a valid live open-loop measurement"))
+    return nothing
+end
+
 function check_correction!(
     runtime, origin::AbstractOrigin, name, values, updates, declarations
 )
@@ -266,41 +278,42 @@ function check_correction!(
         version !== nothing && policy_int(version) == 1 ||
             throw(ArgumentError("unsupported or missing correction-control version"))
     end
+    session = get(runtime.configuration, "session", nothing)
+    graphs = isnothing(session) ? () : get(session, "graphs", ())
     for (property, update) in updates
         key = CORRECTION_PREFIX * property
-        if any(
-            field -> haskey(values, key * field) || haskey(declarations, key * field),
-            (".state", ".fault", ".requested", ".primed"),
-        )
-            version !== nothing ||
-                throw(ArgumentError("correction-control version missing"))
+        primed = property * ".primed"
+        legacy = CORRECTION_PREFIX * primed
+        published(field) = haskey(values, field) || haskey(declarations, field)
+        versioned = any(field -> published(key * field), (".state", ".fault", ".requested", ".primed"))
+        guarded = published(primed) || published(legacy) || any(graphs) do graph
+            graph["node.name"] == name && property in get(graph, "primed-controls", ())
+        end
+        versioned || guarded || continue
+        active = correction_bool(values, property)
+        desired = policy_bool(update)
+        if versioned
+            version !== nothing || throw(ArgumentError("correction-control version missing"))
             correction_running!(runtime, origin, name, values)
             current = correction_text(values, key * ".state")
             current in ("Open", "Closed") ||
                 throw(ArgumentError("correction state is not ready"))
             isempty(correction_text(values, key * ".fault")) ||
                 throw(ArgumentError("correction fault is latched"))
-            desired = policy_bool(update)
-            active = correction_bool(values, property)
             correction_bool(values, key * ".requested") == active &&
             (current == "Closed") == active ||
                 throw(ArgumentError("inconsistent correction state"))
-            primed = key * ".primed"
-            if desired && !active && (haskey(declarations, primed) || haskey(values, primed))
-                info = get(declarations, primed, nothing)
-                info !== nothing && !info.writable && info.kind == PolicySPA.POD_BOOL &&
-                    correction_text(values, "pipewireao.frame-observer.state") == "active" &&
-                    correction_bool(values, primed) ||
-                    throw(ArgumentError("correction closure requires a valid live open-loop measurement"))
-            end
-            matched = match(r"^([^:]+):.+$", property)
-            matched !== nothing || throw(ArgumentError("invalid correction property"))
-            algorithm = matched.captures[1]
-            requested = correction_long(values, algorithm * ":requested-generation")
-            requested >= 0 &&
-            requested == correction_long(values, algorithm * ":active-generation") ||
-                throw(ArgumentError("correction property adoption is pending"))
+        else
+            require_running_graph!(runtime, origin, name, values)
         end
+        if guarded && desired && !active
+            require_primed!(values, declarations, primed)
+        end
+        algorithm = first(split(property, ':'; limit = 2))
+        requested = correction_long(values, algorithm * ":requested-generation")
+        requested >= 0 &&
+        requested == correction_long(values, algorithm * ":active-generation") ||
+            throw(ArgumentError("correction property adoption is pending"))
     end
     return nothing
 end

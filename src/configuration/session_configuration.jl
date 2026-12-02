@@ -200,6 +200,51 @@ function owner_record(role, declaration, records, bindings)
     return record
 end
 
+# Derive the session guard from the owner's existing priming contract. Native
+# owners can declare the same qualified controls directly in session YAML.
+function primed_session(spec, session; node_owners = get(spec, "node-owners", Dict()))
+    result = Dict{String,Any}(deepcopy(session))
+    if haskey(result, "graphs")
+        result["graphs"] = [Dict{String,Any}(graph) for graph in result["graphs"]]
+    end
+    for graph in get(result, "graphs", Any[])
+        D.validate_primed_controls(get(graph, "primed-controls", String[]))
+    end
+    for owner in spec["owners"]
+        haskey(owner, "argv") || continue
+        arguments = PipeWireAORTC.GraphStartup.owner_arguments(owner)
+        arguments === nothing && continue
+        # The complete GraphOwner parser requires resolved bootstrap instances
+        # and an absolute remote; these deployment arguments still contain placeholders.
+        properties, outputs = String[], String[]
+        for (index, argument) in pairs(arguments)
+            terms = split(argument, '='; limit = 2)
+            flag = first(terms)
+            flag in ("--correction-property", "--prime-on-output") || continue
+            value = if length(terms) == 2
+                last(terms)
+            else
+                index < length(arguments) || fail("$flag requires a value")
+                arguments[index + 1]
+            end
+            push!(flag == "--correction-property" ? properties : outputs, value)
+        end
+        isempty(outputs) && continue
+        D.validate_primed_controls(properties)
+        PipeWireAORTC.GraphOwner.priming_properties(outputs, properties)
+        graphs = filter(get(result, "graphs", Any[])) do graph
+            get(node_owners, graph["node.name"], nothing) == owner["role"]
+        end
+        length(graphs) == 1 || fail("primed graph owner requires one exact session graph")
+        graph = only(graphs)
+        declared = get(graph, "primed-controls", properties)
+        Set(declared) == Set(properties) ||
+            fail("session primed-controls differ from graph owner priming declarations")
+        graph["primed-controls"] = properties
+    end
+    return result
+end
+
 """
     session_configuration(spec, session, bindings, records; node_owners, links)
 
@@ -213,7 +258,9 @@ function session_configuration(
 )
     topology = session_topology(spec, session, bindings, node_owners, owner_specs(spec);
         links, fgn = get(records, "fgn", nothing))
-    return bind_session_configuration(topology, deepcopy(session), bindings, records)
+    return bind_session_configuration(
+        topology, primed_session(spec, session; node_owners), bindings, records
+    )
 end
 
 function session_topology(spec, session, bindings, node_owners, declarations;

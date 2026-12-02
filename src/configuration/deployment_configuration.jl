@@ -1514,6 +1514,19 @@ function validate_session_role!(
     end
     return nothing
 end
+
+validate_primed_controls(value) =
+    fail("primed-controls must be a list of exact qualified controls")
+function validate_primed_controls(value::AbstractVector)
+    require(allunique(value), "primed-controls must be unique")
+    require(
+        all(control -> control isa AbstractString &&
+            occursin(r"^[a-zA-Z0-9_.-]{1,128}:closed$", control), value),
+        "primed-controls requires exact NODE:closed names",
+    )
+    return nothing
+end
+
 validate_session_node!(controlled, required, processing, graphs, entry, role) =
     fail("session $role entry must be a mapping")
 function validate_session_node!(
@@ -1521,6 +1534,10 @@ function validate_session_node!(
 )
     name = get(entry, "node.name", nothing)
     validate_session_node_name(name, controlled)
+    if haskey(entry, "primed-controls")
+        require(role == "graphs", "primed-controls is only valid for graphs")
+        validate_primed_controls(entry["primed-controls"])
+    end
     ownership = get(entry, "ownership", nothing)
     grant = get(entry, "run-control", nothing)
     require(ownership in (nothing, "runner", "external"), "invalid node ownership: $name")

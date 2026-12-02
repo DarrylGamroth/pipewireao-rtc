@@ -1,0 +1,379 @@
+{
+  "date": "2026-12-02",
+  "scope": "Functional private PipeWire core and independent standalone CAL2 CPU optical simulator.",
+  "runtime": {
+    "base_revision": "014331215a452ee99532b328b5c26fb12483fb35",
+    "snapshot_tree": "b1a507000f7479c6d914fef5657c8e340bb45016",
+    "source_files_sha256": {
+      "src/media_session/correction.jl": "cee9bc8fe9743d5841f23ee83abb4906785493a7373ee861eb04a99b83bb1b26",
+      "ext/correction_priming.jl": "1420c8622f3ab6abcb88bc088480f1f89121f663ec5a634e3a4cc484cb361e8e",
+      "src/graphs/runtime.jl": "43b3ec9d99e6f6ff9ef1b7a13ab0a7d75efc72560bca6f4b82196c9760f10653",
+      "src/configuration/session_configuration.jl": "d40ee305e14c0af50d743c7f13585fbe20022c4b274ac1bd551a6582b9573e30"
+    },
+    "julia": "1.13.4",
+    "native_sdk": "4.0.10",
+    "controller_manifest_sha256": "524f1b7d3b70f58d59237c11fa8c34caa0ee1d10e9e447769ba2713b015ff9a7",
+    "controller_packages": {
+      "PipeWireAORTC": {
+        "git-tree-sha1": "b1a507000f7479c6d914fef5657c8e340bb45016",
+        "version": "0.7.37"
+      },
+      "PipeWireAO": {
+        "git-tree-sha1": "77f761b94d94462b7c922a209fa7529d13f6b594",
+        "version": "0.9.8"
+      },
+      "PipeWireAO_jll": {
+        "git-tree-sha1": "6fd3623d0e1b6630f07c2dd86aa3817033dc3ae1",
+        "version": "4.0.10+0"
+      },
+      "FilterGraphAlgorithms": {
+        "git-tree-sha1": "387dfdd258cafed627e04600e51ed7d726fa6749",
+        "version": "0.13.0"
+      },
+      "FilterGraphs": {
+        "git-tree-sha1": "740e5b522406a08cae42f649e0ad06439f4b7b7d",
+        "version": "0.10.7"
+      },
+      "FilterGraphPipeWire": {
+        "git-tree-sha1": "852aa90846c4bc74a63254548df27efe5d14c3bf",
+        "version": "0.5.12"
+      }
+    }
+  },
+  "application": {
+    "profile": "standalone CAL2 external-pupil CPU",
+    "asset_sha256": {
+      "deployment.conf": "55698a24581194f624fefe5b520f9ff9372f9785472c5b88af276b2ace4f3856",
+      "simulation.conf": "69169c608385ad641458cd3ca16dc7c71fc8366c34dff35481f002acb1d4cedf",
+      "rtc/session.conf.in": "909b8b9c5530ce80d8b33be439017e146781e72d8e96f7e4a2865367eed6f164",
+      "rtc/llowfs-graph.conf": "18d0f005718b730de0bd82738b4842f43616d82df461cd2a9d9d938dc75975a0",
+      "rtc/llowfs-parameters.conf": "efb560017f52420b91115492836d5b6340c24da3059f4ead2608f0074d7866a1",
+      "rtc/scc-graph.conf": "5902e123e7d12b6096a7200c4d3999f2f653726843c2a28088141200214f2933",
+      "rtc/scc-parameters.conf": "ba62dbd65b3a40e3348cfad4e9535190478426eb10e69d8d567bb2e9da33acba"
+    },
+    "calibration_identity": "sha256:07aa441e7232006a7fff5b72dce1f5fb66d682feb6119096e61e4628d0eac076",
+    "projected_primed_controls": {
+      "cal2-llowfs-controller": [
+        "correction:closed"
+      ],
+      "cal2-scc-controller": [
+        "correction:closed"
+      ]
+    }
+  },
+  "independent_source": {
+    "manifest_sha256": "d066deb00b7239eb0fdc5c8f8b6e06800812706ce410b62041691d23ee5cbd82",
+    "source_packages": {
+      "AdaptiveOpticsSim": {
+        "git-tree-sha1": "a79c14d3ab3bf1ca591684cdc9508d726725be20",
+        "version": "0.3.30"
+      },
+      "AdaptiveOpticsSimPipeWireHIL": {
+        "version": "0.5.13"
+      },
+      "PipeWireAO": {
+        "git-tree-sha1": "bee94d9a9446d3db6a6ab5c475bf42a79310d5fb",
+        "version": "0.9.6"
+      },
+      "PipeWireAO_jll": {
+        "git-tree-sha1": "6fd3623d0e1b6630f07c2dd86aa3817033dc3ae1",
+        "version": "4.0.10+0"
+      }
+    },
+    "hil_source_sha256": {
+      "independent.jl": "486366ea788842f2ae77135ed264a165a121fc48d7fff9e06cd10d8b77ce7fde",
+      "array_streams.jl": "500d2b5929474291bbfb64a319c2de68edfb2f5bc0265bbc887e4609ed6601be"
+    },
+    "unchanged_node_identities": {
+      "cal2-llowfs": {
+        "global_id": 79,
+        "serial": 79
+      },
+      "cal2-scc": {
+        "global_id": 81,
+        "serial": 81
+      },
+      "cal2-pupil-input": {
+        "global_id": 77,
+        "serial": 77
+      }
+    },
+    "before_rtc": {
+      "llowfs": {
+        "camera": "cal2-llowfs",
+        "sequence": 6,
+        "model_ns": 10000000,
+        "generation": 1,
+        "domain": "98f2a839253635861447f62d9314d7b4",
+        "observed_ns": 1130955975325698,
+        "exposure_ns": "2000000",
+        "max_abs": "0.5754013",
+        "optical_phase": "nothing",
+        "electrical_trigger": "ACQUISITION_TRIGGER_ABSENT"
+      },
+      "scc": {
+        "camera": "cal2-scc",
+        "sequence": 1,
+        "model_ns": 0,
+        "generation": 1,
+        "domain": "3c2a2eb3fbfc9797f848be27b847d85a",
+        "observed_ns": 1130929528699955,
+        "exposure_ns": "10000000",
+        "max_abs": "0.11093013",
+        "optical_phase": "OPTICAL_FRINGED",
+        "electrical_trigger": "ACQUISITION_TRIGGER_HIGH"
+      }
+    },
+    "after_quit": {
+      "camera": "cal2-llowfs",
+      "sequence": 17,
+      "model_ns": 32000000,
+      "generation": 1,
+      "domain": "98f2a839253635861447f62d9314d7b4",
+      "observed_ns": 1131865416870825,
+      "exposure_ns": "2000000",
+      "max_abs": "0.5754013",
+      "optical_phase": "nothing",
+      "electrical_trigger": "ACQUISITION_TRIGGER_ABSENT"
+    }
+  },
+  "native_control": {
+    "ready": {
+      "reply": {
+        "ok": true,
+        "state": "Ready",
+        "error": null
+      },
+      "native_prop_info": {
+        "cal2-llowfs-controller": {
+          "name": "correction:closed.primed",
+          "type": "bool",
+          "ready_value": false
+        },
+        "cal2-scc-controller": {
+          "name": "correction:closed.primed",
+          "type": "bool",
+          "ready_value": false
+        }
+      },
+      "llowfs": {
+        "closed": false,
+        "primed": false,
+        "requested_generation": 0,
+        "active_generation": 0
+      },
+      "scc": {
+        "closed": false,
+        "primed": false,
+        "requested_generation": 0,
+        "active_generation": 0
+      }
+    },
+    "start": {
+      "ok": true,
+      "state": "Running",
+      "error": null
+    },
+    "llowfs_only": {
+      "reply": {
+        "ok": false,
+        "state": "Running",
+        "error": {
+          "field": "session",
+          "message": "ArgumentError: correction closure requires a valid live open-loop measurement"
+        }
+      },
+      "llowfs": {
+        "closed": false,
+        "primed": true,
+        "requested_generation": 0,
+        "active_generation": 0
+      },
+      "scc": {
+        "closed": false,
+        "primed": false,
+        "requested_generation": 0,
+        "active_generation": 0
+      },
+      "observation": {
+        "camera": {
+          "camera": "cal2-llowfs",
+          "domain": "98f2a839253635861447f62d9314d7b4",
+          "electrical_trigger": "ACQUISITION_TRIGGER_ABSENT",
+          "exposure_ns": "2000000",
+          "generation": 1,
+          "max_abs": "0.5754013",
+          "model_ns": 12000000,
+          "observed_ns": 1131689194145279,
+          "optical_phase": "nothing",
+          "sequence": 7
+        },
+        "offset": {
+          "acquired_sequence": 7,
+          "domain": "98f2a839253635861447f62d9314d7b4",
+          "generation": 1,
+          "header_sequence": 7,
+          "max_abs": 0.0,
+          "model_ns": 12000000,
+          "name": "llowfs-physical-offset",
+          "observed_ns": 1131689202800783
+        },
+        "residual": {
+          "acquired_sequence": 7,
+          "domain": "98f2a839253635861447f62d9314d7b4",
+          "generation": 1,
+          "header_sequence": 7,
+          "max_abs": 4.021171e-08,
+          "model_ns": 12000000,
+          "name": "llowfs-modal-residual",
+          "observed_ns": 1131689202771969
+        }
+      }
+    },
+    "incomplete_scc": {
+      "reply": {
+        "ok": false,
+        "state": "Running",
+        "error": {
+          "field": "session",
+          "message": "ArgumentError: correction closure requires a valid live open-loop measurement"
+        }
+      },
+      "llowfs": {
+        "closed": false,
+        "primed": true,
+        "requested_generation": 0,
+        "active_generation": 0
+      },
+      "scc": {
+        "closed": false,
+        "primed": false,
+        "requested_generation": 0,
+        "active_generation": 0
+      },
+      "observation": {
+        "camera": {
+          "camera": "cal2-scc",
+          "domain": "3c2a2eb3fbfc9797f848be27b847d85a",
+          "electrical_trigger": "ACQUISITION_TRIGGER_LOW",
+          "exposure_ns": "10000000",
+          "generation": 1,
+          "max_abs": "0.11033104",
+          "model_ns": 10000000,
+          "observed_ns": 1131741911580602,
+          "optical_phase": "OPTICAL_UNFRINGED",
+          "sequence": 2
+        }
+      }
+    },
+    "paired_scc": {
+      "reply": {
+        "ok": true,
+        "state": "Running",
+        "error": null
+      },
+      "llowfs": {
+        "closed": false,
+        "primed": true,
+        "requested_generation": 0,
+        "active_generation": 0
+      },
+      "scc_before_close": {
+        "closed": false,
+        "primed": true,
+        "requested_generation": 0,
+        "active_generation": 0
+      },
+      "scc_after_close": {
+        "closed": true,
+        "primed": true,
+        "requested_generation": 1,
+        "active_generation": 1
+      },
+      "adoption": [
+        {
+          "active": 1,
+          "node": "correction",
+          "requested": 1
+        }
+      ],
+      "observation": {
+        "first": {
+          "camera": "cal2-scc",
+          "domain": "3c2a2eb3fbfc9797f848be27b847d85a",
+          "electrical_trigger": "ACQUISITION_TRIGGER_LOW",
+          "exposure_ns": "10000000",
+          "generation": 1,
+          "max_abs": "0.11033104",
+          "model_ns": 10000000,
+          "observed_ns": 1131741911580602,
+          "optical_phase": "OPTICAL_UNFRINGED",
+          "sequence": 2
+        },
+        "offset": {
+          "acquired_sequence": 3,
+          "domain": "3c2a2eb3fbfc9797f848be27b847d85a",
+          "generation": 1,
+          "header_sequence": 3,
+          "max_abs": 0.0,
+          "model_ns": 20000000,
+          "name": "scc-physical-offset",
+          "observed_ns": 1131830196929461
+        },
+        "pair": {
+          "acquired_sequence": 3,
+          "domain": "3c2a2eb3fbfc9797f848be27b847d85a",
+          "generation": 1,
+          "header_sequence": 3,
+          "max_abs": 1,
+          "model_ns": 20000000,
+          "name": "scc-pair-status",
+          "observed_ns": 1131830196877032,
+          "payload": [
+            1
+          ]
+        },
+        "residual": {
+          "acquired_sequence": 3,
+          "domain": "3c2a2eb3fbfc9797f848be27b847d85a",
+          "generation": 1,
+          "header_sequence": 3,
+          "max_abs": 8.246469e-09,
+          "model_ns": 20000000,
+          "name": "scc-modal-residual",
+          "observed_ns": 1131830180172499
+        },
+        "second": {
+          "camera": "cal2-scc",
+          "domain": "3c2a2eb3fbfc9797f848be27b847d85a",
+          "electrical_trigger": "ACQUISITION_TRIGGER_HIGH",
+          "exposure_ns": "10000000",
+          "generation": 1,
+          "max_abs": "0.11093013",
+          "model_ns": 20000000,
+          "observed_ns": 1131830171258252,
+          "optical_phase": "OPTICAL_FRINGED",
+          "sequence": 3
+        }
+      }
+    },
+    "stop": {
+      "ok": true,
+      "state": "Ready",
+      "error": null
+    },
+    "quit": {
+      "ok": true,
+      "state": "Offline",
+      "error": null
+    }
+  },
+  "limitations": [
+    "Live native control selector with an independent paced fixture and native output queue taps.",
+    "Maintained Julia pupil feeder loaded and checked its camera and pupil declarations separately.",
+    "Previously qualified calibrated assets were reused. No synthetic controller execution during the activation.",
+    "The graph owners emitted existing Julia world-age warnings for the FilterGraphPipeWire argument loader, then finished preparation.",
+    "An auxiliary SDK pwao-cli enum-params process terminated with SIGSEGV. The native registry dump supplied Props and PropInfo, and the public RTC client verified the live responses.",
+    "No physical hardware, real-time deadline, or throughput qualification."
+  ]
+}

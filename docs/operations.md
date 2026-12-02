@@ -733,7 +733,17 @@ calibration. RTC activation MUST use fresh controller state. For a loop
 declaring a live priming output, closure MUST require explicit operator
 intent and a usable measurement from that owner while open. A rejected
 early close MUST leave the correction open. Reset MUST clear priming.
-Input may already be publishing when the RTC joins the stream.
+Ready requires admission of the declared graph and Links. Each guarded
+`NODE:closed` control MUST publish `NODE:closed.primed` as a read-only
+SPA Bool on its own graph. The owner MUST report false when its measurement
+is unusable or its observation mechanism fails. MediaSession MUST require a
+true value before changing that control from open to closed. The Julia graph
+owner's `--prime-on-output` declaration supplies this guard to the installed
+session. A native FGN graph declares `primed-controls: ["NODE:closed"]`
+in its session graph entry and selects the residual input with `prime_on_input`
+in the FGN controller configuration. Upgrade guarded Julia owners with the RTC.
+An older owner that exposes only the version-1 prefixed spelling cannot
+authorize Close. Input may already be publishing when the RTC joins the stream.
 
 Failure or loss of any required endpoint, Link, manager or owner MUST revoke
 admission and fault the session. Restart MUST use a fresh session incarnation,
