@@ -39,6 +39,8 @@ function direct_attachment(config, activation, request, invocation, services, ex
     process_binding = D.session_process_binding(activation, config)
     admission = Dict{String,Any}("package" => package, "prefix" => prefix,
         "launcher" => request.launcher, "placement" => spec["placement"]["session"])
+    site_project = SessionLaunch.site_owner_project(activation)
+    site_project === nothing || (admission["site_project"] = site_project)
     record = Dict{String,Any}(
         "version" => SessionLaunch.LEDGER_VERSION, "direct_attach" => true,
         "unit" => unit, "runtime" => root, "invocation" => invocation,
@@ -98,11 +100,12 @@ function direct_attachment(config, activation, request, invocation, services, ex
             spec["placement"][role]; manager, deadline, clock)
         item = record["owners"][role]
         if role == "parameters"
-            SessionLaunch.verify_persistent_service!(service, admission["parameter_service"]; manager, deadline, clock, instance_template = true)
+            SessionLaunch.verify_persistent_service!(service, admission["parameter_service"];
+                manager, deadline, clock, site_project, instance_template = true)
         elseif haskey(persistent, role)
             graph = persistent[role]
             graph["unit"] == service_unit || throw(ArgumentError("graph service binding changed: $role"))
-            SessionLaunch.verify_persistent_service!(service, graph; manager, deadline, clock)
+            SessionLaunch.verify_persistent_service!(service, graph; manager, deadline, clock, site_project)
         end
         haskey(declarations, role) || continue
         owner = declarations[role]

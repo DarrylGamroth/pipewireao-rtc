@@ -130,9 +130,9 @@ an RTC command contains its own argument separator.
 pipewireao-rtc-session -- control --session SESSION -- status
 ```
 
-Pkg Apps installs the operator command in its own Julia environment. The
-systemd unit and its local launcher use the instrument's verified Project and
-Manifest. Julia callers can use `PipeWireAORTC.SessionCLI.main(["sessions"])`.
+Pkg Apps installs the operator command in its own Julia environment. The RTC
+service loads the runtime chosen at deployment. Julia callers can use
+`PipeWireAORTC.SessionCLI.main(["sessions"])`.
 
 ### Deploy an instrument from its definitions
 
@@ -143,22 +143,37 @@ registered Project and Manifest, the matching native PipeWireAO prefix, and a
 host profile with CPU placement and device bindings. Multiple instruments can
 reuse one site environment when their dependencies are compatible.
 
-For a local installation, run the operator CLI once from an account with the
-site runtime and native prefix installed. Use a new destination directory.
-The `deploy` command was added after 0.7.37. To use it from this checkout,
-install the CLI with `Pkg.Apps.develop(path="/absolute/path/to/pipewireao-rtc")`.
-The registered 0.7.37 CLI supports the separate `export` and `install` commands.
+Use compatible package ranges in each instrument's optional `Project.toml`.
+The site maintains one registered Julia environment containing the packages
+the instruments use. Instantiate it in the depot available to the service
+account. With a CLI and RTC that support `select-runtime`, prepare the selected
+release once and install each instrument into a new destination.
 
 ```sh
+pipewireao-rtc-session select-runtime --site-runtime "$site" --environment "$site_environment"
 pipewireao-rtc-session deploy --instrument "$instrument" \
   --profile "$instrument/profiles/$mode/profile.yaml" --host "$host_profile" \
-  --environment "$site_environment" --pipewire-prefix "$prefix" --destination "$install_dir"
+  --site-runtime "$site" --pipewire-prefix "$prefix" --destination "$install_dir"
 ```
 
-The command uses the site's pinned science packages to prepare the application,
-installs it, and removes the temporary export. To distribute a portable copy
-to another host, use `export` with the same options, then run `install --package
-EXPORT --pipewire-prefix PREFIX --destination NEW_DIR` at the site.
+The first command prints the immutable release directory. Keep that path for
+rollback. After qualifying an updated environment, run `select-runtime` again.
+The next service start adopts that release. A running observation keeps its
+original runtime through Quit. To roll back, pass the earlier printed directory
+to `select-runtime --environment` with the same `--site-runtime`. Releases share
+installed Julia packages and the site's compiled caches. Selection does not
+start instruments or change calibration files.
+
+To keep a fixed installation, use `deploy --environment "$site_environment"`
+in place of `--site-runtime "$site"`. Existing fixed installations opt in by
+deploying once to a new destination. A portable export can also be installed
+with `install --package EXPORT --site-runtime "$site" --pipewire-prefix "$prefix"
+--destination NEW_DIR`. That form checks the exported Project's requirements.
+The selected runtime must load the same native library as the installed
+PipeWireAO prefix. Coordinate a native SDK change with the core and providers.
+For a deployment with independently prestarted graph services, include the
+instrument's graphs in its planned restart after promotion.
+[Retained controller restart](docs/SYSTEMD_SESSION_STARTUP.md#keep-controller-graph-services-running-across-an-rtc-restart)
 
 Link the generated units once for your chosen instance. On every subsequent
 launch, start the installed service. MediaSession verifies its live owners and

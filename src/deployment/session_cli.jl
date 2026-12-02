@@ -362,7 +362,7 @@ function restart_session(session_id::AbstractString; clock = Clocks.SystemNanoCl
     end
 end
 
-const DEPLOY_OPTIONS = ["instrument", "profile", "host", "environment", "destination", "pipewire-prefix"]
+const DEPLOY_OPTIONS = ["instrument", "profile", "host", "destination", "pipewire-prefix"]
 
 function export_definitions(args, destination; output = stdout)
     # Resolve optional science packages in the site's pinned environment.
@@ -377,10 +377,14 @@ function export_definitions(args, destination; output = stdout)
 end
 
 const OPERATOR_HELP = """
+    pipewireao-rtc-session select-runtime --site-runtime DIR --environment DIR
+        Prepare a registered Julia environment and select it for future instrument starts.
+    pipewireao-rtc-session deploy --instrument DIR --profile FILE --host FILE --site-runtime DIR --pipewire-prefix DIR --destination NEW_DIR
+        Install an instrument that follows the site's selected runtime on restart.
     pipewireao-rtc-session deploy --instrument DIR --profile FILE --host FILE --environment DIR --pipewire-prefix DIR --destination NEW_DIR
         Install an instrument from its definitions in one step.
-    pipewireao-rtc-session export  (same six options as deploy)
-        Prepare a portable application for later installation.
+    pipewireao-rtc-session export --instrument DIR --profile FILE --host FILE --environment DIR --pipewire-prefix DIR --destination NEW_DIR
+        Prepare a portable application from a registered environment for later installation.
     pipewireao-rtc-session install --package DIR --pipewire-prefix DIR --destination NEW_DIR
         Install a previously exported application.
     pipewireao-rtc-session sessions
@@ -399,7 +403,7 @@ throw; the executable wrapper preserves Julia's error reporting and exit status.
 function main(argv = ARGS)
     isempty(argv) && throw(
         ArgumentError(
-            "use --help for operator commands; expected deploy, export, install, prepare, stop, retire-direct, cleanup, sessions, select-session, control or restart",
+            "use --help for operator commands; expected select-runtime, deploy, export, install, prepare, stop, retire-direct, cleanup, sessions, select-session, control or restart",
         ),
     )
     command = first(argv)
@@ -407,15 +411,23 @@ function main(argv = ARGS)
     if command in ("--help", "-h", "help")
         isempty(rest) || throw(ArgumentError("help takes no arguments"))
         print(OPERATOR_HELP)
+    elseif command == "select-runtime"
+        args = C.cli_arguments(rest; required = ["site-runtime", "environment"])
+        println(PipeWireAORTC.SiteRuntime.select!(args.site_runtime, args.environment;
+            prepare = SessionInstall.prepare_site_runtime))
     elseif command == "export"
-        args = C.cli_arguments(rest; required = DEPLOY_OPTIONS)
+        args = C.cli_arguments(rest; required = [DEPLOY_OPTIONS; "environment"])
         export_definitions(args, args.destination)
     elseif command == "deploy"
-        args = SessionInstall.install_arguments(rest; required = DEPLOY_OPTIONS)
+        args = SessionInstall.install_arguments(rest; required = DEPLOY_OPTIONS, allowed = ["environment"])
+        haskey(args, :environment) != haskey(args, :site_runtime) ||
+            throw(ArgumentError("deploy requires one of --site-runtime or --environment"))
+        environment = haskey(args, :site_runtime) ? PipeWireAORTC.SiteRuntime.selected(args.site_runtime) : args.environment
         installed = mktempdir() do staging
             package = joinpath(staging, "application")
-            export_definitions(args, package; output = devnull)
-            return SessionInstall.install((; args..., package))
+            export_definitions((; args..., environment), package; output = devnull)
+            return SessionInstall.install((; args..., package, site_project = environment,
+                instrument_project = isfile(joinpath(args.instrument, "Project.toml"))))
         end
         println(installed)
     elseif command == "install"

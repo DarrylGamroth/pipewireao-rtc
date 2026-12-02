@@ -116,6 +116,21 @@ graph_units=("$app"/systemd/pipewireao-graph-*.service)
 systemctl --user start "${graph_units[@]##*/}"
 ```
 
+For an installation following a shared site runtime, a routine RTC restart
+can reuse controllers already running the same release. When the site selects
+a new release, restart the instrument's retained controllers and its RTC in one
+systemd transaction. The existing unit ordering starts the graph services
+before the RTC. Coordinate this step with any other session using those same
+controllers. The independent source and core can continue publishing.
+
+```sh
+systemctl --user restart "${graph_units[@]##*/}" "pipewireao-session@$instance.service"
+```
+
+A retained graph on a different release prevents Ready. Controllers launched
+by the RTC automatically inherit its selected runtime. For those installations
+the ordinary RTC service restart is sufficient.
+
 Start all declared graph units in one request to prepare them in parallel.
 With newly installed graph units, systemd waits until each graph has loaded
 its calibration, built its open workspace and published native Prepared.

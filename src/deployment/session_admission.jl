@@ -40,6 +40,19 @@ function activation_document(package, digest)
     project = document["project"]
     all(name -> name in ("Project.toml", "Manifest.toml") || !D.julia_environment_file(name),
         readdir(project)) || throw(ArgumentError("installed RTC project selection changed"))
+    if haskey(document, "site-runtime")
+        # systemd captured the physical release when it started this process.
+        # A later site promotion must not change this invocation's identity.
+        selected = ENV[PipeWireAORTC.SiteRuntime.PROJECT_ENV]
+        Base.active_project() == joinpath(selected, "Project.toml") ||
+            throw(ArgumentError("RTC process did not load its selected site runtime"))
+        PipeWireAORTC.SiteRuntime.validate_project(document["site-runtime"], selected,
+            document["instrument-project"] ? joinpath(project, "Project.toml") : nothing)
+        library = joinpath(document["paths"]["library"], "libpipewire-ao-0.3.so")
+        Base.samefile(SessionLaunch.PipeWireAO_jll.libpipewire_ao_path, library) ||
+            throw(ArgumentError("selected runtime uses a different native PipeWireAO library from the installed prefix"))
+        document["project"] = selected
+    end
     if document["export-commit"] !== nothing
         withenv("PIPEWIREAO_RTC_EXPORT_COMMIT" => document["export-commit"]) do
             PipeWireAORTC.GitExport.verified_paths(package)
@@ -56,6 +69,16 @@ function with_installed_attachment(f, config)
     root = PipeWireAORTC.SessionRuntime.runtime_directory(unit)
     invocation = S.valid_invocation(ENV["INVOCATION_ID"])
     activation = activation_document(package, digest)
+    if haskey(activation, "site-runtime")
+        isdir(root) && !islink(root) && stat(root).uid == Libc.getuid() &&
+            (stat(root).mode & 0o777) == 0o700 ||
+            throw(ArgumentError("site activation requires the unit's private runtime directory"))
+        symlink(activation["project"], joinpath(root, invocation * ".project"))
+        if haskey(activation, "config") && !isempty(get(activation["profile"], "analysis", []))
+            SessionLaunch.atomic_environment(joinpath(root, SessionLaunch.SITE_RUNTIME_ENVIRONMENT_FILE),
+                Dict(PipeWireAORTC.SiteRuntime.PROJECT_ENV => activation["project"]))
+        end
+    end
     if haskey(activation, "config")
         return with_direct_attachment(f, config, activation, unit, root, invocation)
     end
@@ -252,6 +275,7 @@ function _placement_snapshot(context::InstalledAdmission; deadline, clock)
         data["owners"]
     end
     snapshots = Dict{String,Any}()
+    site_project = get(record["admission"], "site_project", nothing)
     for (role, item) in record["owners"]
         SessionLaunch.optional_role(record, role) && continue
         item["role"] == role && item["state"] == "running" ||
@@ -263,11 +287,11 @@ function _placement_snapshot(context::InstalledAdmission; deadline, clock)
         if role == "parameters" && haskey(record["admission"], "parameter_service")
             SessionLaunch.verify_persistent_service!(
                 service, record["admission"]["parameter_service"]; manager = context.manager, deadline, clock,
-                attached = true, instance_template = true,
+                attached = true, instance_template = true, site_project,
             )
         elseif persistent !== nothing && haskey(persistent, role)
             SessionLaunch.verify_persistent_service!(
-                service, persistent[role]; manager = context.manager, deadline, clock, attached = true
+                service, persistent[role]; manager = context.manager, deadline, clock, attached = true, site_project,
             )
         elseif get(item, "persistent", false) && !get(record, "direct_attach", false)
             throw(ArgumentError("persistent owner lacks an installed graph manifest"))

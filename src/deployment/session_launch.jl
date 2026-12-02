@@ -36,6 +36,9 @@ const ADMISSION_UNIT_ENV = "PIPEWIREAORTC_SYSTEMD_UNIT"
 const ACTIVATION_ENV = "PIPEWIREAORTC_ACTIVATION_SHA256"
 const INSTALLATION_ENV = "PIPEWIREAORTC_INSTALLATION"
 const ACTIVATION_FILE = "session-activation.json"
+const SITE_PROJECT_ENV = PipeWireAORTC.SiteRuntime.PROJECT_ENV
+const SITE_PROJECT_ARGUMENT = "--project=\${" * SITE_PROJECT_ENV * "}"
+const SITE_RUNTIME_ENVIRONMENT_FILE = "site-runtime.env"
 
 "Reject unsupported private launch-ledger layouts before interpreting or changing them."
 validate_ledger(record) = throw(ArgumentError("unsupported launch ledger version"))
@@ -50,6 +53,62 @@ struct LaunchError <: Exception
 end
 Base.showerror(io::IO, error::LaunchError) = print(io, error.message)
 fail(message) = throw(LaunchError(message))
+
+site_owner_project(activation) = haskey(activation, "site-runtime") ? activation["project"] : nothing
+
+function site_project_argument_index(argv)
+    # Every generated owner supplies its project before the Julia entry.
+    entry = findfirst(==("-e"), argv)
+    index = findfirst(==(SITE_PROJECT_ARGUMENT), argv)
+    entry !== nothing && index !== nothing && 1 < index < entry ||
+        fail("installed Julia owner lacks its site project argument")
+    return index
+end
+
+site_environment_line(::Nothing) = nothing
+site_environment_line(site_runtime) = PipeWireAORTC.SiteRuntime.environment_line(site_runtime)
+
+function installed_owner_service_unit(role, argv, env, cwd, placement; site_environment, kwargs...)
+    site_environment === nothing && return S.owner_service_unit(role, argv, env, cwd, placement; kwargs...)
+    haskey(env, SITE_PROJECT_ENV) && fail("installed owner environment cannot override the site project")
+    index = site_project_argument_index(argv)
+    unit = S.owner_service_unit(role, argv, env, cwd, placement; expand_environment_at = index, kwargs...)
+    return unit * site_environment * "\n"
+end
+
+function bind_owner_project!(argv, sealed_project, site_project, julia, cwd)
+    executable = first(argv)
+    resolved = isfile(executable) ? realpath(executable) : executable
+    (resolved == julia || basename(resolved) == "julia" || basename(executable) == "julia") || return nothing
+    position = 2
+    project_index = nothing
+    while position <= length(argv)
+        argument = argv[position]
+        (argument in ("-", "--", "--module") || startswith(argument, "-m") ||
+            startswith(argument, "--module=") ||
+            !startswith(argument, "-")) && break
+        if argument == "--project" || startswith(argument, "--project=")
+            project_index = position
+        end
+        # The next word is an option value even if it starts with a dash.
+        position += argument in ("-e", "--eval", "-E", "--print", "-L", "--load",
+            "-J", "--sysimage", "-H", "--home", "-t", "--threads", "-p", "--procs",
+            "-C", "--cpu-target", "--machine-file") ? 2 : 1
+    end
+    project_index === nothing && return nothing
+    argument = argv[project_index]
+    startswith(argument, "--project=") || return nothing
+    project = argument[11:end]
+    (isempty(project) || startswith(project, '@')) && return nothing
+    project = joinpath(cwd, project)
+    if basename(project) == "Project.toml" && isfile(project)
+        project = dirname(realpath(project))
+    end
+    if project == sealed_project || (isdir(project) && realpath(project) == sealed_project)
+        argv[project_index] = "--project=" * site_project
+    end
+    return nothing
+end
 
 include("external_services.jl")
 include("persistent_graphs.jl")
@@ -593,6 +652,8 @@ function prepare!(
     main = activation !== nothing
     spec = main ? activation["profile"] : D.profile(joinpath(package, "deployment.conf"), prefix)
     project = main ? String(activation["project"]) : D.application_environment(spec, package)
+    site_project = main ? site_owner_project(activation) : nothing
+    sealed_project = site_project === nothing ? nothing : realpath(joinpath(package, spec["runtime"]["project"]))
     validate_profile(spec)
     spec["cpu-latency-us"] === nothing || fail(
         "RTC session does not yet retain a CPU DMA latency lease; cpu-latency-us must be null",
@@ -626,7 +687,7 @@ function prepare!(
         "owners" => Dict{String,Any}(),
         "error" => nothing,
     )
-    persistent = retain_persistent_graphs!(package, prefix, spec, external, coordinator, record)
+    persistent = retain_persistent_graphs!(package, prefix, spec, external, coordinator, record; site_project)
     persistent_services = persistent.services
     remote_name = external === nothing ? "rtc-" * invocation[1:12] : N.private_remote(external.socket)
     remote = joinpath(runtime, remote_name)
@@ -785,6 +846,10 @@ function prepare!(
             end
             private_remote_environment(env, runtime, bindings)
             argv = [D.substitute(arg, bindings) for arg in owner["argv"]]
+            directory = joinpath(runtime, role)
+            site_project === nothing || bind_owner_project!(
+                argv, sealed_project, site_project, activation["julia"], directory,
+            )
             PipeWireAORTC.HILStartup.configure_owner!(hil_startup, argv, env, package, owner)
             PipeWireAORTC.GraphStartup.configure_owner!(argv, package, owner)
             S.install_fragment!(
@@ -793,7 +858,7 @@ function prepare!(
                     services[role],
                     argv,
                     env,
-                    joinpath(runtime, role),
+                    directory,
                     spec["placement"][role];
                     after = [core.unit],
                     stop_signal = get(owner, "stop-signal", "SIGTERM"),
@@ -899,6 +964,7 @@ function prepare!(
         if persistent.digest !== nothing
             record["admission"]["graph_manifest_sha256"] = persistent.digest
         end
+        site_project === nothing || (record["admission"]["site_project"] = site_project)
         record["session_process"] = process_binding
         record["config"] = String(config)
         record["phase"] = "prepared"

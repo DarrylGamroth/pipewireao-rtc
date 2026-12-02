@@ -82,6 +82,22 @@ function installed_launcher(
            stop_hook * pin * startup * exec_julia * entry * "\n"
 end
 
+# A systemd stop job can start after the site has selected another release.
+# Use the stopped invocation's project for emergency cleanup.
+function site_service_launcher(julia, fallback)
+    entry = "Base.exit_on_sigint(false); using PipeWireAORTC; exit(PipeWireAORTC.SessionCLI.main(ARGS))"
+    hooks = replace(COOPERATIVE_STOP_HOOK, "then exit 0; fi" =>
+        raw"""then rm -f -- "$root/$invocation.project"; exit 0; fi""")
+    return "#!/bin/sh\n" * hooks * "\nproject=$(D.shell_quote(fallback))\n" * raw"""
+        if [ -n "$root" ] && [ "${#invocation}" = 32 ] && [ -L "$root/$invocation.project" ]; then
+            project=$(readlink -- "$root/$invocation.project") || exit 1
+        fi
+        """ * D.shell_quote(julia) * " --startup-file=no --compiled-modules=existing --project=\"\$project\" -e " *
+        D.shell_quote(entry) * raw""" -- "$@" || exit $?
+        if [ -n "$root" ] && [ "${#invocation}" = 32 ]; then rm -f -- "$root/$invocation.project"; fi
+        """
+end
+
 # A sealed operator launcher may predate installed package images.
 function install_service_launcher!(launcher, script)
     read(launcher, String) == script && return launcher
@@ -159,7 +175,7 @@ end
 
 function install_direct!(
     package, prefix, julia, project, spec, external, external_owners, graphs;
-    generated_graphs, explicit = false,
+    generated_graphs, explicit = false, site_runtime = nothing,
 )
     launch = PipeWireAORTC.SessionLaunch
     source_role = spec["source-owner"]
@@ -210,7 +226,7 @@ function install_direct!(
 
     wants = generated_graphs ? copy(graphs.units) : String[]
     requisite = setdiff(collect(values(services)), wants)
-    parameters = launch.install_direct_parameters!(package, prefix, project, spec, session, external, julia)
+    parameters = launch.install_direct_parameters!(package, prefix, project, spec, session, external, julia; site_runtime)
     if parameters !== nothing
         services["parameters"] = parameters.unit
         owners = configuration_api.owner_declarations([collect(values(owners)); parameters.owner])
@@ -218,7 +234,7 @@ function install_direct!(
     end
     topology = configuration_api.session_topology(spec, session, bindings, spec["node-owners"], owners; links)
     link_plan = configuration_api.seal_links(links)
-    analysis = install_direct_analysis!(package, prefix, julia, project, spec, external)
+    analysis = install_direct_analysis!(package, prefix, julia, project, spec, external; site_runtime)
     append!(wants, analysis.units)
     files = [config; analysis.files]
     parameters === nothing || append!(files, parameters.files)
@@ -237,7 +253,7 @@ function install_direct!(
         graphs, parameters, wants, requisite, environment, files)
 end
 
-function install_direct_analysis!(package, prefix, julia, project, spec, external)
+function install_direct_analysis!(package, prefix, julia, project, spec, external; site_runtime = nothing)
     launch = PipeWireAORTC.SessionLaunch
     entries = get(spec, "analysis", [])
     isempty(entries) && return (; units = String[], files = String[])
@@ -251,6 +267,9 @@ function install_direct_analysis!(package, prefix, julia, project, spec, externa
     rendered = D.substitute(read(client, String), bindings; quoted = true)
     units = String[]
     depot, files = launch.installed_owner_depot!(prefix, paths, spec, directory)
+    project_argument = site_runtime === nothing ? "--project=" * project : launch.SITE_PROJECT_ARGUMENT
+    site_environment = site_runtime === nothing ? nothing :
+        "EnvironmentFile=$RTC_RUNTIME_UNIT_PATH/$(launch.SITE_RUNTIME_ENVIRONMENT_FILE)"
     for entry in entries
         role = "analysis-" * entry["name"]
         config_dir = mkdir(joinpath(directory, role); mode = 0o700)
@@ -259,14 +278,14 @@ function install_direct_analysis!(package, prefix, julia, project, spec, externa
         push!(files, config_path)
         placement = Dict("cpus" => entry["cpus"], "leader-cpu" => first(entry["cpus"]))
         argv = [
-            julia, "--startup-file=no", "--project=" * project,
+            julia, "--startup-file=no", project_argument,
             "-e", "using PipeWireAORTC; exit(PipeWireAORTC.Analysis.main(ARGS))", "--",
             "--config", D.relative_asset(package, entry["config"]), "--remote", external.socket,
         ]
         env = launch.analysis_environment(paths, directory, role, prefix, external.socket)
         env["JULIA_DEPOT_PATH"] = depot
-        unit = launch.S.owner_service_unit(
-            role, argv, env, package, placement; ordinary = true, stop_signal = "SIGHUP",
+        unit = launch.installed_owner_service_unit(
+            role, argv, env, package, placement; ordinary = true, stop_signal = "SIGHUP", site_environment,
         )
         rtc = "pipewireao-session@%i.service"
         unit = replace(unit, "[Unit]\n" => "[Unit]\nAfter=$rtc\nBindsTo=$rtc\nPartOf=$rtc\n"; count = 1)
@@ -285,6 +304,7 @@ end
 function install_activation!(
     package, prefix, julia, project, launcher, spec, commit;
     sysimage = nothing, validated_image = nothing, direct = nothing, installed_cache = false,
+    site_runtime = nothing, instrument_project = true,
 )
     launch = PipeWireAORTC.SessionLaunch
     path = joinpath(package, "systemd", launch.ACTIVATION_FILE)
@@ -312,6 +332,10 @@ function install_activation!(
         "export-commit" => commit, "graph-templates" => graphs,
     )
     installed_cache && (document["installed-cache"] = true)
+    if site_runtime !== nothing
+        document["site-runtime"] = site_runtime
+        document["instrument-project"] = instrument_project
+    end
     if direct !== nothing
         document["config"] = direct.config
         document["direct-configuration"] = direct.configuration
@@ -344,7 +368,7 @@ function install_activation!(
     end
     C.write_json(path, document; atomic = true)
     filesize(path) <= D.MAX_CONFIG_BYTES || throw(ArgumentError("installed activation exceeds size bound"))
-    return (; julia, project, sysimage, digest = C.sha256_file(path))
+    return (; julia, project, sysimage, site_runtime, digest = C.sha256_file(path))
 end
 
 function installed_unit(
@@ -354,6 +378,7 @@ function installed_unit(
     quote_unit(value) = String(JSON.json(escape_unit_specifiers(value)))
     lines = String[]
     installed_cache = occursin(INSTALLED_COMMAND, template)
+    site_runtime = activation === nothing ? nothing : get(activation, :site_runtime, nothing)
     if occursin("@ACTIVATION_ENVIRONMENT@", template)
         activation === nothing && throw(ArgumentError("RTC unit requires its installed activation"))
         launch = PipeWireAORTC.SessionLaunch
@@ -361,6 +386,7 @@ function installed_unit(
                    "PIPEWIREAORTC_JULIA" => activation.julia, "PIPEWIREAORTC_PROJECT" => activation.project)
         installed_cache && (env["JULIA_LOAD_PATH"] = "@:@stdlib")
         append!(lines, ["Environment=" * quote_unit(key * "=" * env[key]) for key in sort!(collect(keys(env)))])
+        site_runtime === nothing || push!(lines, PipeWireAORTC.SiteRuntime.environment_line(site_runtime))
         if direct !== nothing
             for key in sort!(collect(keys(direct.environment)))
                 push!(lines, "Environment=" * String(JSON.json(key * "=" * direct.environment[key])))
@@ -372,10 +398,11 @@ function installed_unit(
     if installed_cache || sysimage !== nothing
         installed_cache || occursin("@RTC_COMMAND@", template) ||
             throw(ArgumentError("pinned RTC package does not support a Julia sysimage"))
-        arguments = PipeWireAORTC.ScienceExport.rtc_command(
-            activation.julia, activation.project; sysimage, installed_cache,
-        )
-        command = join((quote_unit(replace(argument, "\$" => "\$\$")) for argument in arguments), " ")
+        arguments = ScienceExport.rtc_command(activation.julia, activation.project; sysimage,
+            installed_cache = installed_cache && site_runtime === nothing, site_cache = site_runtime !== nothing)
+        command = join((site_runtime !== nothing && argument == "--project=" * activation.project ?
+            quote_unit(raw"--project=${PIPEWIREAORTC_SITE_PROJECT}") :
+            quote_unit(replace(argument, "\$" => "\$\$")) for argument in arguments), " ")
     end
     leader = spec["placement"]["session"]["leader-cpu"]
     config = direct === nothing ? "" : quote_unit(replace(direct.config, "\$" => "\$\$"))
@@ -461,6 +488,11 @@ function install(options)
     persistent_graph_owners && graph_installation !== nothing &&
         throw(ArgumentError("choose generated graph owners or an existing graph installation"))
     sysimage = selected_sysimage(get(options, :julia_sysimage, nothing))
+    site_runtime = get(options, :site_runtime, nothing)
+    if site_runtime !== nothing
+        site_runtime = realpath(site_runtime)
+        sysimage === nothing || throw(ArgumentError("a fixed Julia sysimage cannot follow site runtime updates"))
+    end
     for name in (".git", GitExport.DIRECTORY)
         entry = joinpath(source, name)
         !(ispath(entry) || islink(entry)) ||
@@ -493,7 +525,9 @@ function install(options)
         follow_symlinks || GitExport.verify_install!(destination, realpath(repository), commit)
         return finish_install(
             destination, prefix, julia, commit;
-            persistent_graph_owners, graph_installation, external_owners, sysimage,
+            persistent_graph_owners, graph_installation, external_owners, sysimage, site_runtime,
+            site_project = get(options, :site_project, nothing),
+            instrument_project = get(options, :instrument_project, true),
         )
     catch
         Base.samefile(created, lstat(destination)) && rm(destination; recursive = true)
@@ -601,6 +635,20 @@ const STAGE_PACKAGE_CACHE = LOAD_INSTALLED_RTC * raw"""
     end
     """
 
+# Load once with cache creation enabled, then exercise the same strict load
+# systemd will use. This runs at promotion time, outside any instrument.
+function prepare_site_runtime(project)
+    julia = Base.julia_cmd().exec[1]
+    code = LOAD_INSTALLED_RTC * """
+        isdefined(PipeWireAORTC, :SiteRuntime) || error("RTC does not support site runtime selection")
+        """
+    for strict in (false, true)
+        argv = ScienceExport.rtc_command(julia, project; site_cache = strict, entrypoint = code)
+        run(addenv(Cmd(argv), "JULIA_LOAD_PATH" => "@:@stdlib"))
+    end
+    return nothing
+end
+
 function cache_environment(declared, package, prefix, external)
     settings = Dict{String,String}()
     for name in ("JULIA_DEPOT_PATH", "JULIA_LOAD_PATH", "JULIA_CPU_TARGET")
@@ -645,7 +693,8 @@ end
 function finish_install(
     destination, prefix, julia, commit;
     persistent_graph_owners = false, graph_installation = nothing,
-    external_owners = Dict{String,String}(), sysimage = nothing,
+    external_owners = Dict{String,String}(), sysimage = nothing, site_runtime = nothing,
+    site_project = nothing, instrument_project = true,
 )
     installed_spec = session_spec(destination, prefix)
     haskey(installed_spec["artifacts"], "systemd/pipewireao-session@.service") &&
@@ -658,7 +707,19 @@ function finish_install(
     mkpath(bin)
     launcher = joinpath(bin, "pipewireao-rtc-session")
     environment = D.application_environment(installed_spec, destination)
-    template = resolved_unit_template(environment)
+    if site_runtime === nothing
+        project = environment
+    else
+        captured = isnothing(site_project) ? PipeWireAORTC.SiteRuntime.selected(site_runtime) : site_project
+        project = PipeWireAORTC.SiteRuntime.validate_project(site_runtime, captured,
+            instrument_project ? joinpath(environment, "Project.toml") : nothing)
+    end
+    template = resolved_unit_template(project)
+    if site_runtime !== nothing
+        isfile(joinpath(resolved_package(project), "src", "deployment", "site_runtime.jl")) &&
+            occursin(INSTALLED_COMMAND, template) && occursin("@LAUNCHER@ request-stop ", template) ||
+            throw(ArgumentError("selected RTC does not support site runtime activation"))
+    end
     validated_image = if sysimage !== nothing
         (occursin(INSTALLED_COMMAND, template) || occursin("@RTC_COMMAND@", template)) &&
             occursin("@ACTIVATION_ENVIRONMENT@", template) ||
@@ -670,7 +731,7 @@ function finish_install(
     launch = PipeWireAORTC.SessionLaunch
     external = launch.external_services()
     explicit_attach = graph_installation !== nothing || !isempty(external_owners)
-    direct_template = unit_template_path(environment, "pipewireao-session-direct@.service.in")
+    direct_template = unit_template_path(project, "pipewireao-session-direct@.service.in")
     explicit_attach && (external === nothing || !isfile(direct_template)) && throw(
         ArgumentError("external graph services require independent core and source bindings and direct RTC support"),
     )
@@ -678,7 +739,7 @@ function finish_install(
     if persistent_graph_owners
         external === nothing &&
             throw(ArgumentError("persistent graph owners require independent core and source bindings"))
-        isfile(joinpath(resolved_package(environment), "src", "deployment", "persistent_graphs.jl")) ||
+        isfile(joinpath(resolved_package(project), "src", "deployment", "persistent_graphs.jl")) ||
             throw(ArgumentError("pinned RTC package does not support persistent graph owners"))
     end
     historical_publish = occursin(r"(?m)^ExecStartPost=.*\bpublish\b", template)
@@ -705,28 +766,28 @@ function finish_install(
     systemd = joinpath(destination, "systemd")
     mkpath(systemd)
     referenced = graph_installation === nothing ? nothing :
-        launch.reference_persistent_graphs(graph_installation, destination, prefix, installed_spec, external)
+        launch.reference_persistent_graphs(graph_installation, destination, prefix, installed_spec, external; site_runtime)
     # An existing graph service has already qualified its declared inputs.
     prepare_owners = filter(installed_spec["owners"]) do owner
         role = owner["role"]
         !haskey(external_owners, role) && (referenced === nothing || !haskey(referenced.owners, role))
     end
     # Graph preparation validates controller recovery before the optical image build.
-    PipeWireAORTC.GraphStartup.precompile!(julia, destination, environment, prepare_owners)
+    PipeWireAORTC.GraphStartup.precompile!(julia, destination, project, prepare_owners)
     if external === nothing
         owners = filter(!D.uses_external_stream, installed_spec["owners"])
-        PipeWireAORTC.HILStartup.install!(environment, destination, owners, prefix)
+        PipeWireAORTC.HILStartup.install!(project, destination, owners, prefix)
     end
     persistent = persistent_graph_owners ? launch.install_persistent_graphs!(
         destination, prefix, installed_spec, external;
-        stop_unit = unit_template_path(environment, "persistent-graph-stop.service.in"),
-        ready_unit = unit_template_path(environment, "persistent-graph-ready.service.in"),
+        stop_unit = unit_template_path(project, "persistent-graph-stop.service.in"),
+        ready_unit = unit_template_path(project, "persistent-graph-ready.service.in"), site_runtime,
     ) : nothing
     graphs = referenced === nothing ? persistent : referenced
     direct = if external !== nothing && isfile(direct_template)
         install_direct!(
             destination, prefix, julia, environment, installed_spec, external, external_owners, graphs;
-            generated_graphs = persistent !== nothing, explicit = explicit_attach,
+            generated_graphs = persistent !== nothing, explicit = explicit_attach, site_runtime,
         )
     end
     explicit_attach && direct === nothing &&
@@ -739,7 +800,9 @@ function finish_install(
             throw(ArgumentError("RTC shutdown requires /usr/bin/touch and /usr/bin/waitpid"))
     end
     service_launcher = launcher
-    if installed_cache
+    if site_runtime !== nothing
+        service_launcher = install_service_launcher!(launcher, site_service_launcher(julia, project))
+    elseif installed_cache
         strict_script = installed_launcher(
             julia; environment, commit, historical_publish, installed_cache, cooperative_stop,
         )
@@ -752,7 +815,8 @@ function finish_install(
     activation = occursin("@ACTIVATION_ENVIRONMENT@", template) ?
         install_activation!(
             destination, prefix, julia, environment, service_launcher, installed_spec, commit;
-            sysimage, validated_image, direct, installed_cache,
+            sysimage, validated_image, direct, installed_cache = installed_cache && site_runtime === nothing,
+            site_runtime, instrument_project,
         ) : nothing
     unit = installed_unit(
         template, installed_spec;
@@ -763,11 +827,12 @@ function finish_install(
     return destination
 end
 
-function install_arguments(argv; required = ["package", "destination", "pipewire-prefix"])
+function install_arguments(argv; required = ["package", "destination", "pipewire-prefix"], allowed = String[])
     return C.cli_arguments(
         argv;
         required,
-        allowed = ["julia-executable", "julia-sysimage", "git-repository", "git-commit", "graph-installation"],
+        allowed = ["julia-executable", "julia-sysimage", "git-repository", "git-commit",
+            "graph-installation", "site-runtime", allowed...],
         flags = ["persistent-graph-owners"],
         repeats = ["external-owner"],
     )
