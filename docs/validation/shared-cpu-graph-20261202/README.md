@@ -40,9 +40,12 @@ bit for bit. The largest absolute physical-offset difference was
 5.68 × 10⁻¹⁴ m OPD in the ordinary replay and 1.78 × 10⁻¹⁵ m OPD in the
 invalid-pixel replay.
 
-The endpoint substitution was diagnostic. For the two-node graph, Julia
-advertises `input` and `output`, while the native module advertises
-`first:input` and `second:output`. The RTC matches the entire port name.
+The endpoint substitution was diagnostic. On one isolated PipeWire core we
+started each owner successively with the same two-node graph and inspected
+its live registry ports. The Julia process registered `input` and `output`.
+The native process loaded the Rust bundle and registered `first:input` and
+`second:output`. The registry probe created no Links and retired each owner.
+The RTC matches the entire port name.
 Reusing an installed instrument's Link and parameter declarations therefore
 requires the native host to preserve authored export names.
 
