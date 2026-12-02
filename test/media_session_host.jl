@@ -3,6 +3,7 @@ module MediaSessionHostTests
 using Test, PipeWireAORTC, PipeWireAO
 const S = PipeWireAORTC.MediaSession
 const C = PipeWireAORTC.ControlCodec
+const Client = PipeWireAORTC.ControlClient
 const R = PipeWireAORTC.RunnerCodec
 const Clocks = S.Clocks
 const SECOND = Int64(1_000_000_000)
@@ -18,7 +19,9 @@ function host_session(socket, directory, daemon)
         "controller.node.name" => "pipewireao.rtc.controller.host-session",
         "startup.timeout-ms" => 300000,
         "session.uuid" => "23af16ce-86f6-4d06-b8fc-eb03c6c63776",
-        "properties" => Dict{String,String}(),
+        "properties" => Dict(
+            "pipewireao.rtc.session.session-uuid" => "23af16ce-86f6-4d06-b8fc-eb03c6c63776"
+        ),
         "core.owner" => Dict("pid" => getpid(daemon), "nodes" => String[]),
         "owners" => [],
         "node.pids" => Dict{String,Int}(),
@@ -144,6 +147,268 @@ function drain_failure(session)
         return nothing
     catch error
         return error
+    end
+end
+
+function connect_host(socket; timeout = 60)
+    return Client.connect(
+        PipeWireAORTC.SessionProfile.Profile(), socket, "host-session", getpid(), 101;
+        deadline = Client.monotonic() + timeout,
+    )
+end
+
+function await_host(session, task)
+    wait_host(() -> istaskdone(task), session)
+    return fetch(task)
+end
+
+host_request(client, operation, args...) = Client.request!(
+    client, R.RunnerCommand(operation, args...); deadline = Client.monotonic() + 60
+)
+
+function with_peer_core(f, socket, name)
+    loop = ThreadLoop(name)
+    context = core = nothing
+    try
+        with_thread_loop_lock(loop) do _
+            context = Context(loop)
+            core = CoreConnection(context; properties = Dict("remote.name" => socket))
+        end
+        start!(loop)
+        return f(core)
+    finally
+        with_thread_loop_lock(loop) do _
+            core === nothing || close(core)
+            context === nothing || close(context)
+        end
+        close(loop)
+    end
+end
+
+function with_independent_detector(f, socket)
+    with_peer_core(socket, "independent-detector") do core
+        loop = main_loop(core)
+        registry = with_thread_loop_lock(_ -> Registry(core), loop)
+        source = sink = link = nothing
+        try
+            schema = "org.pipewireao.test.independent-detector/1"
+            format = NdArrayFormat(
+                NdArray.F32_LE, (2,); layout = NdArray.ROW_MAJOR, rate = PipeWireAO.SPA.Fraction(100, 1)
+            )
+            source = NdArraySource(core, "independent-detector", zeros(Float32, 2), format; schema)
+            sink = NdArraySink(core, "independent-sink", zeros(Float32, 2), format; schema)
+            ports(endpoint) = find_globals(
+                registry; interface = "PipeWire:Interface:Port",
+                properties = ("node.id" => string(node_id(endpoint)),),
+            )
+            wait_proof(10, "independent detector ports") do
+                roundtrip(registry)
+                return length(ports(source)) == 1 && length(ports(sink)) == 1
+            end
+            link = with_thread_loop_lock(loop) do _
+                create_object(
+                    core, "link-factory", PipeWireAO.Link; properties = Dict(
+                        "link.output.node" => string(node_id(source)),
+                        "link.output.port" => string(only(ports(source)).id),
+                        "link.input.node" => string(node_id(sink)),
+                        "link.input.port" => string(only(ports(sink)).id),
+                        "object.linger" => "false",
+                    ),
+                )
+            end
+            roundtrip(core)
+            start!(sink)
+            start!(source)
+            return f(source, sink)
+        finally
+            with_thread_loop_lock(loop) do _
+                for resource in (link, sink, source, registry)
+                    resource === nothing || close(resource)
+                end
+            end
+        end
+    end
+end
+
+function check_detection!(source, sink, sequence::UInt64)
+    values = Float32[sequence, -Float32(sequence)]
+    arm_array_sink!(sink, sequence)
+    header = BufferHeader(UInt32(0), UInt32(0), Int64(sequence), Int64(0), sequence)
+    token = submit_array!(source, values, header)
+    wait_array_source!(source, token; timeout_ns = 5 * SECOND)
+    wait_array_sink!(sink; timeout_ns = 5 * SECOND)
+    @test array_values(sink) == values
+end
+
+function add_controllers!(markers, core, count)
+    for _ in 1:count
+        instance = Client.next_instance()
+        name = Client.CONTROLLER_NODE_PREFIX * "capacity.$instance"
+        properties = S.endpoint_properties(Client.CONTROLLER_PROFILE, instance, name)
+        marker = Filter(core, name; properties)
+        push!(markers, marker)
+        connect!(marker; flags = PipeWireAO.FILTER_INACTIVE | PipeWireAO.FILTER_ASYNC)
+    end
+end
+
+@testset "RTC admits its own controller on a crowded core" begin
+    with_control_private_core() do socket, directory, daemon
+        with_peer_core(socket, "existing-controllers") do core
+            loop = main_loop(core)
+            markers = Filter[]
+            try
+                with_thread_loop_lock(loop) do _
+                    add_controllers!(markers, core, S.Ingress.MAX_CONTROLLERS)
+                end
+                roundtrip(core)
+                session = host_session(socket, directory, daemon)
+                try
+                    prepare_host!(session)
+                    wait_host(session) do
+                        length(session.controller_facts) == S.Ingress.MAX_CONTROLLERS + 1
+                    end
+                    @test length(session.ingress.controllers) == S.Ingress.MAX_CONTROLLERS
+                    @test all(marker -> node_id(marker) < session.controller.global_id, markers)
+                    @test S.local_controller(session, session.controller.global_id) ==
+                        session.controller
+                finally
+                    close(session)
+                end
+            finally
+                with_thread_loop_lock(_ -> foreach(close, markers), loop)
+            end
+        end
+    end
+end
+
+function supersede_group!(
+    session, operator, stop_client, operation, submitted; while_pending = () -> nothing
+)
+    started = await_host(session, @async host_request(operator, :session_start))
+    @test started.lifecycle == R.Running && started.result.outcome == R.Completed
+    @test session.groups["science"].running
+    # Suspend execution at the effect boundary to control whether the group
+    # command has been submitted when the public Stop reaches the owner.
+    release = Base.Event()
+    worker = @async wait(release)
+    session.active_task = worker
+    group_request = @async host_request(operator, operation, "science")
+    try
+        group_operation = R.operation_id(R.RunnerCommand(operation))
+        wait_host(session) do
+            pending = session.ingress.pending
+            return pending !== nothing && pending.header.operation == group_operation
+        end
+        ticket = something(session.machine.effect)
+        job = S.Job(ticket, false)
+        session.active_job = job
+        submitted && S.submitted!(session.machine, ticket)
+        while_pending()
+        wait_host(session) do
+            with_thread_loop_lock(stop_client.loop) do _
+                return stop_client.observation.max_accepted == session.ingress.last_token
+            end
+        end
+        stop_request = @async host_request(stop_client, :session_stop)
+        wait_host(session) do
+            effect = session.machine.effect
+            return effect !== nothing && effect.effect isa S.HoldSources
+        end
+        @test job.cancelled && session.ingress.retired === nothing
+        cancelled = await_host(session, group_request)
+        @test cancelled.header.operation == group_operation
+        @test cancelled.header.controller == operator.identity
+        @test cancelled.header.result != 0
+        @test startswith(cancelled.error.message, "Cancelled by session Stop")
+        @test occursin("effect outcome unknown", cancelled.error.message) == submitted
+        hold = session.machine.effect
+        S.update!(session, S.EffectCompleted(ticket, nothing, Clocks.time_nanos(session.clock)))
+        S.update!(session, S.EffectFailed(ticket, "late group failure", true))
+        @test session.machine.effect === hold && session.machine.failure === nothing
+        notify(release)
+        stopped = await_host(session, stop_request)
+        @test stopped.lifecycle == R.Ready && stopped.result.outcome == R.Completed
+        @test stopped.header.controller == stop_client.identity
+        @test !session.groups["science"].running
+    finally
+        notify(release)
+        wait(worker)
+    end
+end
+
+@testset "Native Stop and controller capacity preserve external detector publication" begin
+    with_control_private_core() do socket, directory, daemon
+        chmod(dirname(socket), 0o700)
+        session = host_session(socket, directory, daemon)
+        operator = stop_client = replacement = extra = nothing
+        markers = Filter[]
+        try
+            prepare_host!(session)
+            session.groups["science"] = S.Group(String[], String[], false)
+            operator = await_host(session, @async connect_host(socket))
+            stop_client = await_host(session, @async connect_host(socket))
+            count = S.Ingress.MAX_CONTROLLERS - length(session.ingress.controllers)
+            add_controllers!(markers, session.core, count)
+            wait_host(
+                () -> length(session.ingress.controllers) == S.Ingress.MAX_CONTROLLERS, session
+            )
+            with_independent_detector(socket) do source, sink
+                function open_excess_controller()
+                    extra = @async connect_host(socket; timeout = 180)
+                    wait_host(session) do
+                        length(session.controller_facts) == S.Ingress.MAX_CONTROLLERS + 1
+                    end
+                    @test length(session.ingress.controllers) == S.Ingress.MAX_CONTROLLERS
+                    @test !istaskdone(extra)
+                    check_detection!(source, sink, UInt64(1))
+                    return nothing
+                end
+                supersede_group!(
+                    session, operator, stop_client, :start_group, false;
+                    while_pending = open_excess_controller,
+                )
+                @test !istaskdone(extra)
+                retired = pop!(markers)
+                retired_id = node_id(retired)
+                close(retired)
+                # The registry can omit the marker before the session has
+                # consumed its queued removal. Only that event reclaims capacity.
+                wait_proof(10, "controller removal in the registry") do
+                    PipeWireAO.iterate!(session.loop; max_dispatches = 1)
+                    return find_global(session.registry, retired_id) === nothing
+                end
+                S.observe_controllers!(session)
+                S.drain!(session)
+                @test S.Ingress.admitted_controller(session.ingress, retired_id) === nothing
+                @test length(session.ingress.controllers) == S.Ingress.MAX_CONTROLLERS
+                @test length(session.controller_facts) == S.Ingress.MAX_CONTROLLERS
+                waiting = only(
+                    fact for fact in session.controller_facts if
+                    S.Ingress.admitted_controller(session.ingress, fact.identity.global_id) ===
+                    nothing
+                )
+                wait_host(session) do
+                    S.Ingress.admitted_controller(session.ingress, waiting.identity.global_id) ==
+                        waiting
+                end
+                replacement = await_host(session, extra)
+                @test replacement.identity.global_id == waiting.identity.global_id
+                @test replacement.identity.serial == waiting.identity.serial
+                groups = await_host(session, @async host_request(replacement, :groups))
+                @test groups.lifecycle == R.Ready && groups.result.outcome == R.Observed
+                @test groups.result.details.groups["science"] == R.Stopped
+                for (operation, submitted) in (
+                    (:start_group, true), (:stop_group, false), (:stop_group, true),
+                )
+                    supersede_group!(session, operator, stop_client, operation, submitted)
+                end
+                check_detection!(source, sink, UInt64(2))
+            end
+        finally
+            for resource in (replacement, stop_client, operator, reverse(markers)..., session)
+                resource === nothing || close(resource)
+            end
+        end
     end
 end
 

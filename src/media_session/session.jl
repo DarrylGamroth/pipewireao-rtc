@@ -262,6 +262,18 @@ function reply_pod(ticket::Ingress.AbstractTicket, reply::Reply)
 end
 
 function drain!(session::Session)
+    # Dispatch can generate a cancellation and a reply. Drain both before the
+    # next native observation so it can supersede the remaining public request.
+    for _ in 1:Ingress.MAX_ACTIONS
+        drain_machine!(session)
+        actions = Ingress.take_actions!(session.ingress)
+        isempty(actions) && return nothing
+        foreach(action -> apply!(session, action), actions)
+    end
+    error("session ingress action cycle exceeds bound")
+end
+
+function drain_machine!(session::Session)
     cancellation = take_cancelled!(session.machine)
     job = session.active_job
     if cancellation !== nothing &&
@@ -283,14 +295,7 @@ function drain!(session::Session)
             terminal = reply.outcome === :Quit,
         )
     end
-    # Processing an action can dispatch an immediate reply.
-    # Drain each bounded outbox before applying the next native observation.
-    for _ in 1:Ingress.MAX_ACTIONS
-        actions = Ingress.take_actions!(session.ingress)
-        isempty(actions) && return nothing
-        foreach(action -> apply!(session, action), actions)
-    end
-    error("session ingress action cycle exceeds bound")
+    return nothing
 end
 
 function start_effect!(session::Session)
@@ -337,6 +342,7 @@ function Agent.do_work(session::Session)
     if session.queue.overflow && !session.overflow_seen
         session.overflow_seen = true
         required_lost!(session.machine, "session observation queue overflow")
+        drain!(session)
     end
     for _ in eachindex(session.queue.records)
         event = next_event!(session.queue)
@@ -495,14 +501,27 @@ function observe_controllers!(session::Session)
         fact = controller_fact(session, object)
         fact === nothing || push!(observations, fact)
     end
-    # Sorting makes native callback order irrelevant to capability serialization.
-    sort!(observations; by = fact -> fact.identity.global_id)
+    local_controller_identity = session.controller
+    if local_controller_identity === nothing
+        isopen(session.controller_endpoint) || return nothing
+        local_id = node_id(session.controller_endpoint)
+        # Admit the RTC's own marker before external clients consume the bound.
+        # Its global ID comes from the local Filter and requires full NodeInfo.
+        any(
+            fact -> fact.identity.global_id == local_id && Ingress._valid(fact), observations
+        ) || return nothing
+    else
+        local_id = local_controller_identity.global_id
+    end
+    sort!(
+        observations; by = fact -> (fact.identity.global_id != local_id, fact.identity.global_id)
+    )
     if observations != session.controller_facts
         Ingress.controllers!(session.ingress, observations)
         session.controller_facts = observations
     end
-    if session.controller === nothing && isopen(session.controller_endpoint)
-        session.controller = local_controller(session, node_id(session.controller_endpoint))
+    if local_controller_identity === nothing
+        session.controller = local_controller(session, local_id)
     end
     return nothing
 end
@@ -522,7 +541,13 @@ end
 function update!(session::Session, event::GlobalRemoved)
     object = find_object(session, event.id)
     if object !== nothing
+        count = length(session.ingress.controllers)
         Ingress.controller_removed!(session.ingress, event.id, object.serial)
+        if length(session.ingress.controllers) < count
+            # A registry snapshot can lose sight of a controller before its
+            # removal record reclaims the slot. Reconsider the waiting clients.
+            empty!(session.controller_facts)
+        end
         Hsm.dispatch!(
             session.machine, :AdmissionControllerRemoved, (; id = event.id, object.serial)
         )

@@ -74,6 +74,36 @@ end
     @test m.effect.effect isa S.HoldSources && !m.effect.effect.revoke
 end
 
+@testset "Session Stop fences pending group operations" begin
+    for command in (S.StartGroup(), S.StopGroup()), submitted in (false, true)
+        m = running()
+        S.submit!(m, S.Request(command; token = 10, payload = "science"))
+        group = something(m.effect)
+        submitted && S.submitted!(m, group)
+        S.submit!(m, S.Request(S.Stop(); token = 11))
+        @test S.take_cancelled!(m) === group
+        cancelled = only(S.take_replies!(m))
+        @test cancelled.token == 10 && cancelled.operation == group.operation
+        @test cancelled.outcome === :Failed && cancelled.unknown == submitted
+        @test cancelled.error == "Cancelled by session Stop"
+
+        hold = something(m.effect)
+        @test hold.effect === S.HoldSources() && hold.epoch > group.epoch
+        S.complete!(m, group, (; group = "science"))
+        S.fail!(m, group, "Late group failure"; submitted = true)
+        @test m.effect === hold && !m.mutated && m.failure === nothing
+        @test isempty(S.take_replies!(m))
+        sequence!(m, (S.HoldSources, S.HoldGraphs))
+        reply = only(S.take_replies!(m))
+        @test reply.token == 11 && reply.outcome === :Lifecycle
+        @test reply.lifecycle == R.Ready && Hsm.current(m) === :Ready
+        S.complete!(m, group)
+        S.fail!(m, group, "Late group failure"; submitted = true)
+        @test m.effect === nothing && m.failure === nothing
+        @test Hsm.current(m) === :Ready && isempty(S.take_replies!(m))
+    end
+end
+
 @testset "Warmup retains Configuring until exact launcher admission" begin
     m = S.Machine(101; clock = zero_clock())
     @test m.lifecycle == R.Configuring && !m.warmed
