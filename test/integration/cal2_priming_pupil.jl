@@ -5,7 +5,7 @@ using AdaptiveOpticsSimPipeWireHIL: drain_pipewire_array!
 const RTC = PipeWireAORTC
 include("sealed_cal2_pupil.jl")
 
-function camera_options(session, name; chopped)
+function camera_options(session, name; chopped, buffers)
     camera = only(source for source in session["sources"] if source["node.name"] == name)
     port = only(camera["ports"])
     @assert port["element-type"] == "F32_LE" && port["layout"] == "ROW_MAJOR" port
@@ -21,7 +21,7 @@ function camera_options(session, name; chopped)
     end
     return PipeWireArrayStreamOptions(;
         node_name = "cal2-priming-tap-$name", media_name = "CAL2 priming camera observation",
-        schema = port["schema"], format, metadata,
+        schema = port["schema"], format, metadata, buffers,
     )
 end
 
@@ -156,8 +156,9 @@ function run_pupil(application, remote, directory)
     )
     simulation = RTC.Common.read_json(joinpath(application, "simulation.conf"))
     names = (simulation["sensor_nodes"]["llowfs"], simulation["sensor_nodes"]["scc"])
-    options = (camera_options(session, names[1]; chopped = false),
-        camera_options(session, names[2]; chopped = true))
+    buffers = Int(simulation["sensor_buffers"])
+    options = (camera_options(session, names[1]; chopped = false, buffers),
+        camera_options(session, names[2]; chopped = true, buffers))
     with_array_streams(options; remote, input = (true, true)) do observer
         registry = with_array_stream(_ -> Registry(observer.core), observer, 1)
         links = Link[]
