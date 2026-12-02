@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "411ca3ae0203e809a59ee8a56317ef7e932c2742"
+project_hash = "3315aafc28ab69f5ddba973bc6b8c2205d2ea7b9"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -938,16 +938,16 @@ version = "3.0.6"
 
 [[deps.PipeWireAO]]
 deps = ["PipeWireAO_jll", "UnsafeArrays"]
-git-tree-sha1 = "cd78fbbc9a7061f9792852ca5c0d84d3ac2753a3"
+git-tree-sha1 = "77f761b94d94462b7c922a209fa7529d13f6b594"
 registries = "DarrylGamrothRegistry"
 uuid = "5d815c25-fdf3-4508-8205-db8be38ea5d0"
-version = "0.9.7"
+version = "0.9.8"
 
 [[deps.PipeWireAORTC]]
 deps = ["Agent", "Clocks", "DBInterface", "FITSIO", "Hsm", "JSON", "LinearAlgebra", "PipeWireAO", "PipeWireAO_jll", "Pkg", "PrecompileTools", "SHA", "SQLite", "Sockets", "TOML", "ThreadPinning", "UUIDs", "YAML"]
 path = "../.."
 uuid = "a3e2c7da-f73f-4284-8482-36ac422b34e6"
-version = "0.7.36"
+version = "0.7.37"
 
     [deps.PipeWireAORTC.extensions]
     PipeWireAORTCAOSExt = ["AdaptiveOpticsSim", "AdaptiveOpticsSimPipeWireHIL"]
