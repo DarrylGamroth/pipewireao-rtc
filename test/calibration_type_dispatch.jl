@@ -7,6 +7,7 @@ using AdaptiveOpticsSim, AdaptiveOpticsSimPipeWireHIL, AdaptiveOpticsCalibration
 using AdaptiveOpticsSim.AlgorithmGraphs: hil_boundary_status, hil_frame_buffer
 
 include("aos_graph_documents.jl")
+include("independent_camera_configuration.jl")
 const C = Base.get_extension(PipeWireAORTC, :PipeWireAORTCCalibrationExt)
 const G = Base.get_extension(PipeWireAORTC, :PipeWireAORTCGraphExt)
 const FGA = FilterGraphAlgorithms
@@ -36,8 +37,6 @@ const FGA = FilterGraphAlgorithms
         fraction,
     )
 end
-
-include("independent_camera_configuration.jl")
 
 @testset "composition warmup dispatch preserves independent and simultaneous arrivals" begin
     mktempdir() do directory
@@ -125,6 +124,10 @@ end
                 first_attachment = G.prepare_persistent_graph(configuration, algorithms)
                 expected, identity = try
                     @test G.check_persistent_corrections(first_attachment, properties) === nothing
+                    # The pinned binding rejects the observation hook required by live priming.
+                    @test_throws "composition does not support single-frame ingress or observation" FilterGraphPipeWire.PipeWireNode(
+                        first_attachment; connect = false, frame_observer = Returns(nothing)
+                    )
                     outputs = first_camera_outputs(first_attachment)
                     FilterGraphs.replace_properties!(first_attachment, first(properties) => true)
                     @test_throws ArgumentError G.check_persistent_corrections(first_attachment, properties)

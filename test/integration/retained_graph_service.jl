@@ -44,8 +44,30 @@ function registered_environment(directory, application)
     return join([depot; DEPOT_PATH], ':')
 end
 
-function fixture(package, name, cpu, julia)
-    independent_camera_configuration(package; closed = false)
+function fixture(package, name, cpu, julia; composition)
+    if composition
+        # The released PipeWire composition adapter has no frame observer for live priming.
+        independent_camera_configuration(package; closed = nothing)
+        graph_files = ("composition.conf", "left.conf", "right.conf", "shared.conf")
+        graph_environment = Dict("TMPDIR" => "/proc")
+        julia_flags = ("-O0",)
+        correction_flags = ()
+    else
+        write(joinpath(package, "graph.conf"), """
+filter.graph = {
+    nodes = [ { name=correction type=ndarray label=leaky-integrator-f32
+        config={ extent=2 initial_state=0 input_schema=$SCHEMA output_schema=$SCHEMA }
+        props={ gain=-0.05 pole=1 closed=false } } ]
+    links=[]
+    inputs=[ { name=residual endpoint="correction:input" } ]
+    outputs=[ { name=offset endpoint="correction:output" } ]
+}
+""")
+        graph_files = ("graph.conf",)
+        graph_environment = Dict()
+        julia_flags = ()
+        correction_flags = ("--correction-property", "correction:closed", "--prime-on-output", "offset")
+    end
     write(joinpath(package, "core.conf"), """
 context.properties = { core.daemon = true core.name = private.sock support.dbus = false library.use-fallback = false }
 context.spa-libs = { support.* = support/libspa-support }
@@ -87,25 +109,22 @@ context.modules = [
             "client" => Dict(role => "client.conf" for role in roles),
             "placement" => Dict(role => placement for role in roles),
             "environment" => Dict("OPENBLAS_NUM_THREADS" => "1"),
-            "artifacts" => Dict(asset => nothing for asset in ("composition.conf", "left.conf",
-                "right.conf", "shared.conf", "client.conf", "core.conf", "session.conf")),
+            "artifacts" => Dict(asset => nothing for asset in
+                (graph_files..., "client.conf", "core.conf", "session.conf")),
             "node-owners" => Dict("retained.detector" => "detector", "retained.sink" => "detector",
                 GRAPH => ROLE),
             "owners" => [
                 Dict("role" => "detector", "control-protocol" => "external-stream"),
                 Dict(
                     "role" => ROLE, "bootstrap-protocol" => "pipewireao.rtc.owner-bootstrap/1",
-                    "bootstrap-node" => MAILBOX, "environment" => Dict("TMPDIR" => "/proc"),
+                    "bootstrap-node" => MAILBOX, "environment" => graph_environment,
                     "argv" => [
-                        julia, "--startup-file=no", "--threads=3,0", "--project=@PACKAGE@",
+                        julia, "--startup-file=no", "--threads=3,0", julia_flags..., "--project=@PACKAGE@",
                         "-e", RTC.GraphStartup.ENTRY, "--", "--session-run-control",
-                        "--graph", "@PACKAGE@/composition.conf", "--name", GRAPH,
+                        "--graph", "@PACKAGE@/" * first(graph_files), "--name", GRAPH,
                         "--bootstrap-node", MAILBOX, "--bootstrap-instance",
                         "@BOOTSTRAP_INSTANCE_CONTROLLER@", "--remote", "@RUNTIME@/@REMOTE@",
-                        "--correction-property", "left-integrator:closed",
-                        "--correction-property", "right-integrator:closed",
-                        "--prime-on-output", "left-integrator:closed=left-correction",
-                        "--prime-on-output", "right-integrator:closed=right-correction",
+                        correction_flags...,
                     ],
                 ),
             ],
@@ -155,7 +174,7 @@ function published_nodes(prefix, external, environment)
     )
 end
 
-function verify_retained_service(directory, prefix)
+function verify_retained_service(directory, prefix; composition)
     name = "retained-" * first(string(uuid4()), 8)
     external = (; core = "$name-core.service", source = "$name-source.service",
         socket = joinpath(directory, "private.sock"))
@@ -164,7 +183,7 @@ function verify_retained_service(directory, prefix)
     cpu = maximum(RTC.Placement.inherited_cpus())
     julia = realpath(first(Base.julia_cmd().exec))
     depot = registered_environment(directory, package)
-    fixture(package, name, cpu, julia)
+    fixture(package, name, cpu, julia; composition)
     replacement = joinpath(directory, "replacement")
     cp(package, replacement)
     mkdir(joinpath(package, "systemd"))
@@ -182,7 +201,8 @@ function verify_retained_service(directory, prefix)
         @test L.reference_persistent_graphs(
             package, replacement, prefix, replacement_spec, external
         ) == installed
-        open(io -> println(io, "# changed replacement branch"), joinpath(replacement, "left.conf"), "a")
+        changed = composition ? "left.conf" : "graph.conf"
+        open(io -> println(io, "# changed replacement asset"), joinpath(replacement, changed), "a")
         @test_throws "referenced graph input differs" L.reference_persistent_graphs(
             package, replacement, prefix, replacement_spec, external
         )
@@ -214,7 +234,7 @@ function verify_retained_service(directory, prefix)
                     package, prefix, spec, external, coordinator, ledger
                 ).services[ROLE]
                 service = retain()
-                first_attachment = graph_attachment(external, service, item; quit = true)
+                first_attachment = graph_attachment(external, service, item; quit = composition)
                 L.record_external_service!(ledger, service, spec["placement"][ROLE])
                 ledger["owners"][ROLE]["persistent"] = true
                 L.cleanup_role!(ledger, ROLE, nothing)
@@ -235,8 +255,12 @@ function verify_retained_service(directory, prefix)
                 )
                 restarted = retain()
                 @test restarted.invocation != service.invocation
-                nodes = published_nodes(prefix, external, environment)
-                @test haskey(nodes, MAILBOX) && !haskey(nodes, GRAPH)
+                if composition
+                    nodes = published_nodes(prefix, external, environment)
+                    @test haskey(nodes, MAILBOX) && !haskey(nodes, GRAPH)
+                else
+                    @test graph_attachment(external, restarted, item).graph != next_attachment.graph
+                end
                 run(systemctl("stop", graph_unit))
                 @test !S.alive(restarted)
                 @test success(systemctl("is-active", "--quiet", external.core))
@@ -258,10 +282,15 @@ function verify_retained_service(directory, prefix)
     end
 end
 
-@testset "Installed retained composition reattaches with unwritable scratch" begin
-    prefix = realpath(String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir))
-    mktempdir("/var/tmp"; prefix = "rtc-retain-") do directory
-        verify_retained_service(directory, prefix)
+for (label, composition) in (
+    ("Installed retained graph is reused, restarted and withdrawn independently", false),
+    ("Installed retained composition reattaches with unwritable scratch", true),
+)
+    @testset "$label" begin
+        prefix = realpath(String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir))
+        mktempdir("/var/tmp"; prefix = "rtc-retain-") do directory
+            verify_retained_service(directory, prefix; composition)
+        end
     end
 end
 

@@ -4,42 +4,6 @@ function independent_camera_configuration(directory; closed)
         Dict("name" => name, "type" => "ndarray", "label" => label, "config" => config)
     port(name, endpoint) = Dict("name" => name, "endpoint" => endpoint)
     link(output, input) = Dict("output" => output, "input" => input)
-    for name in ("left", "right")
-        pixels = node(
-            name * "-pixels",
-            "pixel-selection-f32",
-            Dict(
-                "image_size" => [2, 3],
-                "mask" => fill(true, 6),
-                "input_schema" => "test/image/1",
-                "output_schema" => FGA.CONTROLLER_RESIDUAL_ERROR_V1,
-            ),
-        )
-        integrator = node(
-            name * "-integrator", "closed-loop-integrator-f32", Dict("state_length" => 6)
-        )
-        integrator["props"] = Dict("closed" => closed)
-        document = Dict(
-            "filter.graph" => Dict(
-                "nodes" => [pixels, integrator],
-                "links" => [
-                    link(
-                        name * "-pixels:selected-pixels",
-                        name * "-integrator:residual-error",
-                    ),
-                ],
-                "inputs" => [
-                    port(name * "-image", name * "-pixels:image"),
-                    port(name * "-feedback", name * "-integrator:constraint-feedback"),
-                ],
-                "outputs" =>
-                    [port(name * "-correction", name * "-integrator:correction")],
-            ),
-        )
-        PipeWireAORTC.ScienceExport.write_spa_config(
-            joinpath(directory, name * ".conf"), document
-        )
-    end
     combination(name, schema, left, right) = node(
         name,
         "vector-linear-combination-f32",
@@ -62,6 +26,51 @@ function independent_camera_configuration(directory; closed)
             "reconstructor_schema" => "test/coordinate-map/1",
         ),
     )
+    for name in ("left", "right")
+        feedback_schema = FGA.CONTROLLER_CONSTRAINT_FEEDBACK_V1
+        pixels = node(
+            name * "-pixels",
+            "pixel-selection-f32",
+            Dict(
+                "image_size" => [2, 3],
+                "mask" => fill(true, 6),
+                "input_schema" => "test/image/1",
+                "output_schema" => closed === nothing ? feedback_schema :
+                                   FGA.CONTROLLER_RESIDUAL_ERROR_V1,
+            ),
+        )
+        selected_pixels = name * "-pixels:selected-pixels"
+        if closed === nothing
+            combine = name * "-combine"
+            command = name * "-command"
+            nodes = [pixels, combination(combine, feedback_schema, 1, 0),
+                command_map(command, feedback_schema, FGA.CONTROLLER_COMMAND_V1)]
+            links = [link(selected_pixels, combine * ":left"),
+                link(combine * ":output", command * ":ordered-input")]
+            feedback, correction = combine * ":right", command * ":output"
+        else
+            controller = name * "-integrator"
+            integrator = node(
+                controller, "closed-loop-integrator-f32", Dict("state_length" => 6)
+            )
+            integrator["props"] = Dict("closed" => closed)
+            nodes = [pixels, integrator]
+            links = [link(selected_pixels, controller * ":residual-error")]
+            feedback, correction = controller * ":constraint-feedback", controller * ":correction"
+        end
+        document = Dict(
+            "filter.graph" => Dict(
+                "nodes" => nodes,
+                "links" => links,
+                "inputs" => [
+                    port(name * "-image", name * "-pixels:image"),
+                    port(name * "-feedback", feedback),
+                ],
+                "outputs" => [port(name * "-correction", correction)],
+            ),
+        )
+        PipeWireAORTC.ScienceExport.write_spa_config(joinpath(directory, name * ".conf"), document)
+    end
     shared = Dict(
         "filter.graph" => Dict(
             "nodes" => [
