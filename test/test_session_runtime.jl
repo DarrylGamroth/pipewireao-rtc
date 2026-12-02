@@ -2,6 +2,50 @@ using Test, PipeWireAORTC
 import Clocks
 const Runtime = PipeWireAORTC.SessionRuntime
 
+@testset "An FGN owner binds the default plugin outside the scientific graph" begin
+    Launch = PipeWireAORTC.SessionLaunch
+    mktempdir() do runtime
+        path = joinpath(runtime, "controller.conf")
+        bundle = touch(joinpath(runtime, "algorithms.so"))
+        other = touch(joinpath(runtime, "other.so"))
+        graph = Dict(
+            "node.name" => "controller",
+            "module" => "libpipewire-module-ndarray-filter-chain",
+            "config.path" => raw"${GRAPH_CONFIG}",
+        )
+        first_node = Dict(
+            "type" => "ndarray", "name" => "first", "label" => "leaky-integrator-f32"
+        )
+        pinned_node = Dict(
+            "type" => "ndarray", "name" => "second", "label" => "custom", "plugin" => other
+        )
+        document = Dict(
+            "node.name" => "controller",
+            "filter.graph" => Dict("nodes" => [first_node, pinned_node]),
+        )
+        PipeWireAORTC.Common.write_json(path, document)
+        source = read(path)
+        env = Dict("GRAPH_CONFIG" => path, "BUNDLE" => bundle)
+        render(entry, resolved = env, declared = env) =
+            Launch.graph_arguments(entry, resolved, runtime, "", declared)
+        @test render(graph) == document
+        selected = merge(graph, Dict("plugin.path" => raw"${BUNDLE}"))
+        result = render(selected)
+        @test result["filter.graph"]["nodes"] ==
+            [merge(first_node, Dict("plugin" => bundle)), pinned_node]
+        @test read(path) == source
+        @test_throws Launch.LaunchError render(selected, env, Dict("GRAPH_CONFIG" => path))
+        for invalid in ("", "relative.so", runtime, joinpath(runtime, "missing.so"))
+            resolved = merge(env, Dict("BUNDLE" => invalid))
+            @test_throws Launch.LaunchError render(selected, resolved)
+        end
+        for invalid in (bundle, raw"${BUNDLE}/more", "\${BUNDLE}\n", 7)
+            entry = merge(graph, Dict("plugin.path" => invalid))
+            @test_throws Launch.LaunchError render(entry)
+        end
+    end
+end
+
 @testset "Failed start cleanup requires the same invocation and a completed ledger" begin
     C = PipeWireAORTC.Common
     for replacement in (false, true)

@@ -94,6 +94,36 @@ or lost owner prevents successful startup. The installed service has no
 post-start admission process. Direct private-core sessions may still use the
 native inspection and admission commands.
 
+## Use one CPU graph with a Julia or native owner
+
+For a flat CPU graph, keep the scientific node labels, configuration, properties,
+links and exported ports in one `filter.graph` file. Give the file the same
+`node.name` that the session declares. The Julia owner takes this file as its
+graph argument and resolves the labels through its algorithm registry.
+
+For a native owner, select the bundle in the session's graph entry. For example,
+these fields can accompany the graph's existing ports and node name:
+
+```text
+factory = pipewireao.fgn-native
+module = libpipewire-module-ndarray-filter-chain
+config.path = "${CONTROLLER_GRAPH}"
+plugin.path = "${CONTROLLER_BUNDLE}"
+```
+
+Set `CONTROLLER_GRAPH` to the rendered graph file in the invocation directory.
+Declare `CONTROLLER_BUNDLE` in the deployment profile's `environment` and set
+it to the installed absolute path of the Rust FGN bundle. At startup the RTC
+adds this path to each ndarray node that omits `plugin`, in the native host's
+private configuration. An explicit per-node `plugin` continues to select that
+library. The original graph file and calibration remain available to the Julia
+owner.
+
+Owner selection takes place at deployment. Both owners must support the graph's
+labels, array layouts, port rates and metadata, and each session must declare
+the ports it actually exposes. Julia compositions require a composition-capable
+owner.
+
 ## Keep controller graph services running across an RTC restart
 
 Set the three [independent core and source bindings](HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source) in the installer environment
