@@ -88,13 +88,13 @@ function checked_shape(shape::Union{Tuple,AbstractVector}, width::Int)
     return Tuple(Int(dimension) for dimension in shape)
 end
 
-function snapshot(path::String; check)
+function file_snapshot(path::String, maximum; check)
     check()
     isfile(path) && !islink(path) ||
-        throw(ArgumentError("FITS artifact must be a regular file: $path"))
+        throw(ArgumentError("snapshot requires a regular file: $path"))
     before = lstat(path)
-    isfile(before) && before.size <= MAX_FITS_BYTES ||
-        throw(ArgumentError("FITS artifact must be a regular file of at most 512 MiB"))
+    isfile(before) && before.size <= maximum ||
+        throw(ArgumentError("snapshot input exceeds size bound or is not regular: $path"))
     flags =
         Base.Filesystem.JL_O_RDONLY | Base.Filesystem.JL_O_NOFOLLOW |
         Base.Filesystem.JL_O_NONBLOCK
@@ -107,7 +107,7 @@ function snapshot(path::String; check)
         opened.size == before.size &&
         opened.mtime == before.mtime &&
         opened.ctime == before.ctime ||
-            throw(ArgumentError("FITS artifact changed before open"))
+            throw(ArgumentError("snapshot input changed before open: $path"))
         bytes = Vector{UInt8}(undef, Int(opened.size))
         offset = 0
         while offset < length(bytes)
@@ -120,15 +120,20 @@ function snapshot(path::String; check)
         after.size == opened.size &&
         after.mtime == opened.mtime &&
         after.ctime == opened.ctime ||
-            throw(ArgumentError("FITS artifact changed during capture"))
+            throw(ArgumentError("snapshot input changed during capture: $path"))
         check()
-        length(bytes) >= 9 && view(bytes, 1:9) == codeunits("SIMPLE  =") || throw(
-            ArgumentError("artifact must be an uncompressed FITS file with a primary HDU"),
-        )
         return bytes
     finally
         close(file)
     end
+end
+
+function snapshot(path::String; check)
+    bytes = file_snapshot(path, MAX_FITS_BYTES; check)
+    length(bytes) >= 9 && view(bytes, 1:9) == codeunits("SIMPLE  =") || throw(
+        ArgumentError("artifact must be an uncompressed FITS file with a primary HDU"),
+    )
+    return bytes
 end
 
 function image_axes(source::FITSArtifact, rank::Int)

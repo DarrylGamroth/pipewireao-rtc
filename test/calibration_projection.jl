@@ -7,6 +7,77 @@ const Control = PipeWireAORTC.ControlClient
 
 include("helpers/calibration_application.jl")
 
+@testset "Calibration execution consumes manifest-verified graph and FITS snapshots" begin
+    extension = Base.get_extension(PipeWireAORTC, :PipeWireAORTCCalibrationExt)
+    document = Dict("filter.graph" => Dict(
+        "nodes" => [Dict(
+            "type" => "ndarray", "name" => "pixels", "label" => "pixel-calibration-u16-f32",
+            "config" => Dict(
+                "image_size" => [2, 3],
+                "initial_flat" => nothing, "initial_background" => nothing,
+            ),
+        )],
+        "inputs" => ["pixels:raw", "pixels:background"],
+        "outputs" => ["pixels:calibrated"],
+    ))
+    report = Dict(
+        "recipe" => Dict("kind" => "pixel-calibration"),
+        "source_prescription_identity" => "pixel-calibration-fixture",
+        "source_graph_sha256" => repeat("a", 64),
+    )
+    background = Float32[1 2 3; 4 5 6]
+    raw = fill(UInt16(10), size(background))
+    function calibrated(graph; background_override = nothing)
+        try
+            background_override === nothing ||
+                FilterGraphs.replace_parameters!(graph, :background => background_override)
+            outputs = (; calibrated = zeros(Float32, size(background)))
+            @test FilterGraphs.process!(outputs, graph, (; raw)) == (; calibrated = true)
+            return outputs.calibrated
+        finally
+            FilterGraphPipeWire.close_execution(graph)
+        end
+    end
+
+    mktempdir() do root
+        bundle = joinpath(root, "calibration")
+        Calibration.write_bundle(bundle, report, Dict(), document, Dict(:background => background))
+        @test calibrated(Calibration.prepare_bundle_graph(bundle)) == raw .- background
+        @test calibrated(
+            Calibration.prepare_bundle_graph(bundle); background_override = zeros(Float32, size(background)),
+        ) == raw
+
+        verified = Calibration._read_bundle(bundle)
+        path = verified.bundle.graph
+        replacement = deepcopy(document)
+        replacement["filter.graph"]["outputs"] = [
+            Dict("name" => "different", "endpoint" => "pixels:calibrated"),
+        ]
+        PipeWireAORTC.ScienceExport.write_spa_config(path, replacement)
+        @test_throws r"graph_sha256 mismatch" Calibration.prepare_bundle_graph(bundle)
+        @test calibrated(extension.prepare_bundle_graph(verified)) == raw .- background
+    end
+
+    mktempdir() do root
+        bundle = joinpath(root, "calibration")
+        Calibration.write_bundle(bundle, report, Dict(), document, Dict(:background => background))
+        verified = Calibration._read_bundle(bundle)
+        replacement = joinpath(root, "replacement.fits")
+        Calibration.write_fits(replacement, fill(7f0, size(background)))
+        mv(replacement, verified.bundle.artifacts["background.fits"]; force = true)
+        @test_throws r"artifact hash mismatch: background.fits" extension.prepare_bundle_graph(verified)
+    end
+
+    mktempdir() do root
+        bundle = joinpath(root, "composition")
+        Calibration.write_bundle(
+            bundle, report, Dict(), Dict("filter.composition" => Dict("shared" => "shared.conf")),
+            Dict(),
+        )
+        @test_throws r"composition files are outside its manifest" Calibration.prepare_bundle_graph(bundle)
+    end
+end
+
 @testset "Calibration projections retain the controller's FITS authority" begin
     mktempdir() do application
         background = reshape(Float32.(1:24), 4, 6)
