@@ -6,6 +6,43 @@
 
 This review covers the shared, non-actuating development RTC, its installed and managed launch paths, its optional science extensions, its C management companion and its qualification pipeline. Instrument repositories and transport packages enter the review at their public boundaries. The five-commit RTC timed-injection branch and its three dependency PRs are assessed separately below. The primary checkout was three commits behind upstream with 13 modified files. Those local edits were outside the baseline. The review used an isolated checkout of upstream.
 
+## Repair disposition
+
+The findings below describe the reviewed 0.7.37 revision. The shared RTC changes
+are instrument-independent. They preserve open integrators at startup and the
+independent source's lifetime.
+
+| Finding | Implementation and acceptance check |
+| --- | --- |
+| RTC-RV-01 | Preparation checks the camera that feeds the selected controller, measurement and validity mask. The two-camera regression exercises independent arrivals and explicit closure. [Graph owner tests](../../../test/test_graph_owner_integration.jl) |
+| RTC-RV-02 | A frozen bundle binds graph bytes and decoded FITS inputs to its manifest. A compatible calibration can still be selected explicitly. The bundle format covers a self-contained graph. Referenced composition members would need manifest entries before this API could certify them. [Replacement and override tests](../../../test/calibration_projection.jl) |
+| RTC-RV-03 | Session Stop fences a pending group change and retains uncertainty for a mutation already submitted. The public-client regression delivers late completions and checks held Ready. [Native client tests](../../../test/media_session_host.jl) |
+| RTC-RV-04 | The authority keeps its bounded controller table, refuses excess identities and reuses capacity on confirmed removal. [Gate tests](../../../test/media_session_ingress.jl) |
+| RTC-RV-05 | The pinned science environment resolves RTC 0.7.37 with PipeWireAO 0.9.8 and JLL 4.0.10+0. CI resolves and checks the lock before running selectors. [Science project](../../../test/science/Project.toml) |
+| RTC-RV-06 | Retained composition owners keep sealed declarations in memory. Each attach creates fresh scientific state and releases service-owned descriptors on shutdown. [Installed service test](../../../test/integration/retained_graph_service.jl) |
+| RTC-RV-07 | Wire status and group snapshots are constructed on inspection. Native admission still queries held status. [Owner-loop test](../../../test/media_session_private_core.jl) |
+
+The operator can now deploy from definitions in one command. The site supplies
+its reusable environment, host placement and native prefix. Export remains
+available for distribution. Two superseded replay archives totaling 36,510,116
+bytes are retrieved from the reviewed Git revision using their recorded
+checksums. [Deployment](../../../README.md#deploy-an-instrument-from-its-definitions) ·
+[Replay reproducer](../../validation/gpi2-traced-replay-20261122/README.md#evidence-and-reproduction)
+
+**Retained multi-camera correction.** FilterGraphPipeWire 0.5.15 rejects a
+frame observer on a prepared composition. The installed scratch-free reattach
+check exercises a composition without that observer. A separate numerical
+test verifies that fresh integrators start open and reproduce the first output.
+A retained composition with live guarded correction still needs a way for its
+owner to report branch-specific frame validity. A silent camera and an invalid
+arrival must be distinguishable. Keep this configuration outside qualification
+until an installed test demonstrates explicit closure on its own valid exposure.
+The native Rust FGN bundle uses its own acquisition matching and does not pass
+through this Julia constructor. Its numerical tests do not establish the RTC
+priming property for guarded closure.
+[Julia composition adapter](https://github.com/DarrylGamroth/JuliaFilterGraph/blob/7f42e9f53053daf4dec9502e5fc5e9047894be7c/julia/FilterGraphPipeWire/src/composition.jl#L111) ·
+[Rust acquisition and restart test](https://github.com/DarrylGamroth/filtergraph-rs/blob/59a8dd74bd076b366f4adf11d4ef2cf6f3a0cebb/crates/filtergraph-algorithms/tests/acquisition_exposure_controller.rs)
+
 ## Findings in repair order
 
 | ID | Priority | Finding | Evidence |

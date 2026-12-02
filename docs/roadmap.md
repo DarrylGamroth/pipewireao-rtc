@@ -12,12 +12,13 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### Shared RTC review
 
-The 0.7.37 review reproduced incorrect cross-camera priming, a calibration
-snapshot mismatch and rejection of session Stop during a group operation.
-Align the science CI binding with the package floor and add regressions for
-these cases before qualifying the next instrument pin. The review also
-identifies the controller discovery limit and two sources of avoidable
-control-plane work. [Findings and acceptance checks](reviews/20261202-project/REVIEW.md)
+The shared repairs cover camera-specific priming, frozen calibration bytes,
+Stop during a group mutation, controller capacity, the science dependency
+lock, retained composition attachment and idle status encoding. Instrument
+deployment now has a one-command path. Verify installed, open-loop priming,
+explicit first correction, clean Quit and reattach before promoting the next
+instrument pins. Target-host cadence qualification has a separate gate.
+[Repair disposition and evidence](reviews/20261202-project/REVIEW.md#repair-disposition)
 
 ### Installed session and retained graph lifecycle
 
