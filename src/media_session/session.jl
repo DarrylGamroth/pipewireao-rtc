@@ -136,6 +136,17 @@ function update!(session::Session, event::ShutdownRequested)
 end
 
 submit!(session::Session, request::Request) = submit!(session.machine, request)
+# Transient states answer inspection from this owner's current facts. The
+# admitted states still run their ordinary correlated query effects.
+function submit!(session::Session, request::Request{Groups})
+    observe!(session.machine, Observation(groups_details(session), nothing))
+    return submit!(session.machine, request)
+end
+function submit!(session::Session, request::Request{Status})
+    running = _status_running(session.machine.lifecycle_origin)
+    observe!(session.machine, Observation(nothing, status_details(session; running)))
+    return submit!(session.machine, request)
+end
 function submit!(session::Session, request::Request{Quit})
     # Ingress can consume part of a duty cycle before it admits Quit. Start
     # the effect budget at admission and leave the client's deadline intact.
@@ -352,15 +363,6 @@ function Agent.do_work(session::Session)
     end
     tick!(session.machine)
     Ingress.tick!(session.ingress)
-    observe!(
-        session.machine,
-        Observation(
-            groups_details(session),
-            status_details(
-                session; running = _status_running(session.machine.lifecycle_origin)
-            ),
-        ),
-    )
     drain!(session)
     work += start_effect!(session)
     work += finish_publication!(session)
@@ -1015,10 +1017,6 @@ function Session(
             startup_timeout_ns = machine.startup_timeout_ns,
         )
         session.machine = machine
-        observe!(
-            machine,
-            Observation(groups_details(session), status_details(session; running = false)),
-        )
         flags = PipeWireAO.FILTER_INACTIVE | PipeWireAO.FILTER_ASYNC
         PipeWireAO.connect!(controller; flags)
         PipeWireAO.connect!(endpoint; flags)
