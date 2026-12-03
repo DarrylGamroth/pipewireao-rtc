@@ -142,7 +142,9 @@ end
             @test_throws r"JULIA_LOAD_PATH" selected_activation(
                 first_release; load_path = "$first_candidate:@",
             )
-            @test_throws r"JULIA_BINDIR" selected_activation(first_release; bindir = root)
+            @test_throws r"installed Julia binary directory" selected_activation(
+                first_release; bindir = root,
+            )
             second_release = site.select!(site_root, second_candidate)
             @test_throws "lacks graph qualification" selected_activation(second_release)
             @test_throws "lacks graph qualification" startup.verify_site_qualification!(activation, "f"^64, first_release)
