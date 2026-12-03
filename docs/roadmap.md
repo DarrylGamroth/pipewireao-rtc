@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-02. The active scope is the non-actuating development RTC.
+Updated 2026-12-03. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -11,6 +11,9 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 ## Current work
 
 ### Shared RTC review
+
+Julia and Rust ran the deployed SPIDERS camera branches through one shared controller. Both preserved every published valid event in the five-run replay. Each backend met the 10 ms slot interval in its lower-load run and exceeded it under heavier load. Installed use requires the paired transport and Rust fixes.
+[Deployed SPIDERS CPU timing](validation/deployed-spiders-arrivals-20261203/README.md)
 
 The fitted full-mask CAL2 SCC graph ran under Julia and the candidate native
 host with the Rust bundle. Both owners negotiated the deployed 100 Hz data
