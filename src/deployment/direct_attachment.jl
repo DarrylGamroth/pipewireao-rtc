@@ -21,9 +21,8 @@ function external_graph_uses_site_project(owner, package, sealed_project, julia)
 end
 
 function uses_captured_project(argv, project)
-    options = SessionLaunch.julia_owner_options(argv; strict = true)
-    return options !== nothing && length(options.projects) == 1 &&
-           argv[only(options.projects)] == "--project=$project"
+    index = SessionLaunch.site_owner_project_index(argv)
+    return index !== nothing && argv[index] == "--project=$project"
 end
 
 function verify_external_graph_project!(service, julia, project)
@@ -32,9 +31,14 @@ function verify_external_graph_project!(service, julia, project)
         throw(ArgumentError("external graph $(service.unit) is not running the installed Julia executable"))
     argv = split(read("/proc/$pid/cmdline", String), '\0'; keepempty = true)
     isempty(last(argv)) && pop!(argv)
-    uses_captured_project(argv, project) && S.alive(service) || throw(ArgumentError(
-        "external graph $(service.unit) must run Julia with --project=$project",
+    uses_captured_project(argv, project) || throw(ArgumentError(
+        "external graph $(service.unit) requires --project=$project and --startup-file=no without custom loader options",
     ))
+    env = split(read("/proc/$pid/environ", String), '\0'; keepempty = false)
+    load_path = filter(startswith("JULIA_LOAD_PATH="), env)
+    load_path == ["JULIA_LOAD_PATH=$(SessionLaunch.SITE_JULIA_LOAD_PATH)"] ||
+        throw(ArgumentError("external graph $(service.unit) requires JULIA_LOAD_PATH=@:@stdlib"))
+    S.alive(service) || throw(ArgumentError("external graph $(service.unit) changed process identity"))
     return nothing
 end
 

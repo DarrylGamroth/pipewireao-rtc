@@ -53,6 +53,8 @@ function activation_document(package, digest)
     if haskey(document, "site-runtime")
         # systemd captured the physical release when it started this process.
         # A later site promotion must not change this invocation's identity.
+        get(ENV, "JULIA_LOAD_PATH", "") == SessionLaunch.SITE_JULIA_LOAD_PATH ||
+            throw(ArgumentError("site runtime requires JULIA_LOAD_PATH=@:@stdlib"))
         selected = ENV[PipeWireAORTC.SiteRuntime.PROJECT_ENV]
         Base.active_project() == joinpath(selected, "Project.toml") ||
             throw(ArgumentError("RTC process did not load its selected site runtime"))

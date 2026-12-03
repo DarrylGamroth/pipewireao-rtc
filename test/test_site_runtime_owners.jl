@@ -18,15 +18,19 @@ const SystemdOwners = PipeWireAORTC.SystemdOwners
         @test Launch.site_owner_project(Dict("project" => sealed)) === nothing
 
         for entry in (["-e", "println(ARGS)", "--"], ["owner.jl"], ["-m", "Owner"], ["-mOwner"])
-            payload = ["--project=$sealed", "\$KEEP_LITERAL"]
-            argv = [julia, "--threads", "2,0", "--project=$sealed", entry..., payload...]
-            Launch.bind_owner_project!(argv, sealed, selected, julia, root)
-            @test argv == [julia, "--threads", "2,0", "--project=$selected", entry..., payload...]
+            payload = ["--project=$sealed", "--load", "\$KEEP_LITERAL"]
+            prefix = [julia, "--startup-file=no", "--threads", "2,0"]
+            argv = [prefix..., "--project=$sealed", entry..., payload...]
+            env = Dict("JULIA_LOAD_PATH" => "$root:@")
+            Launch.bind_owner_project!(argv, env, sealed, selected, julia, root)
+            @test argv == [prefix..., "--project=$selected", entry..., payload...]
+            @test env["JULIA_LOAD_PATH"] == "@:@stdlib"
         end
         for project in ("application", "application/Project.toml", joinpath(sealed, "Project.toml"))
-            argv = [julia, "--project=$project", "owner.jl"]
-            Launch.bind_owner_project!(argv, sealed, selected, julia, root)
-            @test argv[2] == "--project=$selected"
+            argv = [julia, "--startup-file=no", "--project=$project", "owner.jl"]
+            env = Dict{String,String}()
+            Launch.bind_owner_project!(argv, env, sealed, selected, julia, root)
+            @test argv[3] == "--project=$selected"
         end
         for argv in (
             ["/bin/echo", "--project=$sealed"],
@@ -34,8 +38,18 @@ const SystemdOwners = PipeWireAORTC.SystemdOwners
             [julia, "--project=$sealed", "--project=@.", "owner.jl"],
         )
             original = copy(argv)
-            Launch.bind_owner_project!(argv, sealed, selected, julia, root)
+            env = Dict("JULIA_LOAD_PATH" => "$root:@")
+            Launch.bind_owner_project!(argv, env, sealed, selected, julia, root)
             @test argv == original
+            @test env["JULIA_LOAD_PATH"] == "$root:@"
+        end
+        for flags in (String[], ["--startup-file", "no"], ["--startup-file=no", "--startup-file=yes"],
+            ["--startup-file=no", "--sysimage=custom.so"],
+            ["--startup-file=no", "-L", "preload.jl"])
+            argv = [julia, flags..., "--project=$sealed", "owner.jl"]
+            @test_throws r"custom loader options" Launch.bind_owner_project!(
+                argv, Dict{String,String}(), sealed, selected, julia, root,
+            )
         end
     end
 end
@@ -107,11 +121,11 @@ end
         digest = common.sha256_file(activation_path)
         write(joinpath(systemd, "pipewireao-session@.service"), "Environment=\"$(Launch.ACTIVATION_ENV)=$digest\"\n")
         @test Install.installed_activation_digest(package) == digest
-        function selected_activation(project)
+        function selected_activation(project; load_path = "@:@stdlib")
             original = Base.active_project()
             try
                 Base.set_active_project(joinpath(project, "Project.toml"))
-                return withenv(site.PROJECT_ENV => project) do
+                return withenv(site.PROJECT_ENV => project, "JULIA_LOAD_PATH" => load_path) do
                     admission.activation_document(package, digest)
                 end
             finally
@@ -122,6 +136,9 @@ end
         try
             first_release = site.select!(site_root, first_candidate; prepare = qualify)
             @test selected_activation(first_release)["project"] == first_release
+            @test_throws r"JULIA_LOAD_PATH" selected_activation(
+                first_release; load_path = "$first_candidate:@",
+            )
             second_release = site.select!(site_root, second_candidate)
             @test_throws "lacks graph qualification" selected_activation(second_release)
             @test_throws "lacks graph qualification" startup.verify_site_qualification!(activation, "f"^64, first_release)
@@ -181,44 +198,81 @@ end
         @test Admission.uses_captured_project([
             julia, "--startup-file=no", "--threads", "2,0", selector, "-e", "nothing", "--",
         ], selected)
+        prefix = [julia, "--startup-file=no"]
         for argv in (
-            [julia, previous_selector, "graph.jl", selector],
-            [julia, "-e", "nothing", "--", selector],
-            [julia, selector, "-e", "nothing", previous_selector],
-            [julia, "-qe", selector],
-            [julia, "--load", selector],
-            [julia, "--output-o", selector],
-            [julia, "-qmOwner", selector],
-            [julia, "--module=Owner", selector],
-            [julia, selector, "--proje=$previous"],
-            [julia, selector, "--project"],
+            [julia, selector],
+            [julia, selector, "--", "--startup-file=no"],
+            [prefix..., previous_selector, "graph.jl", selector],
+            [prefix..., "-e", "nothing", "--", selector],
+            [prefix..., selector, "-e", "nothing", previous_selector],
+            [prefix..., "-qe", selector],
+            [prefix..., "--load", selector],
+            [prefix..., "--output-o", selector],
+            [prefix..., "-qmOwner", selector],
+            [prefix..., "--module=Owner", selector],
+            [prefix..., selector, "--proje=$previous"],
+            [prefix..., selector, "--project"],
         )
             @test !Admission.uses_captured_project(argv, selected)
         end
+        for flags in (["--sysimage=custom.so"], ["-J", "custom.so"], ["-Lpreload.jl"],
+            ["--load=preload.jl"], ["--startup-file=yes"])
+            @test !Admission.uses_captured_project([
+                prefix..., selector, flags..., "graph.jl",
+            ], selected)
+        end
 
-        command = `$julia --startup-file=no $selector -e $("sleep(15)")`
-        process = run(pipeline(command; stdout = devnull, stderr = devnull); wait = false)
-        try
-            pid = getpid(process)
-            group = SystemdOwners.proc_cgroup(pid)
-            coordinator = SystemdOwners.Coordinator(
-                "pipewireao-session@fixture.service", "a"^32, group, julia,
-            )
-            service = SystemdOwners.Service(coordinator, "graph")
-            service.main_pid = pid
-            service.start_ticks = SystemdOwners.start_ticks(pid)
-            service.cgroup = group
-            SystemdOwners.running!(service)
-            @test Admission.verify_external_graph_project!(service, julia, selected) === nothing
-            @test_throws r"must run Julia with --project" Admission.verify_external_graph_project!(
-                service, julia, previous,
-            )
-            @test_throws r"installed Julia executable" Admission.verify_external_graph_project!(
-                service, "/usr/bin/sleep", selected,
-            )
-        finally
-            kill(process)
-            wait(process)
+        old_source = joinpath(previous, "LoaderProbe", "src", "LoaderProbe.jl")
+        mkpath(dirname(old_source))
+        write(old_source, "module LoaderProbe end")
+        code = """
+            source = if Base.find_package("LoaderProbe") === nothing
+                ""
+            else
+                probe = Base.require(Main, :LoaderProbe)
+                pathof(probe)
+            end
+            result = only(ARGS)
+            write(result * ".tmp", source)
+            Base.Filesystem.rename(result * ".tmp", result)
+            sleep(20)
+            """
+        for (name, load_path, expected) in (("canonical", "@:@stdlib", ""),
+            ("shadowed", "$previous:@", old_source))
+            loaded = joinpath(root, name)
+            command = `$julia --startup-file=no --compiled-modules=existing $selector -e $code -- $loaded`
+            child = addenv(command, "JULIA_LOAD_PATH" => load_path)
+            process = run(pipeline(child; stdout = devnull, stderr = devnull); wait = false)
+            try
+                @test timedwait(() -> isfile(loaded), 10) == :ok
+                @test read(loaded, String) == expected
+                pid = getpid(process)
+                group = SystemdOwners.proc_cgroup(pid)
+                coordinator = SystemdOwners.Coordinator(
+                    "pipewireao-session@fixture.service", "a"^32, group, julia,
+                )
+                service = SystemdOwners.Service(coordinator, "graph")
+                service.main_pid = pid
+                service.start_ticks = SystemdOwners.start_ticks(pid)
+                service.cgroup = group
+                SystemdOwners.running!(service)
+                if name == "canonical"
+                    @test Admission.verify_external_graph_project!(service, julia, selected) === nothing
+                    @test_throws r"requires --project" Admission.verify_external_graph_project!(
+                        service, julia, previous,
+                    )
+                    @test_throws r"installed Julia executable" Admission.verify_external_graph_project!(
+                        service, "/usr/bin/sleep", selected,
+                    )
+                else
+                    @test_throws r"requires JULIA_LOAD_PATH" Admission.verify_external_graph_project!(
+                        service, julia, selected,
+                    )
+                end
+            finally
+                process_running(process) && kill(process, Base.SIGKILL)
+                wait(process)
+            end
         end
     end
 end
@@ -294,6 +348,8 @@ end
         @test occursin("PartOf=pipewireao-session@%i.service", read(analysis_fragment, String))
         for item in (graph, parameters.service)
             @test item["site-runtime"] == site_runtime
+            @test item["environment"]["JULIA_LOAD_PATH"] == "@:@stdlib"
+            @test "--startup-file=no" in item["argv"]
             first_argv = Launch.installed_owner_arguments(item, selected)
             next_argv = Launch.installed_owner_arguments(item, replacement)
             index = findfirst(==(Launch.SITE_PROJECT_ARGUMENT), item["argv"])

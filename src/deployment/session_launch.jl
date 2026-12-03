@@ -39,6 +39,7 @@ const ACTIVATION_FILE = "session-activation.json"
 const SITE_PROJECT_ENV = PipeWireAORTC.SiteRuntime.PROJECT_ENV
 const SITE_PROJECT_ARGUMENT = "--project=\${" * SITE_PROJECT_ENV * "}"
 const SITE_RUNTIME_ENVIRONMENT_FILE = "site-runtime.env"
+const SITE_JULIA_LOAD_PATH = "@:@stdlib"
 
 "Reject unsupported private launch-ledger layouts before interpreting or changing them."
 validate_ledger(record) = throw(ArgumentError("unsupported launch ledger version"))
@@ -85,12 +86,15 @@ function julia_owner_options(argv; strict = false)
     position = 2
     projects = Int[]
     evaluations = String[]
+    startup = String[]
     while position <= length(argv)
         argument = argv[position]
         (argument in ("-", "--", "--module") || startswith(argument, "-m") ||
             startswith(argument, "--module=") || !startswith(argument, "-")) && break
         if startswith(argument, "--project=") || (!strict && argument == "--project")
             push!(projects, position)
+        elseif startswith(argument, "--startup-file=")
+            push!(startup, argument)
         elseif argument in ("-e", "--eval", "-E", "--print")
             position < length(argv) || return nothing
             position += 1
@@ -100,19 +104,30 @@ function julia_owner_options(argv; strict = false)
                 get(argv, position + 1, "--") == "--" || return nothing
                 break
             end
-        elseif argument in ("-L", "--load", "-J", "--sysimage", "-H", "--home", "-t",
-            "--threads", "-p", "--procs", "-C", "--cpu-target", "--machine-file")
+        elseif !strict && argument in ("-L", "--load", "-J", "--sysimage", "-H", "--home", "--startup-file")
+            position < length(argv) || return nothing
+            position += 1
+        elseif argument in ("-t", "--threads", "-p", "--procs", "-C", "--cpu-target", "--machine-file")
             position < length(argv) || return nothing
             position += 1
         elseif strict && !occursin(
-            r"\A(?:-q|-O[0-3]|--(?:startup-file|history-file|compiled-modules|pkgimages|threads|gcthreads|sysimage|cpu-target)=.+)\z",
+            r"\A(?:-q|-O[0-3]|--(?:history-file|compiled-modules|pkgimages|threads|gcthreads|cpu-target)=.+)\z",
             argument,
         )
             return nothing
         end
         position += 1
     end
-    return (; projects, evaluations)
+    return (; projects, evaluations, startup)
+end
+
+function site_owner_project_index(argv)
+    options = julia_owner_options(argv; strict = true)
+    if options === nothing || length(options.projects) != 1 ||
+       options.startup != ["--startup-file=no"]
+        return nothing
+    end
+    return only(options.projects)
 end
 
 function uses_application_project(project, sealed_project, cwd)
@@ -124,16 +139,19 @@ function uses_application_project(project, sealed_project, cwd)
     return project == sealed_project || (isdir(project) && realpath(project) == sealed_project)
 end
 
-function bind_owner_project!(argv, sealed_project, site_project, julia, cwd)
+function bind_owner_project!(argv, env, sealed_project, site_project, julia, cwd)
     julia_executable(first(argv), julia) || return nothing
     options = julia_owner_options(argv)
     (options === nothing || isempty(options.projects)) && return nothing
     project_index = last(options.projects)
     argument = argv[project_index]
     startswith(argument, "--project=") || return nothing
-    if uses_application_project(argument[11:end], sealed_project, cwd)
-        argv[project_index] = "--project=" * site_project
-    end
+    uses_application_project(argument[11:end], sealed_project, cwd) || return nothing
+    site_owner_project_index(argv) == project_index || fail(
+        "site Julia owner requires one --project option and --startup-file=no without custom loader options",
+    )
+    argv[project_index] = "--project=" * site_project
+    env["JULIA_LOAD_PATH"] = SITE_JULIA_LOAD_PATH
     return nothing
 end
 
@@ -879,7 +897,7 @@ function prepare!(
             argv = [D.substitute(arg, bindings) for arg in owner["argv"]]
             directory = joinpath(runtime, role)
             site_project === nothing || bind_owner_project!(
-                argv, sealed_project, site_project, activation["julia"], directory,
+                argv, env, sealed_project, site_project, activation["julia"], directory,
             )
             PipeWireAORTC.HILStartup.configure_owner!(hil_startup, argv, env, package, owner)
             PipeWireAORTC.GraphStartup.configure_owner!(argv, package, owner)

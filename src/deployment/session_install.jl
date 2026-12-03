@@ -654,8 +654,10 @@ const STAGE_PACKAGE_CACHE = LOAD_INSTALLED_RTC * raw"""
 # systemd will use. This runs at promotion time, outside any instrument.
 function prepare_site_runtime(project; julia = Base.julia_cmd().exec[1],
     settings = Dict{String,String}(), prefix = nothing, direct = false)
-    baseline = Dict("JULIA_LOAD_PATH" => "@:@stdlib")
+    baseline = Dict("JULIA_LOAD_PATH" => PipeWireAORTC.SessionLaunch.SITE_JULIA_LOAD_PATH)
     selected = merge(baseline, settings)
+    selected["JULIA_LOAD_PATH"] == baseline["JULIA_LOAD_PATH"] ||
+        throw(ArgumentError("site runtime requires JULIA_LOAD_PATH=@:@stdlib"))
     code = LOAD_INSTALLED_RTC * """
         isdefined(PipeWireAORTC, :SiteRuntime) && isdefined(PipeWireAORTC.SiteRuntime, :ACTIVATION_VERSION) &&
             PipeWireAORTC.SiteRuntime.ACTIVATION_VERSION == 1 || error("RTC does not support site activation version 1")
@@ -680,7 +682,7 @@ function prepare_site_runtime(project; julia = Base.julia_cmd().exec[1],
     return nothing
 end
 
-function cache_environment(declared, package, prefix, external)
+function cache_environment(declared, package, prefix, external; site_runtime = false)
     settings = Dict{String,String}()
     for name in ("JULIA_DEPOT_PATH", "JULIA_LOAD_PATH", "JULIA_CPU_TARGET")
         haskey(declared, name) || continue
@@ -689,7 +691,9 @@ function cache_environment(declared, package, prefix, external)
             value = replace(value, "@RUNTIME@/@REMOTE@" => external.socket, "@REMOTE@" => external.socket)
         end
         # Invocation-specific paths can only be resolved at service start.
-        occursin(r"@[A-Z_]+@", value) && continue
+        if occursin(r"@[A-Z_]+@", value) && !(site_runtime && name == "JULIA_LOAD_PATH")
+            continue
+        end
         baseline = name == "JULIA_LOAD_PATH" ? "@:@stdlib" : get(ENV, name, nothing)
         baseline == value || (settings[name] = value)
     end
@@ -750,7 +754,9 @@ function qualify_installation!(installation, site_runtime, project)
     PipeWireAORTC.SiteRuntime.validate_project(root, project, instrument)
     prefix = document["prefix"]
     external = haskey(document, "direct-socket") ? (; socket = document["direct-socket"]) : nothing
-    settings = cache_environment(document["profile"]["session-runtime"]["environment"], package, prefix, external)
+    settings = cache_environment(
+        document["profile"]["session-runtime"]["environment"], package, prefix, external; site_runtime = true,
+    )
     julia = document["julia"]
     prepare_site_runtime(project; julia, settings, prefix, direct = haskey(document, "config"))
     return qualify_graphs!(document, digest, project; settings)
@@ -901,7 +907,9 @@ function finish_install(
     end
     service_launcher = launcher
     if site_runtime !== nothing
-        settings = cache_environment(installed_spec["session-runtime"]["environment"], destination, prefix, external)
+        settings = cache_environment(
+            installed_spec["session-runtime"]["environment"], destination, prefix, external; site_runtime = true,
+        )
         prepare_site_runtime(project; julia, settings, prefix, direct = direct !== nothing)
         service_launcher = install_service_launcher!(launcher, site_service_launcher(julia, project))
     elseif installed_cache

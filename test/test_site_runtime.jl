@@ -49,6 +49,14 @@ function with_site(f)
     end
 end
 
+@testset "site runtime isolates the service load path" begin
+    install = PipeWireAORTC.SessionInstall
+    for path in ("/older:@", "@RUNTIME@/older:@")
+        settings = install.cache_environment(Dict("JULIA_LOAD_PATH" => path), "/app", "/sdk", nothing; site_runtime = true)
+        @test_throws "site runtime requires JULIA_LOAD_PATH" install.prepare_site_runtime("/unused"; settings)
+    end
+end
+
 @testset "site runtime selection" begin
     with_site() do directory, root
         @test_throws D.DeploymentError Site.selected(root)

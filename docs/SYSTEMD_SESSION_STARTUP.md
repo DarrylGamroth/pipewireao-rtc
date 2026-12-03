@@ -150,6 +150,14 @@ the deployment roles it supplies. The service must implement persistent
 bootstrap using the instance derived from its systemd invocation. See the
 [native owner contract](OWNER_BOOTSTRAP_DESIGN.md#graph-service-lifetime-across-rtc-sessions).
 
+For a site-runtime deployment, an independently supervised Julia graph owner
+that uses the application's runtime must launch the installed Julia executable
+with the same physical `--project` directory as the RTC. Set
+`--startup-file=no` and `JULIA_LOAD_PATH=@:@stdlib`. Use Julia's default system
+image and leave preload options out of the unit. The site owns and trusts the
+external service's Julia entry point. The RTC checks the process and loader
+settings at attachment and again before Ready.
+
 Stopping the RTC or sending it native Quit withdraws that session's Links and
 releases its graph attachments. The graph services stay active and prepare
 fresh held attachments with correction open. To take the entire instrument
