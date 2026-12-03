@@ -287,7 +287,7 @@ julia --startup-file=no --project=. -e '
 The default PipeWireAO prefix is `/opt/pipewireao`. Select another installed
 prefix with the helper's `prefix` keyword. A Julia-only install can use
 `PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir` as its native prefix.
-The selected native prefix must provide PipeWireAO 4.0.10 or later in the 4.x series.
+The selected native prefix must provide PipeWireAO 4.0.11 or later in the 4.x series.
 It supplies both the queue module and the discard SPA factory.
 Select additional SPA plugins through the application's native configuration.
 
