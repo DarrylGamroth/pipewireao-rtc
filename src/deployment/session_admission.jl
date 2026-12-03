@@ -29,7 +29,7 @@ end
 
 # Check the same pinned inputs the installer validated without reparsing the
 # application manifest, probing Julia, or hashing large calibrations at restart.
-function activation_document(package, digest)
+function sealed_activation_document(package, digest)
     path = joinpath(package, "systemd", SessionLaunch.ACTIVATION_FILE)
     document = SessionLaunch.sealed_graph_document(path, digest)
     document["package"] == realpath(package) || throw(ArgumentError("RTC installation moved"))
@@ -48,6 +48,30 @@ function activation_document(package, digest)
     return document
 end
 
+function activation_document(package, digest)
+    document = sealed_activation_document(package, digest)
+    if haskey(document, "site-runtime")
+        # systemd captured the physical release when it started this process.
+        # A later site promotion must not change this invocation's identity.
+        get(ENV, "JULIA_LOAD_PATH", "") == SessionLaunch.SITE_JULIA_LOAD_PATH ||
+            throw(ArgumentError("site runtime requires JULIA_LOAD_PATH=@:@stdlib"))
+        bindir = SessionLaunch.site_julia_bindir(document["julia"])
+        get(ENV, "JULIA_BINDIR", bindir) == bindir ||
+            throw(ArgumentError("site runtime requires the installed Julia binary directory"))
+        selected = ENV[PipeWireAORTC.SiteRuntime.PROJECT_ENV]
+        Base.active_project() == joinpath(selected, "Project.toml") ||
+            throw(ArgumentError("RTC process did not load its selected site runtime"))
+        PipeWireAORTC.SiteRuntime.validate_project(document["site-runtime"], selected,
+            document["instrument-project"] ? joinpath(document["project"], "Project.toml") : nothing)
+        PipeWireAORTC.GraphStartup.verify_site_qualification!(document, digest, selected)
+        library = joinpath(document["paths"]["library"], "libpipewire-ao-0.3.so")
+        Base.samefile(SessionLaunch.PipeWireAO_jll.libpipewire_ao_path, library) ||
+            throw(ArgumentError("selected runtime uses a different native PipeWireAO library from the installed prefix"))
+        document["project"] = selected
+    end
+    return document
+end
+
 function with_installed_attachment(f, config)
     digest = get(ENV, SessionLaunch.ACTIVATION_ENV, nothing)
     digest === nothing && return f(nothing)
@@ -56,6 +80,16 @@ function with_installed_attachment(f, config)
     root = PipeWireAORTC.SessionRuntime.runtime_directory(unit)
     invocation = S.valid_invocation(ENV["INVOCATION_ID"])
     activation = activation_document(package, digest)
+    if haskey(activation, "site-runtime")
+        isdir(root) && !islink(root) && stat(root).uid == Libc.getuid() &&
+            (stat(root).mode & 0o777) == 0o700 ||
+            throw(ArgumentError("site activation requires the unit's private runtime directory"))
+        symlink(activation["project"], joinpath(root, invocation * ".project"))
+        if haskey(activation, "config") && !isempty(get(activation["profile"], "analysis", []))
+            SessionLaunch.atomic_environment(joinpath(root, SessionLaunch.SITE_RUNTIME_ENVIRONMENT_FILE),
+                Dict(PipeWireAORTC.SiteRuntime.PROJECT_ENV => activation["project"]))
+        end
+    end
     if haskey(activation, "config")
         return with_direct_attachment(f, config, activation, unit, root, invocation)
     end
@@ -252,6 +286,7 @@ function _placement_snapshot(context::InstalledAdmission; deadline, clock)
         data["owners"]
     end
     snapshots = Dict{String,Any}()
+    site_project = get(record["admission"], "site_project", nothing)
     for (role, item) in record["owners"]
         SessionLaunch.optional_role(record, role) && continue
         item["role"] == role && item["state"] == "running" ||
@@ -263,12 +298,14 @@ function _placement_snapshot(context::InstalledAdmission; deadline, clock)
         if role == "parameters" && haskey(record["admission"], "parameter_service")
             SessionLaunch.verify_persistent_service!(
                 service, record["admission"]["parameter_service"]; manager = context.manager, deadline, clock,
-                attached = true, instance_template = true,
+                attached = true, instance_template = true, site_project,
             )
         elseif persistent !== nothing && haskey(persistent, role)
             SessionLaunch.verify_persistent_service!(
-                service, persistent[role]; manager = context.manager, deadline, clock, attached = true
+                service, persistent[role]; manager = context.manager, deadline, clock, attached = true, site_project,
             )
+        elseif haskey(item, "site-julia")
+            verify_external_graph_project!(service, item["site-julia"], site_project)
         elseif get(item, "persistent", false) && !get(record, "direct_attach", false)
             throw(ArgumentError("persistent owner lacks an installed graph manifest"))
         end
