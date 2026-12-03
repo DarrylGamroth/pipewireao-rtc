@@ -146,6 +146,7 @@ end
 function install_persistent_graphs!(package, prefix, spec, external;
     stop_unit = joinpath(PipeWireAORTC.resource_root(), "persistent-graph-stop.service.in"),
     ready_unit = joinpath(PipeWireAORTC.resource_root(), "persistent-graph-ready.service.in"),
+    site_runtime = nothing,
 )
     if isfile(stop_unit)
         Sys.isexecutable("/usr/bin/waitpid") ||
@@ -236,12 +237,13 @@ function install_persistent_graphs!(package, prefix, spec, external;
         split_arg !== nothing && argv[split_arg+1] == PipeWireAORTC.GraphStartup.ENTRY ||
             fail("persistent graph owner $role does not use the package Julia entry")
         julia_arguments = argv[2:(split_arg-1)]
-        projects = filter(arg -> startswith(arg, "--project="), julia_arguments)
-        length(projects) == 1 && realpath(only(projects)[11:end]) == project ||
+        projects = findall(arg -> startswith(arg, "--project="), julia_arguments)
+        length(projects) == 1 && realpath(julia_arguments[only(projects)][11:end]) == project ||
             fail("persistent graph owner $role uses a different Julia project")
         "--startup-file=no" in julia_arguments &&
             all(arg -> occursin(r"^(?:--(?:project|threads)=.+|--startup-file=no|-O[0-3])$", arg), julia_arguments) ||
             fail("persistent graph owner $role has unsupported Julia launch arguments")
+        site_runtime === nothing || (argv[only(projects) + 1] = SITE_PROJECT_ARGUMENT)
         directory = joinpath(runtime, role)
         graph_argument_files(argv[(split_arg + 3):end], directory, inventory, prefix)
         (isfile(overrides) && first(split(env["JULIA_DEPOT_PATH"], ':')) !=
@@ -257,10 +259,11 @@ function install_persistent_graphs!(package, prefix, spec, external;
         insert!(argv, code_index + 3, digest)
         path = joinpath(systemd, unit)
         ispath(path) || islink(path) ? fail("persistent graph service already exists: $unit") : nothing
-        unit_text = S.owner_service_unit(
+        unit_text = installed_owner_service_unit(
             role, argv, env, directory, placement;
             after = [external.core], requisite = [external.core],
             stop_signal = get(owner, "stop-signal", "SIGTERM"),
+            site_environment = site_environment_line(site_runtime),
         )
         if notify
             readiness = replace(read(ready_unit, String),
@@ -286,6 +289,13 @@ function install_persistent_graphs!(package, prefix, spec, external;
             )),
             "pipewire-library" => realpath(joinpath(paths["library"], "libpipewire-ao-0.3.so")),
         )
+        if site_runtime !== nothing
+            entries[role]["site-runtime"] = site_runtime
+            entries[role]["environment"]["JULIA_BINDIR"] = env["JULIA_BINDIR"]
+            if haskey(env, "JULIA_CPU_TARGET")
+                entries[role]["environment"]["JULIA_CPU_TARGET"] = env["JULIA_CPU_TARGET"]
+            end
+        end
     end
     C.write_json(manifest, Dict(
         "version" => 1, "package" => package, "prefix" => prefix, "assets" => assets,
@@ -297,7 +307,7 @@ function install_persistent_graphs!(package, prefix, spec, external;
         units = sort!(collect(values(owner_units))))
 end
 
-function reference_persistent_graphs(installation, package, prefix, spec, external)
+function reference_persistent_graphs(installation, package, prefix, spec, external; site_runtime = nothing)
     provider = realpath(installation)
     manifest = D.relative_asset(provider, joinpath("systemd", GRAPH_MANIFEST))
     filesize(manifest) <= D.MAX_CONFIG_BYTES || fail("referenced graph manifest exceeds size bound")
@@ -313,6 +323,8 @@ function reference_persistent_graphs(installation, package, prefix, spec, extern
     provider_session = D.decode(D.relative_asset(provider, provider_spec["session"]), prefix)
     session = D.decode(D.relative_asset(package, spec["session"]), prefix)
     for (role, item) in data["owners"]
+        get(item, "site-runtime", nothing) == site_runtime ||
+            fail("referenced graph uses a different site runtime: $role")
         fragment = item["fragment"]
         isfile(fragment) && !islink(fragment) && filesize(fragment) <= D.MAX_CONFIG_BYTES &&
             C.sha256_file(fragment) == item["sha256"] ||
@@ -376,7 +388,7 @@ function installed_graphs(package, prefix, spec, external; digest = get(ENV, GRA
     return manifest
 end
 
-function retain_persistent_graphs!(package, prefix, spec, external, coordinator, record)
+function retain_persistent_graphs!(package, prefix, spec, external, coordinator, record; site_project = nothing)
     services = Dict{String,S.Service}()
     digest = get(ENV, GRAPH_MANIFEST_ENV, nothing)
     digest === nothing && return (; digest, services)
@@ -386,7 +398,7 @@ function retain_persistent_graphs!(package, prefix, spec, external, coordinator,
         manifest = installed_graphs(package, prefix, spec, external)
         for (role, item) in manifest["owners"]
             service = external_service(coordinator, role, item["unit"])
-            verify_persistent_service!(service, item)
+            verify_persistent_service!(service, item; site_project)
             services[role] = service
         end
     catch error
@@ -413,9 +425,23 @@ function installed_fragment_matches(path, template, digest, instance)
     return exact && C.sha256_file(fragment) == digest
 end
 
+function installed_owner_arguments(item, site_project)
+    argv = item["argv"]
+    site_runtime = get(item, "site-runtime", nothing)
+    if site_runtime === nothing
+        site_project === nothing || fail("installed owner lacks a site runtime binding")
+        return argv
+    end
+    site_project !== nothing && dirname(site_project) == site_runtime ||
+        fail("installed owner differs from the selected site runtime")
+    resolved = copy(argv)
+    resolved[site_project_argument_index(argv)] = "--project=" * site_project
+    return resolved
+end
+
 function verify_persistent_service!(
     service, item; manager = nothing, deadline = nothing, clock = Clocks.SystemNanoClock(),
-    attached = false, instance_template = false,
+    attached = false, instance_template = false, site_project = nothing,
 )
     values = S.unit_properties(
         manager, service.unit; extra = "FragmentPath,DropInPaths,NeedDaemonReload,Type,Restart,KillMode",
@@ -430,12 +456,14 @@ function verify_persistent_service!(
             instance_template ? service.unit : nothing) && S.alive(service) ||
         fail("unit differs from its installed service: $(service.unit)")
     pid = S.pid(service)
-    argv = item["argv"]
+    argv = installed_owner_arguments(item, site_project)
     graph_file_identity("/proc/$pid/exe") == graph_file_identity(first(argv)) &&
         split(read("/proc/$pid/cmdline", String), '\0'; keepempty = false) == argv ||
         fail("service process differs from its installed command: $(service.unit)")
     env = split(read("/proc/$pid/environ", String), '\0'; keepempty = false)
     all(("$key=$value" in env) for (key, value) in item["environment"]) &&
+        (site_project === nothing || ("$SITE_PROJECT_ENV=$site_project" in env &&
+            site_julia_bindir_matches(env, first(argv)))) &&
         "INVOCATION_ID=$(service.invocation)" in env && S.alive(service) ||
         fail("service process differs from its installed environment: $(service.unit)")
     if attached

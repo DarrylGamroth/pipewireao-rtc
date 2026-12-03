@@ -38,6 +38,8 @@ The Julia operator app exports instrument definitions in a selected
 registered environment and installs the resulting service. The site
 can supply the Project when the instrument omits one. Installed admission
 verifies the selected configuration and live identities before Ready. The
+site can select a shared release for future RTC service starts. Running
+sessions retain their captured release through shutdown. The fixed-environment
 installer stages its package cache and binds strict shutdown hooks even for
 a sealed historical launcher. Direct stop retains the exact systemd
 invocation through exit reconciliation. Installed managed and direct Classic CPU fixtures

@@ -36,6 +36,10 @@ const ADMISSION_UNIT_ENV = "PIPEWIREAORTC_SYSTEMD_UNIT"
 const ACTIVATION_ENV = "PIPEWIREAORTC_ACTIVATION_SHA256"
 const INSTALLATION_ENV = "PIPEWIREAORTC_INSTALLATION"
 const ACTIVATION_FILE = "session-activation.json"
+const SITE_PROJECT_ENV = PipeWireAORTC.SiteRuntime.PROJECT_ENV
+const SITE_PROJECT_ARGUMENT = "--project=\${" * SITE_PROJECT_ENV * "}"
+const SITE_RUNTIME_ENVIRONMENT_FILE = "site-runtime.env"
+const SITE_JULIA_LOAD_PATH = "@:@stdlib"
 
 "Reject unsupported private launch-ledger layouts before interpreting or changing them."
 validate_ledger(record) = throw(ArgumentError("unsupported launch ledger version"))
@@ -50,6 +54,116 @@ struct LaunchError <: Exception
 end
 Base.showerror(io::IO, error::LaunchError) = print(io, error.message)
 fail(message) = throw(LaunchError(message))
+
+site_owner_project(activation) = haskey(activation, "site-runtime") ? activation["project"] : nothing
+
+function site_project_argument_index(argv)
+    # Every generated owner supplies its project before the Julia entry.
+    entry = findfirst(==("-e"), argv)
+    index = findfirst(==(SITE_PROJECT_ARGUMENT), argv)
+    entry !== nothing && index !== nothing && 1 < index < entry ||
+        fail("installed Julia owner lacks its site project argument")
+    return index
+end
+
+site_environment_line(::Nothing) = nothing
+site_environment_line(site_runtime) = PipeWireAORTC.SiteRuntime.environment_line(site_runtime)
+
+site_julia_bindir(julia) = dirname(realpath(julia))
+
+function site_julia_bindir_matches(env, julia; allow_unset = false)
+    settings = filter(startswith("JULIA_BINDIR="), env)
+    return (allow_unset && isempty(settings)) || settings == ["JULIA_BINDIR=$(site_julia_bindir(julia))"]
+end
+
+function installed_owner_service_unit(role, argv, env, cwd, placement; site_environment, kwargs...)
+    site_environment === nothing && return S.owner_service_unit(role, argv, env, cwd, placement; kwargs...)
+    haskey(env, SITE_PROJECT_ENV) && fail("installed owner environment cannot override the site project")
+    index = site_project_argument_index(argv)
+    env["JULIA_BINDIR"] = site_julia_bindir(first(argv))
+    unit = S.owner_service_unit(role, argv, env, cwd, placement; expand_environment_at = index, kwargs...)
+    return unit * site_environment * "\n"
+end
+
+function julia_executable(executable, julia)
+    resolved = isfile(executable) ? realpath(executable) : executable
+    return resolved == julia || basename(resolved) == "julia" || basename(executable) == "julia"
+end
+
+function julia_owner_options(argv; strict = false)
+    position = 2
+    projects = Int[]
+    evaluations = String[]
+    startup = String[]
+    while position <= length(argv)
+        argument = argv[position]
+        (argument in ("-", "--", "--module") || startswith(argument, "-m") ||
+            startswith(argument, "--module=") || !startswith(argument, "-")) && break
+        if startswith(argument, "--project=") || (!strict && argument == "--project")
+            push!(projects, position)
+        elseif startswith(argument, "--startup-file=")
+            push!(startup, argument)
+        elseif argument in ("-e", "--eval", "-E", "--print")
+            position < length(argv) || return nothing
+            position += 1
+            push!(evaluations, argv[position])
+            if strict
+                # Require the declared entry boundary before interpreting any owner's payload.
+                get(argv, position + 1, "--") == "--" || return nothing
+                break
+            end
+        elseif !strict && argument in ("-L", "--load", "-J", "--sysimage", "-H", "--home", "--startup-file")
+            position < length(argv) || return nothing
+            position += 1
+        elseif argument in ("-t", "--threads", "-p", "--procs", "-C", "--cpu-target", "--machine-file")
+            position < length(argv) || return nothing
+            position += 1
+        elseif strict && !occursin(
+            r"\A(?:-q|-O[0-3]|--(?:history-file|compiled-modules|pkgimages|threads|gcthreads|cpu-target)=.+)\z",
+            argument,
+        )
+            return nothing
+        end
+        position += 1
+    end
+    return (; projects, evaluations, startup)
+end
+
+function site_owner_project_index(argv)
+    options = julia_owner_options(argv; strict = true)
+    if options === nothing || length(options.projects) != 1 ||
+       options.startup != ["--startup-file=no"]
+        return nothing
+    end
+    return only(options.projects)
+end
+
+function uses_application_project(project, sealed_project, cwd)
+    (isempty(project) || startswith(project, '@')) && return false
+    project = joinpath(cwd, project)
+    if basename(project) == "Project.toml" && isfile(project)
+        project = dirname(realpath(project))
+    end
+    return project == sealed_project || (isdir(project) && realpath(project) == sealed_project)
+end
+
+function bind_owner_project!(argv, env, sealed_project, site_project, julia, cwd)
+    julia_executable(first(argv), julia) || return nothing
+    options = julia_owner_options(argv)
+    (options === nothing || isempty(options.projects)) && return nothing
+    project_index = last(options.projects)
+    argument = argv[project_index]
+    startswith(argument, "--project=") || return nothing
+    uses_application_project(argument[11:end], sealed_project, cwd) || return nothing
+    site_owner_project_index(argv) == project_index || fail(
+        "site Julia owner requires one --project option and --startup-file=no without custom loader options",
+    )
+    argv[1] = julia
+    argv[project_index] = "--project=" * site_project
+    env["JULIA_LOAD_PATH"] = SITE_JULIA_LOAD_PATH
+    env["JULIA_BINDIR"] = site_julia_bindir(julia)
+    return nothing
+end
 
 include("external_services.jl")
 include("persistent_graphs.jl")
@@ -630,6 +744,8 @@ function prepare!(
     main = activation !== nothing
     spec = main ? activation["profile"] : D.profile(joinpath(package, "deployment.conf"), prefix)
     project = main ? String(activation["project"]) : D.application_environment(spec, package)
+    site_project = main ? site_owner_project(activation) : nothing
+    sealed_project = site_project === nothing ? nothing : realpath(joinpath(package, spec["runtime"]["project"]))
     validate_profile(spec)
     spec["cpu-latency-us"] === nothing || fail(
         "RTC session does not yet retain a CPU DMA latency lease; cpu-latency-us must be null",
@@ -663,7 +779,7 @@ function prepare!(
         "owners" => Dict{String,Any}(),
         "error" => nothing,
     )
-    persistent = retain_persistent_graphs!(package, prefix, spec, external, coordinator, record)
+    persistent = retain_persistent_graphs!(package, prefix, spec, external, coordinator, record; site_project)
     persistent_services = persistent.services
     remote_name = external === nothing ? "rtc-" * invocation[1:12] : N.private_remote(external.socket)
     remote = joinpath(runtime, remote_name)
@@ -810,7 +926,11 @@ function prepare!(
             verify_external_core(request.prefix, remote, S.pid(core), client_env)
         end
 
-        hil_startup = external === nothing ? PipeWireAORTC.HILStartup.interface(project) : nothing
+        # The optional optical startup image has its own install-time Manifest.
+        # It can supplement only the release against which it was built.
+        use_optical_image = external === nothing &&
+            (site_project === nothing || site_project == activation["installed-site-project"])
+        hil_startup = use_optical_image ? PipeWireAORTC.HILStartup.interface(project) : nothing
         function install_owner!(owner)
             role = owner["role"]
             env = owner_environment(paths, spec, bindings, runtime, role)
@@ -822,6 +942,10 @@ function prepare!(
             end
             private_remote_environment(env, runtime, bindings)
             argv = [D.substitute(arg, bindings) for arg in owner["argv"]]
+            directory = joinpath(runtime, role)
+            site_project === nothing || bind_owner_project!(
+                argv, env, sealed_project, site_project, activation["julia"], directory,
+            )
             PipeWireAORTC.HILStartup.configure_owner!(hil_startup, argv, env, package, owner)
             PipeWireAORTC.GraphStartup.configure_owner!(argv, package, owner)
             S.install_fragment!(
@@ -830,7 +954,7 @@ function prepare!(
                     services[role],
                     argv,
                     env,
-                    joinpath(runtime, role),
+                    directory,
                     spec["placement"][role];
                     after = [core.unit],
                     stop_signal = get(owner, "stop-signal", "SIGTERM"),
@@ -926,7 +1050,7 @@ function prepare!(
         # jobs. Their condition permits execution only after RTC notifies systemd.
         clock = Clocks.SystemNanoClock()
         analysis_deadline = analysis_start_deadline(spec, started_us, Clocks.time_nanos(clock))
-        start_analysis!(package, prefix, spec, record; deadline = analysis_deadline, clock, paths, project)
+        start_analysis!(package, prefix, spec, record; deadline = analysis_deadline, clock, paths, project, site_project)
         record["admission"] = Dict(
             "package" => package,
             "prefix" => prefix,
@@ -936,6 +1060,7 @@ function prepare!(
         if persistent.digest !== nothing
             record["admission"]["graph_manifest_sha256"] = persistent.digest
         end
+        site_project === nothing || (record["admission"]["site_project"] = site_project)
         record["session_process"] = process_binding
         record["config"] = String(config)
         record["phase"] = "prepared"

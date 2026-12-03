@@ -152,6 +152,21 @@ graph_units=("$app"/systemd/pipewireao-graph-*.service)
 systemctl --user start "${graph_units[@]##*/}"
 ```
 
+For an installation following a shared site runtime, a routine RTC restart
+can reuse controllers already running the same release. When the site selects
+a new release, restart the instrument's retained controllers and its RTC in one
+systemd transaction. The existing unit ordering starts the graph services
+before the RTC. Coordinate this step with any other session using those same
+controllers. The independent source and core can continue publishing.
+
+```sh
+systemctl --user restart "${graph_units[@]##*/}" "pipewireao-session@$instance.service"
+```
+
+A retained graph on a different release prevents Ready. Controllers launched
+by the RTC automatically inherit its selected runtime. For those installations
+the ordinary RTC service restart is sufficient.
+
 Start all declared graph units in one request to prepare them in parallel.
 With newly installed graph units, systemd waits until each graph has loaded
 its calibration, built its open workspace and published native Prepared.
@@ -170,6 +185,15 @@ site-owned bootstrap service, repeat `--external-owner role=unit.service` for
 the deployment roles it supplies. The service must implement persistent
 bootstrap using the instance derived from its systemd invocation. See the
 [native owner contract](OWNER_BOOTSTRAP_DESIGN.md#graph-service-lifetime-across-rtc-sessions).
+
+For a site-runtime deployment, an independently supervised Julia graph owner
+that uses the application's runtime must launch the installed Julia executable
+with the same physical `--project` directory as the RTC. Set
+`--startup-file=no` and `JULIA_LOAD_PATH=@:@stdlib`. Use Julia's default system
+image and leave preload options out of the unit. If the unit sets
+`JULIA_BINDIR`, use the directory containing the resolved Julia executable.
+The site owns and trusts the external service's Julia entry point. The RTC
+checks the process and loader settings at attachment and again before Ready.
 
 Stopping the RTC or sending it native Quit withdraws that session's Links and
 releases its graph attachments. The graph services stay active and prepare

@@ -47,6 +47,7 @@ for name in (
     "aos_owner",
     "aos_graph_selection",
     "registered_application",
+    "site_runtime",
 )
     Base.include(Module(gensym(:ArtifactSuite)), joinpath(@__DIR__, "test_" * name * ".jl"))
 end
@@ -123,6 +124,7 @@ for name in (
     "runner_commands",
     "installed_session_runtime",
     "persistent_graph_deployment",
+    "site_runtime_owners",
     "package",
 )
     suite = Module(Symbol("Suite_", name))

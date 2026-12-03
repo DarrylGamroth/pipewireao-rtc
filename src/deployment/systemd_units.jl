@@ -99,6 +99,7 @@ function owner_service_unit(
     condition = String[],
     ordinary = false,
     stop_signal = "SIGTERM",
+    expand_environment_at = nothing,
 )
     _owner_command(argv)
     isabspath(String(argv[1])) || fail("owner executable must be absolute")
@@ -136,10 +137,19 @@ function owner_service_unit(
         isabspath(first(condition)) || fail("service condition executable must be absolute")
         push!(lines, "ExecCondition=:" * join(unit_argument.(condition), " "))
     end
+    command = if expand_environment_at === nothing
+        ":" * join(unit_argument.(String.(argv)), " ")
+    else
+        2 <= expand_environment_at <= length(argv) || fail("invalid owner environment argument")
+        arguments = [unit_argument(index == expand_environment_at ? argument :
+            replace(argument, "\$" => "\$\$")) for (index, argument) in enumerate(argv)]
+        # Keep a literal executable path and allow one argv entry to expand.
+        "@" * unit_argument(first(argv)) * " " * join(arguments, " ")
+    end
     append!(
         lines,
         [
-            "ExecStart=:" * join(unit_argument.(String.(argv)), " "),
+            "ExecStart=" * command,
             # Path directives consume the whole value, not a quoted argument list.
             "WorkingDirectory=" * replace(cwd, "%" => "%%"),
         ],

@@ -3,6 +3,7 @@
 | Engineering question | Verification record |
 | --- | --- |
 | Can an RTC use the same scientific graph and session Links with Julia or Rust? | [CPU owner replay and fitted CAL2 live links](validation/shared-cpu-graph-20261202/README.md) |
+| Can one installed instrument follow a site runtime update and roll back across restarts? | [Registered runtime, private-core activation and shutdown checks](https://github.com/DarrylGamroth/pipewireao-rtc/pull/54) |
 | Can LLOWFS data or a single SCC exposure authorize SCC closure? | [Standalone CAL2 and native FGN priming](validation/controller-primed-20261202/README.md) |
 | Which shared defects were found and repaired after 0.7.37? | [Original findings, repair disposition and checks](reviews/20261202-project/REVIEW.md#repair-disposition) |
 | How long does managed CAL2 CPU startup and Quit take when both controllers prime on live frames? | [Service timing, first usable exposures and failure cleanup](validation/cal2-managed-live-prime-20261127/README.md) |
