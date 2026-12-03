@@ -12,6 +12,11 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### Shared RTC review
 
+Flat CPU graphs can select the Rust bundle in the native owner's session
+configuration. Native support for named graph exports is the next step for
+reusing the fitted CAL2 session's Link and parameter declarations.
+[CPU graph verification](validation/shared-cpu-graph-20261202/README.md)
+
 The shared repairs cover camera-specific priming, frozen calibration bytes,
 Stop during a group mutation, controller capacity, the science dependency
 lock, retained composition attachment and idle status encoding. Instrument

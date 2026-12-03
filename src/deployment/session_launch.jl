@@ -536,8 +536,12 @@ _core_socket_failure(::Union{Base.IOError,Base.SystemError}) = nothing
 _fgn_graphs(graphs) = fail("session graphs must be a list")
 _fgn_graphs(graphs::AbstractVector) =
     filter(graph -> get(graph, "factory", nothing) == "pipewireao.fgn-native", graphs)
-_fgn_configuration_token(token) = fail("FGN graph has no configuration path")
-_fgn_configuration_token(::String) = nothing
+fgn_binding(value, field) = fail("FGN graph $field must use a declared environment binding")
+function fgn_binding(value::String, field)
+    binding = match(r"^\$\{([A-Z][A-Z0-9_]*)\}\z", value)
+    isnothing(binding) && fail("FGN graph $field must use a declared environment binding")
+    return only(binding.captures)
+end
 _fgn_node_name(name) = fail("FGN graph node differs from its rendered host module")
 _fgn_node_name(::String) = nothing
 _source_owner(role, spec) = fail("RTC session requires a declared source owner")
@@ -612,21 +616,34 @@ function fgn_graphs(session)
     return _fgn_graphs(graphs)
 end
 
-function graph_arguments(graph, env, runtime, prefix)
+function graph_arguments(graph, env, runtime, prefix, deployment_environment)
     get(graph, "module", nothing) == "libpipewire-module-ndarray-filter-chain" ||
         fail("FGN host requires the maintained ndarray filter-chain module")
-    token = get(graph, "config.path", nothing)
-    _fgn_configuration_token(token)
-    match_result = match(r"^\$\{([A-Z][A-Z0-9_]*)\}$", token)
-    match_result === nothing &&
-        fail("FGN graph configuration must use a declared environment binding")
-    path = get(env, match_result.captures[1], "")
+    config = fgn_binding(get(graph, "config.path", nothing), "configuration")
+    path = get(env, config, "")
     isfile(path) && startswith(realpath(path), realpath(runtime) * "/") ||
         fail("FGN graph configuration is not a rendered invocation asset")
     args = D.decode(path, prefix)
     get(args, "node.name", nothing) == get(graph, "node.name", nothing) ||
         fail("FGN graph node differs from its rendered host module")
     _fgn_node_name(get(graph, "node.name", nothing))
+    if haskey(graph, "plugin.path")
+        key = fgn_binding(graph["plugin.path"], "plugin.path")
+        haskey(deployment_environment, key) ||
+            fail("FGN plugin.path binding $key is missing from the deployment environment")
+        plugin = get(env, key, "")
+        isabspath(plugin) && isfile(plugin) ||
+            fail("FGN plugin.path must resolve to an installed plugin file")
+        body = get(args, "filter.graph", nothing)
+        body isa AbstractDict || fail("FGN plugin.path requires a filter.graph")
+        nodes = get(body, "nodes", nothing)
+        nodes isa AbstractVector || fail("FGN filter.graph requires a nodes array")
+        for node in nodes
+            node isa AbstractDict && get(node, "type", "ndarray") == "ndarray" ||
+                fail("FGN filter.graph requires ndarray nodes")
+            get!(node, "plugin", plugin)
+        end
+    end
     return args
 end
 
@@ -644,7 +661,9 @@ function render_fgn_host!(request, spec, session, env, runtime)
             config["context.modules"],
             Dict(
                 "name" => graph["module"],
-                "args" => graph_arguments(graph, env, runtime, request.prefix),
+                "args" => graph_arguments(
+                    graph, env, runtime, request.prefix, spec["environment"]
+                ),
             ),
         )
     end

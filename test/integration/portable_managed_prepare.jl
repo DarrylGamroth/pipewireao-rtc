@@ -65,7 +65,6 @@ function fixture(package, plugin, prefix, cpu, julia, project)
                         "name" => "scale",
                         "type" => "ndarray",
                         "label" => "scale-f32",
-                        "plugin" => plugin,
                         "config" => Dict("shape" => [2], "schema" => SCHEMA),
                     ),
                 ],
@@ -101,6 +100,7 @@ function fixture(package, plugin, prefix, cpu, julia, project)
             "factory" => "pipewireao.fgn-native",
             "module" => "libpipewire-module-ndarray-filter-chain",
             "config.path" => raw"${MANAGED_FGN_CONFIG}",
+            "plugin.path" => raw"${MANAGED_FGN_PLUGIN}",
         ),
     )
     binding = "PIPEWIREAO_RTC_PARAMETER_COEFFICIENTS"
@@ -158,6 +158,7 @@ function fixture(package, plugin, prefix, cpu, julia, project)
         "environment" => Dict(
             binding => "@PACKAGE@/coefficients.bin",
             "MANAGED_FGN_CONFIG" => "@RUNTIME@/scale.conf",
+            "MANAGED_FGN_PLUGIN" => plugin,
         ),
         "node-owners" => Dict(
             "managed.detector" => "detector",
@@ -407,6 +408,7 @@ ExecStopPost=$launcher cleanup --invocation \${INVOCATION_ID} --runtime-root $ro
                 Dict("MANAGED_FGN_CONFIG" => joinpath(package, "graphs", "scale.conf.in")),
                 runtime,
                 prefix,
+                Dict("MANAGED_FGN_PLUGIN" => plugin),
             )
             run(`systemctl --user stop $unit`)
             stopped = Launch.load_record(runtime, invocation, "detector")
