@@ -38,6 +38,9 @@ function verify_external_graph_project!(service, julia, project)
     load_path = filter(startswith("JULIA_LOAD_PATH="), env)
     load_path == ["JULIA_LOAD_PATH=$(SessionLaunch.SITE_JULIA_LOAD_PATH)"] ||
         throw(ArgumentError("external graph $(service.unit) requires JULIA_LOAD_PATH=@:@stdlib"))
+    SessionLaunch.site_julia_bindir_matches(env, julia; allow_unset = true) || throw(ArgumentError(
+        "external graph $(service.unit) requires JULIA_BINDIR to be unset or $(SessionLaunch.site_julia_bindir(julia))",
+    ))
     S.alive(service) || throw(ArgumentError("external graph $(service.unit) changed process identity"))
     return nothing
 end

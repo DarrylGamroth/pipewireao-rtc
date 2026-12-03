@@ -55,6 +55,9 @@ function activation_document(package, digest)
         # A later site promotion must not change this invocation's identity.
         get(ENV, "JULIA_LOAD_PATH", "") == SessionLaunch.SITE_JULIA_LOAD_PATH ||
             throw(ArgumentError("site runtime requires JULIA_LOAD_PATH=@:@stdlib"))
+        bindir = SessionLaunch.site_julia_bindir(document["julia"])
+        get(ENV, "JULIA_BINDIR", bindir) == bindir ||
+            throw(ArgumentError("site runtime requires the installed Julia binary directory"))
         selected = ENV[PipeWireAORTC.SiteRuntime.PROJECT_ENV]
         Base.active_project() == joinpath(selected, "Project.toml") ||
             throw(ArgumentError("RTC process did not load its selected site runtime"))

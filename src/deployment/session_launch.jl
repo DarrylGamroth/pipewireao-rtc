@@ -69,10 +69,18 @@ end
 site_environment_line(::Nothing) = nothing
 site_environment_line(site_runtime) = PipeWireAORTC.SiteRuntime.environment_line(site_runtime)
 
+site_julia_bindir(julia) = dirname(realpath(julia))
+
+function site_julia_bindir_matches(env, julia; allow_unset = false)
+    settings = filter(startswith("JULIA_BINDIR="), env)
+    return (allow_unset && isempty(settings)) || settings == ["JULIA_BINDIR=$(site_julia_bindir(julia))"]
+end
+
 function installed_owner_service_unit(role, argv, env, cwd, placement; site_environment, kwargs...)
     site_environment === nothing && return S.owner_service_unit(role, argv, env, cwd, placement; kwargs...)
     haskey(env, SITE_PROJECT_ENV) && fail("installed owner environment cannot override the site project")
     index = site_project_argument_index(argv)
+    env["JULIA_BINDIR"] = site_julia_bindir(first(argv))
     unit = S.owner_service_unit(role, argv, env, cwd, placement; expand_environment_at = index, kwargs...)
     return unit * site_environment * "\n"
 end
@@ -150,8 +158,10 @@ function bind_owner_project!(argv, env, sealed_project, site_project, julia, cwd
     site_owner_project_index(argv) == project_index || fail(
         "site Julia owner requires one --project option and --startup-file=no without custom loader options",
     )
+    argv[1] = julia
     argv[project_index] = "--project=" * site_project
     env["JULIA_LOAD_PATH"] = SITE_JULIA_LOAD_PATH
+    env["JULIA_BINDIR"] = site_julia_bindir(julia)
     return nothing
 end
 
@@ -1003,7 +1013,7 @@ function prepare!(
         # jobs. Their condition permits execution only after RTC notifies systemd.
         clock = Clocks.SystemNanoClock()
         analysis_deadline = analysis_start_deadline(spec, started_us, Clocks.time_nanos(clock))
-        start_analysis!(package, prefix, spec, record; deadline = analysis_deadline, clock, paths, project)
+        start_analysis!(package, prefix, spec, record; deadline = analysis_deadline, clock, paths, project, site_project)
         record["admission"] = Dict(
             "package" => package,
             "prefix" => prefix,

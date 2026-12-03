@@ -51,6 +51,10 @@ end
 
 @testset "site runtime isolates the service load path" begin
     install = PipeWireAORTC.SessionInstall
+    julia = Base.julia_cmd().exec[1]
+    @test install.site_loader_environment(julia)["JULIA_BINDIR"] == dirname(realpath(julia))
+    settings = install.cache_environment(Dict("JULIA_BINDIR" => "/old/bin"), "/app", "/sdk", nothing; site_runtime = true)
+    @test_throws "site runtime requires JULIA_BINDIR" install.prepare_site_runtime("/unused"; settings)
     for path in ("/older:@", "@RUNTIME@/older:@")
         settings = install.cache_environment(Dict("JULIA_LOAD_PATH" => path), "/app", "/sdk", nothing; site_runtime = true)
         @test_throws "site runtime requires JULIA_LOAD_PATH" install.prepare_site_runtime("/unused"; settings)

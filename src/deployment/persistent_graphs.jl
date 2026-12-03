@@ -289,9 +289,12 @@ function install_persistent_graphs!(package, prefix, spec, external;
             )),
             "pipewire-library" => realpath(joinpath(paths["library"], "libpipewire-ao-0.3.so")),
         )
-        site_runtime === nothing || (entries[role]["site-runtime"] = site_runtime)
-        if site_runtime !== nothing && haskey(env, "JULIA_CPU_TARGET")
-            entries[role]["environment"]["JULIA_CPU_TARGET"] = env["JULIA_CPU_TARGET"]
+        if site_runtime !== nothing
+            entries[role]["site-runtime"] = site_runtime
+            entries[role]["environment"]["JULIA_BINDIR"] = env["JULIA_BINDIR"]
+            if haskey(env, "JULIA_CPU_TARGET")
+                entries[role]["environment"]["JULIA_CPU_TARGET"] = env["JULIA_CPU_TARGET"]
+            end
         end
     end
     C.write_json(manifest, Dict(
@@ -459,7 +462,8 @@ function verify_persistent_service!(
         fail("service process differs from its installed command: $(service.unit)")
     env = split(read("/proc/$pid/environ", String), '\0'; keepempty = false)
     all(("$key=$value" in env) for (key, value) in item["environment"]) &&
-        (site_project === nothing || "$SITE_PROJECT_ENV=$site_project" in env) &&
+        (site_project === nothing || ("$SITE_PROJECT_ENV=$site_project" in env &&
+            site_julia_bindir_matches(env, first(argv)))) &&
         "INVOCATION_ID=$(service.invocation)" in env && S.alive(service) ||
         fail("service process differs from its installed environment: $(service.unit)")
     if attached

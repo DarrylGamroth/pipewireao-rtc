@@ -263,6 +263,7 @@ function check_site_runtime(seed, root, application; prefix)
         unit_file = joinpath(installed, first.unit)
         activation_file = joinpath(installed, RTC.SessionLaunch.ACTIVATION_FILE)
         unit_bytes, activation_bytes = read(unit_file), read(activation_file)
+        @test "UnsetEnvironment=JULIA_BINDIR" in eachsplit(String(copy(unit_bytes)), '\n')
         first_ready = ready_on_release(first, first_release)
 
         next_release = select_runtime(site_runtime, next_environment)

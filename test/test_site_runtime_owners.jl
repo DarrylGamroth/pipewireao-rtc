@@ -19,12 +19,13 @@ const SystemdOwners = PipeWireAORTC.SystemdOwners
 
         for entry in (["-e", "println(ARGS)", "--"], ["owner.jl"], ["-m", "Owner"], ["-mOwner"])
             payload = ["--project=$sealed", "--load", "\$KEEP_LITERAL"]
-            prefix = [julia, "--startup-file=no", "--threads", "2,0"]
-            argv = [prefix..., "--project=$sealed", entry..., payload...]
-            env = Dict("JULIA_LOAD_PATH" => "$root:@")
+            flags = ["--startup-file=no", "--threads", "2,0"]
+            argv = ["julia", flags..., "--project=$sealed", entry..., payload...]
+            env = Dict("JULIA_LOAD_PATH" => "$root:@", "JULIA_BINDIR" => root)
             Launch.bind_owner_project!(argv, env, sealed, selected, julia, root)
-            @test argv == [prefix..., "--project=$selected", entry..., payload...]
+            @test argv == [julia, flags..., "--project=$selected", entry..., payload...]
             @test env["JULIA_LOAD_PATH"] == "@:@stdlib"
+            @test env["JULIA_BINDIR"] == dirname(julia)
         end
         for project in ("application", "application/Project.toml", joinpath(sealed, "Project.toml"))
             argv = [julia, "--startup-file=no", "--project=$project", "owner.jl"]
@@ -38,10 +39,11 @@ const SystemdOwners = PipeWireAORTC.SystemdOwners
             [julia, "--project=$sealed", "--project=@.", "owner.jl"],
         )
             original = copy(argv)
-            env = Dict("JULIA_LOAD_PATH" => "$root:@")
+            env = Dict("JULIA_LOAD_PATH" => "$root:@", "JULIA_BINDIR" => root)
             Launch.bind_owner_project!(argv, env, sealed, selected, julia, root)
             @test argv == original
             @test env["JULIA_LOAD_PATH"] == "$root:@"
+            @test env["JULIA_BINDIR"] == root
         end
         for flags in (String[], ["--startup-file", "no"], ["--startup-file=no", "--startup-file=yes"],
             ["--startup-file=no", "--sysimage=custom.so"],
@@ -121,11 +123,12 @@ end
         digest = common.sha256_file(activation_path)
         write(joinpath(systemd, "pipewireao-session@.service"), "Environment=\"$(Launch.ACTIVATION_ENV)=$digest\"\n")
         @test Install.installed_activation_digest(package) == digest
-        function selected_activation(project; load_path = "@:@stdlib")
+        function selected_activation(project; load_path = "@:@stdlib", bindir = dirname(julia))
             original = Base.active_project()
             try
                 Base.set_active_project(joinpath(project, "Project.toml"))
-                return withenv(site.PROJECT_ENV => project, "JULIA_LOAD_PATH" => load_path) do
+                return withenv(site.PROJECT_ENV => project,
+                    "JULIA_LOAD_PATH" => load_path, "JULIA_BINDIR" => bindir) do
                     admission.activation_document(package, digest)
                 end
             finally
@@ -139,6 +142,7 @@ end
             @test_throws r"JULIA_LOAD_PATH" selected_activation(
                 first_release; load_path = "$first_candidate:@",
             )
+            @test_throws r"JULIA_BINDIR" selected_activation(first_release; bindir = root)
             second_release = site.select!(site_root, second_candidate)
             @test_throws "lacks graph qualification" selected_activation(second_release)
             @test_throws "lacks graph qualification" startup.verify_site_qualification!(activation, "f"^64, first_release)
@@ -225,6 +229,9 @@ end
         old_source = joinpath(previous, "LoaderProbe", "src", "LoaderProbe.jl")
         mkpath(dirname(old_source))
         write(old_source, "module LoaderProbe end")
+        bindir = dirname(julia)
+        alternate_bindir = mkpath(joinpath(root, "alternate-julia", "bin"))
+        symlink(joinpath(dirname(bindir), "lib"), joinpath(dirname(alternate_bindir), "lib"))
         code = """
             source = if Base.find_package("LoaderProbe") === nothing
                 ""
@@ -233,19 +240,23 @@ end
                 pathof(probe)
             end
             result = only(ARGS)
-            write(result * ".tmp", source)
+            write(result * ".tmp", source * "\\n" * Sys.BINDIR * "\\n")
             Base.Filesystem.rename(result * ".tmp", result)
             sleep(20)
             """
-        for (name, load_path, expected) in (("canonical", "@:@stdlib", ""),
-            ("shadowed", "$previous:@", old_source))
+        for (name, load_path, child_bindir, expected) in (
+            ("default", "@:@stdlib", nothing, ""),
+            ("canonical", "@:@stdlib", bindir, ""),
+            ("shadowed", "$previous:@", bindir, old_source),
+            ("alternate", "@:@stdlib", alternate_bindir, ""),
+        )
             loaded = joinpath(root, name)
             command = `$julia --startup-file=no --compiled-modules=existing $selector -e $code -- $loaded`
-            child = addenv(command, "JULIA_LOAD_PATH" => load_path)
+            child = addenv(command, "JULIA_LOAD_PATH" => load_path, "JULIA_BINDIR" => child_bindir)
             process = run(pipeline(child; stdout = devnull, stderr = devnull); wait = false)
             try
                 @test timedwait(() -> isfile(loaded), 10) == :ok
-                @test read(loaded, String) == expected
+                @test readlines(loaded) == [expected, something(child_bindir, bindir)]
                 pid = getpid(process)
                 group = SystemdOwners.proc_cgroup(pid)
                 coordinator = SystemdOwners.Coordinator(
@@ -256,7 +267,7 @@ end
                 service.start_ticks = SystemdOwners.start_ticks(pid)
                 service.cgroup = group
                 SystemdOwners.running!(service)
-                if name == "canonical"
+                if name in ("default", "canonical")
                     @test Admission.verify_external_graph_project!(service, julia, selected) === nothing
                     @test_throws r"requires --project" Admission.verify_external_graph_project!(
                         service, julia, previous,
@@ -264,8 +275,12 @@ end
                     @test_throws r"installed Julia executable" Admission.verify_external_graph_project!(
                         service, "/usr/bin/sleep", selected,
                     )
-                else
+                elseif name == "shadowed"
                     @test_throws r"requires JULIA_LOAD_PATH" Admission.verify_external_graph_project!(
+                        service, julia, selected,
+                    )
+                else
+                    @test_throws r"requires JULIA_BINDIR" Admission.verify_external_graph_project!(
                         service, julia, selected,
                     )
                 end
@@ -337,6 +352,7 @@ end
             unit = read(path, String)
             @test occursin("EnvironmentFile=", unit)
             @test occursin(raw"--project=${PIPEWIREAORTC_SITE_PROJECT}", unit)
+            @test occursin("JULIA_BINDIR=$(dirname(julia))", unit)
         end
         @test occursin("site 100%%/current.env", read(graph["fragment"], String))
         @test occursin("site 100%%/current.env", read(parameters.service["fragment"], String))
@@ -349,6 +365,7 @@ end
         for item in (graph, parameters.service)
             @test item["site-runtime"] == site_runtime
             @test item["environment"]["JULIA_LOAD_PATH"] == "@:@stdlib"
+            @test item["environment"]["JULIA_BINDIR"] == dirname(julia)
             @test "--startup-file=no" in item["argv"]
             first_argv = Launch.installed_owner_arguments(item, selected)
             next_argv = Launch.installed_owner_arguments(item, replacement)

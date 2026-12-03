@@ -371,8 +371,9 @@ function export_definitions(args, destination; output = stdout)
     script = joinpath(PipeWireAORTC.package_root(), "scripts", "export_instrument.jl")
     julia = Base.julia_cmd().exec[1]
     command = `$julia --startup-file=no --project=$environment $script $(args.instrument) $destination $(args.profile) $(args.host)`
-    run(pipeline(addenv(command, "JULIA_LOAD_PATH" => "@:@stdlib",
-        "PIPEWIREAO_PREFIX" => abspath(args.pipewire_prefix)); stdout = output))
+    loader = haskey(args, :site_runtime) ? SessionInstall.site_loader_environment(julia) : Dict("JULIA_LOAD_PATH" => "@:@stdlib")
+    loader["PIPEWIREAO_PREFIX"] = abspath(args.pipewire_prefix)
+    run(pipeline(addenv(command, loader); stdout = output))
     return nothing
 end
 

@@ -46,7 +46,9 @@ function analysis_environment(paths, runtime, role, prefix, remote)
     )
 end
 
-function install_analysis!(entry, package, prefix, paths, project, client, record, deadline; clock)
+function install_analysis!(entry, package, prefix, paths, project, client, record, deadline;
+    clock, site_project = nothing,
+)
     runtime = record["runtime"]
     coordinator = S.Coordinator(record["unit"], record["invocation"], "")
     role = "analysis-" * entry["name"]
@@ -69,6 +71,7 @@ function install_analysis!(entry, package, prefix, paths, project, client, recor
         record["remote"],
     ]
     env = analysis_environment(paths, runtime, role, prefix, record["remote"])
+    site_project === nothing || (env["JULIA_BINDIR"] = site_julia_bindir(first(argv)))
     # Queue during activation. The condition proves the parent reached active
     # in this invocation. ExecStopPost reclaims analysis after required owners.
     # Julia handles SIGTERM through its runtime exit path, which can stall
@@ -106,7 +109,7 @@ end
 
 # The session retains each optional job before submission. ExecStopPost
 # can cancel retained jobs and remove their units if startup fails.
-function start_analysis!(package, prefix, spec, record; deadline, clock, paths, project)
+function start_analysis!(package, prefix, spec, record; deadline, clock, paths, project, site_project = nothing)
     validate_ledger(record)
     entries = get(spec, "analysis", [])
     isempty(entries) && return nothing
@@ -126,7 +129,7 @@ function start_analysis!(package, prefix, spec, record; deadline, clock, paths, 
             Clocks.time_nanos(clock) < deadline || fail("optional analysis startup budget exhausted")
             try
                 push!(services, install_analysis!(
-                    entry, package, prefix, paths, project, rendered, record, deadline; clock
+                    entry, package, prefix, paths, project, rendered, record, deadline; clock, site_project,
                 ))
             catch error
                 analysis_error!(record, error)

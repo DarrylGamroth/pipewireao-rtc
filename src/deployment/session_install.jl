@@ -401,7 +401,9 @@ function installed_unit(
                    "PIPEWIREAORTC_JULIA" => activation.julia, "PIPEWIREAORTC_PROJECT" => activation.project)
         installed_cache && (env["JULIA_LOAD_PATH"] = "@:@stdlib")
         append!(lines, ["Environment=" * quote_unit(key * "=" * env[key]) for key in sort!(collect(keys(env)))])
-        site_runtime === nothing || push!(lines, PipeWireAORTC.SiteRuntime.environment_line(site_runtime))
+        if site_runtime !== nothing
+            push!(lines, PipeWireAORTC.SiteRuntime.environment_line(site_runtime), "UnsetEnvironment=JULIA_BINDIR")
+        end
         if direct !== nothing
             for key in sort!(collect(keys(direct.environment)))
                 push!(lines, "Environment=" * String(JSON.json(key * "=" * direct.environment[key])))
@@ -650,14 +652,23 @@ const STAGE_PACKAGE_CACHE = LOAD_INSTALLED_RTC * raw"""
     end
     """
 
+function site_loader_environment(julia, settings = Dict{String,String}())
+    baseline = Dict(
+        "JULIA_LOAD_PATH" => PipeWireAORTC.SessionLaunch.SITE_JULIA_LOAD_PATH,
+        "JULIA_BINDIR" => PipeWireAORTC.SessionLaunch.site_julia_bindir(julia),
+    )
+    for (key, expected) in baseline
+        get(settings, key, expected) == expected || throw(ArgumentError("site runtime requires $key=$expected"))
+    end
+    return merge(baseline, settings)
+end
+
 # Load once with cache creation enabled, then exercise the same strict load
 # systemd will use. This runs at promotion time, outside any instrument.
 function prepare_site_runtime(project; julia = Base.julia_cmd().exec[1],
     settings = Dict{String,String}(), prefix = nothing, direct = false)
-    baseline = Dict("JULIA_LOAD_PATH" => PipeWireAORTC.SessionLaunch.SITE_JULIA_LOAD_PATH)
-    selected = merge(baseline, settings)
-    selected["JULIA_LOAD_PATH"] == baseline["JULIA_LOAD_PATH"] ||
-        throw(ArgumentError("site runtime requires JULIA_LOAD_PATH=@:@stdlib"))
+    baseline = site_loader_environment(julia)
+    selected = site_loader_environment(julia, settings)
     code = LOAD_INSTALLED_RTC * """
         isdefined(PipeWireAORTC, :SiteRuntime) && isdefined(PipeWireAORTC.SiteRuntime, :ACTIVATION_VERSION) &&
             PipeWireAORTC.SiteRuntime.ACTIVATION_VERSION == 1 || error("RTC does not support site activation version 1")
@@ -684,8 +695,12 @@ end
 
 function cache_environment(declared, package, prefix, external; site_runtime = false)
     settings = Dict{String,String}()
-    for name in ("JULIA_DEPOT_PATH", "JULIA_LOAD_PATH", "JULIA_CPU_TARGET")
+    for name in ("JULIA_DEPOT_PATH", "JULIA_LOAD_PATH", "JULIA_CPU_TARGET", "JULIA_BINDIR")
         haskey(declared, name) || continue
+        if name == "JULIA_BINDIR"
+            site_runtime && (settings[name] = declared[name])
+            continue
+        end
         value = replace(declared[name], "@PACKAGE@" => package, "@PREFIX@" => prefix)
         if external !== nothing
             value = replace(value, "@RUNTIME@/@REMOTE@" => external.socket, "@REMOTE@" => external.socket)
@@ -726,7 +741,8 @@ function qualify_graphs!(document, digest, project; settings)
     package = document["package"]
     graphs = qualification_graphs(document)
     if graphs === nothing
-        startup.precompile!(document["julia"], package, project, owners; settings)
+        julia = document["julia"]
+        startup.precompile!(julia, package, project, owners; settings = site_loader_environment(julia, settings))
     else
         for owner in owners
             entry = graphs["owners"][owner["role"]]
@@ -734,7 +750,10 @@ function qualify_graphs!(document, digest, project; settings)
             graph_settings = Dict{String,String}(
                 key => env[key] for key in ("JULIA_DEPOT_PATH", "JULIA_CPU_TARGET") if haskey(env, key)
             )
-            startup.precompile!(first(entry["argv"]), graphs["package"], project, [owner]; settings = graph_settings)
+            julia = first(entry["argv"])
+            startup.precompile!(
+                julia, graphs["package"], project, [owner]; settings = site_loader_environment(julia, graph_settings),
+            )
         end
     end
     sealed = PipeWireAORTC.SessionAdmission.sealed_activation_document(package, digest)
@@ -879,7 +898,8 @@ function finish_install(
         filter(startup.requires_qualification, prepare_owners)
     # Run site qualification after sealing so the receipt binds the measured inputs.
     warmup = site_runtime === nothing ? prepare_owners : filter(!startup.requires_qualification, prepare_owners)
-    startup.precompile!(julia, destination, project, warmup)
+    loader = site_runtime === nothing ? Dict{String,String}() : site_loader_environment(julia)
+    startup.precompile!(julia, destination, project, warmup; settings = loader)
     if external === nothing
         owners = filter(!D.uses_external_stream, installed_spec["owners"])
         PipeWireAORTC.HILStartup.install!(project, destination, owners, prefix)
