@@ -119,6 +119,12 @@ private configuration. An explicit per-node `plugin` continues to select that
 library. The original graph file and calibration remain available to the Julia
 owner.
 
+The native graph entry also accepts `graph.rate = "100/1"` (Hz) when the
+ndarray filter-chain module supports this option. The RTC copies the rate
+into the host module arguments. External data ports without a plugin-declared
+rate use that fraction. Sparse calibration ports keep their declared formats.
+The Julia owner accepts the same deployment rate through `--rate`.
+
 Owner selection takes place at deployment. Both owners must support the graph's
 labels, array layouts, port rates and metadata, and each session must declare
 the ports it actually exposes. Julia compositions require a composition-capable

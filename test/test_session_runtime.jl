@@ -29,6 +29,15 @@ const Runtime = PipeWireAORTC.SessionRuntime
         render(entry, resolved = env, declared = env) =
             Launch.graph_arguments(entry, resolved, runtime, "", declared)
         @test render(graph) == document
+        rated = merge(graph, Dict("graph.rate" => "250/2"))
+        @test render(rated) == merge(document, Dict("graph.rate" => "125/1"))
+        for invalid in ("1", "0/1", "1/0", "1/-2", "1/2/3", "4294967296/1", 100)
+            @test_throws Launch.LaunchError render(merge(graph, Dict("graph.rate" => invalid)))
+        end
+        PipeWireAORTC.Common.write_json(path, merge(document, Dict("graph.rate" => "250/2")))
+        @test render(rated)["graph.rate"] == "125/1"
+        @test_throws Launch.LaunchError render(merge(graph, Dict("graph.rate" => "100/1")))
+        write(path, source)
         selected = merge(graph, Dict("plugin.path" => raw"${BUNDLE}"))
         result = render(selected)
         @test result["filter.graph"]["nodes"] ==

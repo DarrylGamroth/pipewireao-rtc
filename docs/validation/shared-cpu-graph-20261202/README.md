@@ -1,52 +1,59 @@
 # Running a CPU graph under either RTC owner
 
-The Julia and Rust graph owners executed the same authored two-node scientific
-graph. Switching a complete RTC session still requires owner-specific port
-declarations and Links. The native host currently lacks named graph exports.
+The Julia owner and the native PipeWireAO host with the Rust bundle ran the
+same fitted full-mask CAL2 SCC graph over nine active links. The deployment
+selected row-major arrays and a 100 Hz media rate for the image and four
+outputs. Four sparse calibration ports carried no rate. The RTC rendered the
+native plugin paths and `graph.rate = "100/1"` outside the authored science
+configuration. The graph file retained SHA-256
+`5902e123e7d12b6096a7200c4d3999f2f653726843c2a28088141200214f2933`.
 
-## One graph file, two owners
+| Comparison with the independent Julia reference | Julia owner | Native host with Rust bundle |
+| --- | --- | --- |
+| Open correction | All 116 payloads bitwise equal | All 116 payloads bitwise equal |
+| Closed correction | All 116 payloads bitwise equal | All 87 residual and pair-status payloads bitwise equal. Physical offsets differed by at most 2 FP32 ULPs measured at each frame's peak. |
+| Output metadata | All 116 records exact in each run | All 116 records exact in each run |
+| Withheld sequences | 1, 17 and 18 | 1, 17 and 18 |
 
-The input passed through two FP32 leaky integrators with two coordinates.
-The first used gain 0.5 and pole 0.75, the second gain 0.25 and pole 0.5.
-The graph exposed `first:input` and `second:output` as endpoint strings.
-The Julia service loaded the graph directly. RTC 0.7.38 passed the native
-host a graph with no plugin and preparation failed with `EINVAL`. With the
-session's `plugin.path` binding, only the two plugin paths in the native
-module arguments changed. The authored file retained SHA-256
-`0d636b76ac37180f58675372c4f86768aafb89ff8ada97cded55478520b3c8a9`.
+## Calibration and publication
 
-For inputs `[2, -4]`, `[0, 1]` and `[-1, 3]`, reset and repeated once,
-both owners produced six identical FP32 arrays, publication sequences and
-timestamps. The arrays also matched the two integrator recurrences. The
-managed RTC private-core fixture separately loaded a plugin from the same
-type of session binding, observed its parameter port and retired its systemd
-owners. The two-owner numerical replay ran directly through the graph hosts.
+Each run stepped through 32 exposures using eight recorded detector images.
+Four fitted calibration arrays reached their active revisions before scoring.
+The first exposure primed the chop. A NaN in one selected pixel on exposure
+17 invalidated two rolling pairs. Both owners resumed on 19. Each published
+all four outputs on 29 exposures, with the expected acquisition identities.
 
-## Fitted CAL2 SCC
+A deliberate 0.125 increment to the fifth modal reference component took
+effect on exposure 25. With correction closed remotely through PipeWire Props,
+the largest native command difference was 3.73 × 10⁻⁹ m OPD on exposure 30.
+That is one FP32 ULP at that frame's 0.0323 m peak. This large reference step
+made adoption visible. The source advanced one exposure at a time on an
+isolated PipeWire core. The experiment qualifies numerical behavior and
+publication under the negotiated format. Sustained cadence and mirror
+hardware were outside its scope.
 
-The full-mask eight-node graph exposed nine named data, calibration and output
-ports. Julia prepared the authored graph. PipeWireAO 4.0.10 rejected its named
-exports after the RTC supplied the Rust plugin. Replacing a single string input
-or output with a named export in the two-node control reproduced the rejection.
+Sending a calibration buffer and observing its adoption are distinct events.
+Starting the Julia run early changed the first two published residuals.
+With the reconstructor withheld, a nonzero selected residual yielded a zero
+modal estimate. The same selected residual yielded the fitted nonzero estimate
+after matrix adoption.
 
-For a numerical check, the native replay used each export's endpoint string
-and supplied the same four calibration buffers as Julia. At the authored
-open-loop setting, both rejected the first of eight arrivals and published
-identical bytes on all four outputs for the other seven. With correction
-closed, both owners rejected frame 1 in the 577-frame ordinary replay, and
-frames 1, 17 and 18 in the 24-frame invalid-pixel replay. On every published
-frame, the pair status, modal residual and all 65,536 selected residuals agreed
-bit for bit. The largest absolute physical-offset difference was
-5.68 × 10⁻¹⁴ m OPD in the ordinary replay and 1.78 × 10⁻¹⁵ m OPD in the
-invalid-pixel replay.
+## Native compatibility
 
-The endpoint substitution was diagnostic. On one isolated PipeWire core we
-started each owner successively with the same two-node graph and inspected
-its live registry ports. The Julia process registered `input` and `output`.
-The native process loaded the Rust bundle and registered `first:input` and
-`second:output`. The registry probe created no Links and retired each owner.
-The RTC matches the entire port name.
-Reusing an installed instrument's Link and parameter declarations therefore
-requires the native host to preserve authored export names.
+The previous native host accepted the four calibration links and failed to
+negotiate all five rated links. With unrated peers it stopped at the first
+incomplete pair. The updated host advertises the deployment rate on unrated
+data ports. The Rust residual identifies scientific rejections to the host,
+which withholds all outputs for that sample and retains the last feedback.
+An older host treats that outcome as a processing error. Ordinary conditional
+outputs still defer only their dependent branches.
 
-The checks used Julia 1.13.4, public JuliaFilterGraph [4993cd2](https://github.com/DarrylGamroth/JuliaFilterGraph/commit/4993cd22b5deff18f1d61e898e14a5f8161ef071), public filtergraph-rs [13e28c5](https://github.com/DarrylGamroth/filtergraph-rs/commit/13e28c5d517fc2738a8f42882a75efbec7e15589) and the [PipeWireAO 4.0.10 host](https://github.com/DarrylGamroth/PipeWireAO/tree/14a64e1db579b2d4e3d257ff7aa10b6a35de3f5f).
+The earlier 577-frame direct closed-loop replay had a peak physical-offset
+difference of 5.68 × 10⁻¹⁴ m OPD, with its original modal reference. RTC
+graph-owner integration also passed with FilterGraphs 0.10.9 and 0.11.0.
+
+The live runs used JuliaFilterGraph `4993cd2`, the PipeWireAO host change and the
+Rust bundle below. The new native behavior requires both components.
+[JuliaFilterGraph](https://github.com/DarrylGamroth/JuliaFilterGraph/commit/4993cd22b5deff18f1d61e898e14a5f8161ef071) ·
+[PipeWireAO](https://github.com/DarrylGamroth/PipeWireAO/commit/2ce00a9ef70f240b68b47df7eadbddd2e318bed8) ·
+[filtergraph-rs](https://github.com/DarrylGamroth/filtergraph-rs/commit/1cfd900ebad73822f511d420a96eb3ebb68bad55)
