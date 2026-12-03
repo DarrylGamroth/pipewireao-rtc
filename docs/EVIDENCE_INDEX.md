@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Do the fitted CAL2 CPU owners keep up at 100 Hz with rolling rejection and live calibration replacement? | [Paced Julia and Rust replay](validation/paced-cpu-owners-20261202/README.md) |
 | Can an RTC use the same scientific graph and session Links with Julia or Rust? | [CPU owner replay and fitted CAL2 live links](validation/shared-cpu-graph-20261202/README.md) |
 | Can one installed instrument follow a site runtime update and roll back across restarts? | [Registered runtime, private-core activation and shutdown checks](https://github.com/DarrylGamroth/pipewireao-rtc/pull/54) |
 | Can LLOWFS data or a single SCC exposure authorize SCC closure? | [Standalone CAL2 and native FGN priming](validation/controller-primed-20261202/README.md) |
