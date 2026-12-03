@@ -502,6 +502,18 @@ function fgn_graphs(session)
     return _fgn_graphs(graphs)
 end
 
+graph_rate(value) = fail("FGN graph.rate must be a positive fraction N/D")
+function graph_rate(value::AbstractString)
+    parts = split(value, '/')
+    length(parts) == 2 && all(p -> occursin(r"\A[0-9]+\z", p), parts) ||
+        return graph_rate(nothing)
+    num, denom = tryparse.(UInt32, parts)
+    (isnothing(num) || iszero(num) || isnothing(denom) || iszero(denom)) &&
+        return graph_rate(nothing)
+    rate = num // denom
+    return string(numerator(rate), '/', denominator(rate))
+end
+
 function graph_arguments(graph, env, runtime, prefix, deployment_environment)
     get(graph, "module", nothing) == "libpipewire-module-ndarray-filter-chain" ||
         fail("FGN host requires the maintained ndarray filter-chain module")
@@ -513,6 +525,12 @@ function graph_arguments(graph, env, runtime, prefix, deployment_environment)
     get(args, "node.name", nothing) == get(graph, "node.name", nothing) ||
         fail("FGN graph node differs from its rendered host module")
     _fgn_node_name(get(graph, "node.name", nothing))
+    if haskey(graph, "graph.rate")
+        rate = graph_rate(graph["graph.rate"])
+        haskey(args, "graph.rate") && graph_rate(args["graph.rate"]) != rate &&
+            fail("FGN graph.rate conflicts with its rendered host module")
+        args["graph.rate"] = rate
+    end
     if haskey(graph, "plugin.path")
         key = fgn_binding(graph["plugin.path"], "plugin.path")
         haskey(deployment_environment, key) ||
