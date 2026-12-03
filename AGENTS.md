@@ -94,8 +94,9 @@
 - Use bounded YAML for human-authored instrument, RTC, simulation, profile,
   calibration and GUI configuration, and relaxed SPA-JSON for native PipeWire
   configuration. Keep instrument declarations and named graphs in the
-  instrument repository. Use the sealed application Project/Manifest to deploy
-  PipeWireAORTC as a registered dependency. Keep copied SDK runtimes and the
+  instrument repository. Prefer compatible bounds in instrument Projects.
+  Deploy the registered RTC from the site-selected release or a fixed
+  application Project/Manifest. Keep copied SDK runtimes and the
   development test workspace out of new payloads. Preserve existing sealed
   applications and their pinned launchers.
 - Change the authoritative source or generator, then regenerate affected

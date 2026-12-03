@@ -431,6 +431,7 @@ const SESSION_PRIVATE_ENVIRONMENT = Set([
     "PIPEWIREAO_REMOTE",
     "PIPEWIREAORTC_JULIA",
     "PIPEWIREAORTC_PROJECT",
+    "PIPEWIREAORTC_SITE_PROJECT",
     "PIPEWIREAORTC_CORE_UNIT",
     "PIPEWIREAORTC_CORE_SOCKET",
     "PIPEWIREAORTC_SOURCE_UNIT",
@@ -486,13 +487,14 @@ end
 
 function session_process_binding(
     julia::AbstractString, project::AbstractString, config::AbstractString; sysimage = nothing,
-    identity = nothing, installed_cache = false,
+    identity = nothing, installed_cache = false, site_cache = false,
 )
     binding = Dict{String,Any}(
         "julia" => julia, "project" => project, "config" => String(config),
-        "argv" => ScienceExport.rtc_arguments(julia, project, config; sysimage, installed_cache),
+        "argv" => ScienceExport.rtc_arguments(julia, project, config; sysimage, installed_cache, site_cache),
     )
     installed_cache && (binding["installed-cache"] = true)
+    site_cache && (binding["site-cache"] = true)
     if sysimage !== nothing
         binding["sysimage"] = sysimage
         binding["device"] = identity["device"]
@@ -506,7 +508,7 @@ function session_process_binding(activation::AbstractDict, config::AbstractStrin
     identity = image === nothing ? nothing : activation["files"][image]
     return session_process_binding(
         activation["julia"], activation["project"], config; sysimage = image, identity,
-        installed_cache = get(activation, "installed-cache", false)
+        installed_cache = get(activation, "installed-cache", false), site_cache = haskey(activation, "site-runtime"),
     )
 end
 
@@ -530,6 +532,11 @@ end
 "Verify the exact Julia executable, project, launcher arguments, config and optional image."
 function verify_session_process(pid::Integer, binding::AbstractDict)
     expected_keys = Set(("julia", "project", "config", "argv"))
+    if haskey(binding, "site-cache")
+        require(binding["site-cache"] === true && !haskey(binding, "installed-cache"),
+            "invalid site RTC cache selection")
+        push!(expected_keys, "site-cache")
+    end
     if haskey(binding, "installed-cache")
         require(binding["installed-cache"] === true, "invalid installed RTC cache selection")
         push!(expected_keys, "installed-cache")
@@ -550,7 +557,7 @@ function verify_session_process(pid::Integer, binding::AbstractDict)
     )
     sysimage = get(binding, "sysimage", nothing)
     expected = ScienceExport.rtc_arguments(julia, project, config; sysimage,
-        installed_cache = haskey(binding, "installed-cache"))
+        installed_cache = haskey(binding, "installed-cache"), site_cache = haskey(binding, "site-cache"))
     require(argv == expected, "invalid headless RTC process arguments")
     observed = try
         realpath("/proc/$pid/exe") == realpath(julia) &&

@@ -616,6 +616,17 @@ staged under `rtc/bin`; authored RTC files are preserved. Installation and start
 use the registered application environment without a copied-source fallback.
 Existing sealed SDKs retain their matching old tools rather than being converted.
 
+A site may select a shared runtime for its installed services. The site
+records the resolved Julia Project and Manifest as an immutable release.
+systemd gives each new RTC process the physical release directory. Admission
+checks the instrument's declared dependency ranges, native library and actual
+process arguments. A profile that requires calibrated graph qualification
+must have a result for the selected runtime and installation before Ready.
+Qualification runs before promotion. Session-owned Julia controllers inherit the captured
+directory. An independently supervised generated graph must attest to the
+same runtime before admission. A site selection made during an observation
+takes effect on a subsequent service start.
+
 Startup loads the stopped session, verifies the required owners, effective
 thread placement and requested resource rights, and admits the held graph.
 Start releases processing with correction open. An independently publishing

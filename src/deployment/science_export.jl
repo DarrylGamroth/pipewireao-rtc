@@ -256,10 +256,10 @@ const RTC_CACHE_SETUP = "pushfirst!(DEPOT_PATH, joinpath(dirname(Base.active_pro
 
 "Build the Julia arguments shared by installation, launch and process verification."
 function rtc_command(julia::AbstractString, project::AbstractString; sysimage = nothing,
-    installed_cache = false, entrypoint = RTC_ENTRYPOINT)
+    installed_cache = false, site_cache = false, entrypoint = RTC_ENTRYPOINT)
     command = String[julia, RTC_JULIA_FLAGS...]
     sysimage === nothing || push!(command, "--sysimage=" * sysimage)
-    installed_cache && push!(command, "--compiled-modules=strict")
+    (installed_cache || site_cache) && push!(command, "--compiled-modules=strict")
     entry = installed_cache ? RTC_CACHE_SETUP * entrypoint : entrypoint
     return append!(command, ["--project=" * project, "-e", entry, "--"])
 end

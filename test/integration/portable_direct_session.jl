@@ -2,7 +2,7 @@
 # Requires a reachable Linux systemd user manager and a matching PipeWireAO SDK.
 module PortableDirectSessionTests
 
-using Clocks, Test, PipeWireAO, PipeWireAORTC, UUIDs
+using Clocks, Pkg, Test, TOML, PipeWireAO, PipeWireAORTC, UUIDs
 
 include(joinpath(@__DIR__, "..", "control_private_core.jl"))
 include("quit_queue_counters.jl")
@@ -198,6 +198,122 @@ function observed_placement(record, attached)
         return RTC.SessionAdmission._placement_snapshot(context; deadline = expires, clock)
     finally
         close(manager)
+    end
+end
+
+function compatible_runtime_candidate(seed, directory)
+    mkpath(directory)
+    project = TOML.parsefile(joinpath(seed, "Project.toml"))
+    # Add a bundled dependency to distinguish the two environments while
+    # reusing the registry fixture's single RTC tree.
+    stdlib = TOML.parsefile(joinpath(Sys.STDLIB, "CRC32c", "Project.toml"))
+    project["deps"]["CRC32c"] = stdlib["uuid"]
+    project_file = joinpath(directory, "Project.toml")
+    open(io -> TOML.print(io, project; sorted = true), project_file, "w")
+    manifest = TOML.parsefile(joinpath(seed, "Manifest.toml"))
+    manifest["deps"]["CRC32c"] = [Dict("uuid" => stdlib["uuid"], "version" => stdlib["version"])]
+    manifest["project_hash"] = Pkg.Types.project_resolve_hash(Pkg.Types.EnvCache(project_file), VERSION)
+    open(io -> TOML.print(io, manifest; sorted = true), joinpath(directory, "Manifest.toml"), "w")
+    return directory
+end
+
+function select_runtime(site, environment)
+    return mktemp() do _, output
+        code = redirect_stdout(output) do
+            RTC.SessionCLI.main(["select-runtime", "--site-runtime", site, "--environment", environment])
+        end
+        code == 0 || error("site runtime selection failed")
+        seekstart(output)
+        release = chomp(read(output, String))
+        @test isabspath(release) && realpath(release) == release
+        @test RTC.SiteRuntime.selected(site) == release
+        return release
+    end
+end
+
+function ready_on_release(session, release)
+    ready = Runtime.ready(session; deadline = deadline(20))
+    @test ready["phase"] == "ready" && ready["admitted"] === true
+    launch = RTC.Common.read_json(joinpath(session.runtime_root, "launch.json"))
+    @test launch["session_process"]["project"] == release
+    command = read("/proc/$(session.main_pid)/cmdline")
+    args = split(String(copy(command)), '\0'; keepempty = false)
+    @test filter(startswith("--project="), args) == ["--project=$release"]
+    return (session_id = ready["ready"]["session_id"], command = command)
+end
+
+function quit_site_session(session)
+    stopped = Runtime.stop!(session; deadline = deadline(60))
+    @test stopped["direct_attach"] === true && !haskey(stopped, "systemd_stop")
+    @test stopped["phase"] == "stopped" && stopped["cleanup_complete"] === true
+    @test stopped["service_result"] == "success" && stopped["cleanup_pid"] == session.main_pid
+    @test Systemd.quiescent_unit(session.unit)
+    return nothing
+end
+
+function check_site_runtime(seed, root, application; prefix)
+    site_runtime = joinpath(root, "site")
+    next_environment = compatible_runtime_candidate(seed, joinpath(root, "site-candidate"))
+    stage = joinpath(root, "site-stage")
+    first = nothing
+    try
+        first_release = select_runtime(site_runtime, seed)
+        first = Runtime.start!(application, stage; prefix, site_runtime, deadline = deadline(300))
+        installed = joinpath(stage, "installed", "systemd")
+        unit_file = joinpath(installed, first.unit)
+        activation_file = joinpath(installed, RTC.SessionLaunch.ACTIVATION_FILE)
+        unit_bytes, activation_bytes = read(unit_file), read(activation_file)
+        @test "UnsetEnvironment=JULIA_BINDIR" in eachsplit(String(copy(unit_bytes)), '\n')
+        first_ready = ready_on_release(first, first_release)
+
+        next_release = select_runtime(site_runtime, next_environment)
+        @test next_release != first_release
+        @test Base.explicit_project_deps_get(joinpath(first_release, "Project.toml"), "CRC32c") === nothing
+        @test Base.explicit_project_deps_get(joinpath(next_release, "Project.toml"), "CRC32c") == Base.identify_package("CRC32c").uuid
+        still_running = Runtime.attach(first.unit; deadline = deadline(20))
+        @test (still_running.invocation, still_running.main_pid, still_running.start_ticks) ==
+              (first.invocation, first.main_pid, first.start_ticks)
+        @test ready_on_release(still_running, first_release) == first_ready
+        quit_site_session(still_running)
+
+        run(systemctl("start", first.unit))
+        second = Runtime.attach(first.unit; deadline = deadline(20))
+        @test second.invocation != first.invocation
+        @test ready_on_release(second, next_release).session_id != first_ready.session_id
+        @test select_runtime(site_runtime, seed) == first_release
+        # The emergency stop job now sees A in current.env, while its dead
+        # MainPID used B. systemd must recognize the cleanup Julia as ControlPID.
+        launch = RTC.Common.read_json(joinpath(second.runtime_root, "launch.json"))
+        marker = joinpath(second.runtime_root, second.invocation * ".project")
+        @test readlink(marker) == next_release && isfile(launch["discovery_locator"])
+        run(systemctl("kill", "--kill-whom=main", "--signal=SIGKILL", second.unit))
+        wait_proof(60, "failed RTC retired its locator and captured release") do
+            state = Systemd.properties(second.unit; extra = "Result")
+            state["ActiveState"] == "failed" && state["Result"] == "signal" &&
+                !ispath(launch["discovery_locator"]) && !islink(marker)
+        end
+        run(systemctl("reset-failed", second.unit))
+        run(systemctl("start", first.unit))
+        rolled_back = Runtime.attach(first.unit; deadline = deadline(20))
+        @test rolled_back.invocation != second.invocation
+        ready_on_release(rolled_back, first_release)
+        quit_site_session(rolled_back)
+        @test read(unit_file) == unit_bytes && read(activation_file) == activation_bytes
+    catch
+        first === nothing || run(ignorestatus(`journalctl --user --unit=$(first.unit) --no-pager -n 60`))
+        rethrow()
+    finally
+        if first !== nothing
+            run(pipeline(ignorestatus(systemctl("stop", first.unit)); stderr = devnull))
+            run(pipeline(ignorestatus(systemctl("disable", "--runtime", first.unit)); stderr = devnull))
+            isdir(first.runtime_root) && rm(first.runtime_root; recursive = true)
+        end
+        if isdir(site_runtime)
+            # The temporary directory owner needs write access to remove each release.
+            for entry in readdir(site_runtime; join = true)
+                isdir(entry) && chmod(entry, 0o700)
+            end
+        end
     end
 end
 
@@ -480,6 +596,19 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
             @test counters["pending_before"] == 1 && counters["pending_after"] == 0
             @test counters["counter_changes"]["withdrawal-returns"] == 1
             @info "Capture queue across native Quit" queue = QUEUE counters = RTC.Common.metadata_json(counters)
+        end
+
+        @testset "Site runtime promotion and rollback retain the active invocation" begin
+            withenv("JULIA_NUM_THREADS" => "1,0", "JULIA_LOAD_PATH" => environment["JULIA_LOAD_PATH"],
+                "PIPEWIREAORTC_CORE_UNIT" => core_unit, "PIPEWIREAORTC_CORE_SOCKET" => socket,
+                "PIPEWIREAORTC_SOURCE_UNIT" => provider_unit) do
+                check_site_runtime(seed, root, application; prefix)
+            end
+            for (unit, before) in ((core_unit, core), (provider_unit, provider_identity))
+                after = Systemd.properties(unit)
+                @test (after["ActiveState"], after["MainPID"], after["InvocationID"]) ==
+                      ("active", before["MainPID"], before["InvocationID"])
+            end
         end
 
         @testset "Published placement refuses a replacement detector invocation" begin

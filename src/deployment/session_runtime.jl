@@ -550,6 +550,7 @@ function start!(
     package::AbstractString,
     base::AbstractString;
     prefix::AbstractString = "/opt/pipewireao",
+    site_runtime = nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline = nothing,
 )
@@ -578,11 +579,12 @@ function start!(
     installed = joinpath(target, "installed")
     julia = Base.julia_cmd().exec[1]
     installer = [
-        "--project=" * environment,
+        "--project=" * (isnothing(site_runtime) ? environment : PipeWireAORTC.SiteRuntime.selected(site_runtime)),
         "-e",
         "using PipeWireAORTC; exit(PipeWireAORTC.SessionCLI.main(ARGS))",
         "--",
     ]
+    runtime_args = isnothing(site_runtime) ? String[] : ["--site-runtime", abspath(site_runtime)]
     checked(
         [
             julia,
@@ -595,6 +597,7 @@ function start!(
             installed,
             "--pipewire-prefix",
             String(prefix),
+            runtime_args...,
         ],
         deadline;
         clock,
