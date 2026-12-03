@@ -157,8 +157,19 @@ pipewireao-rtc-session deploy --instrument "$instrument" \
 ```
 
 The first command prints the immutable release directory. Keep that path for
-rollback. After qualifying an updated environment, run `select-runtime` again.
-The next service start adopts that release. A running observation keeps its
+rollback. Run `select-runtime` again to promote an update. For an installed
+profile that declares graph qualification, such as CAL2, include its installation
+in the promotion command. Repeat `--qualify-installation` for each such profile,
+or for a service that uses its own Julia executable, depot or CPU target.
+
+```sh
+pipewireao-rtc-session select-runtime --site-runtime "$site" --environment "$site_environment" \
+  --qualify-installation "$cal2_install_dir"
+```
+
+Qualification exercises the declared graphs against their installed calibration
+before changing the site selection. Admission checks that result on restart.
+The next service start adopts the selected release. A running observation keeps its
 original runtime through Quit. To roll back, pass the earlier printed directory
 to `select-runtime --environment` with the same `--site-runtime`. Releases share
 installed Julia packages and the site's compiled caches. Selection does not

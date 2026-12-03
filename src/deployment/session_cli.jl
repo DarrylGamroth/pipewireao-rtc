@@ -377,7 +377,7 @@ function export_definitions(args, destination; output = stdout)
 end
 
 const OPERATOR_HELP = """
-    pipewireao-rtc-session select-runtime --site-runtime DIR --environment DIR
+    pipewireao-rtc-session select-runtime --site-runtime DIR --environment DIR [--qualify-installation DIR ...]
         Prepare a registered Julia environment and select it for future instrument starts.
     pipewireao-rtc-session deploy --instrument DIR --profile FILE --host FILE --site-runtime DIR --pipewire-prefix DIR --destination NEW_DIR
         Install an instrument that follows the site's selected runtime on restart.
@@ -412,9 +412,15 @@ function main(argv = ARGS)
         isempty(rest) || throw(ArgumentError("help takes no arguments"))
         print(OPERATOR_HELP)
     elseif command == "select-runtime"
-        args = C.cli_arguments(rest; required = ["site-runtime", "environment"])
-        println(PipeWireAORTC.SiteRuntime.select!(args.site_runtime, args.environment;
-            prepare = SessionInstall.prepare_site_runtime))
+        args = C.cli_arguments(rest; required = ["site-runtime", "environment"], repeats = ["qualify-installation"])
+        installations = get(args, :qualify_installation, String[])
+        function prepare(project)
+            SessionInstall.prepare_site_runtime(project)
+            for installation in installations
+                SessionInstall.qualify_installation!(installation, args.site_runtime, project)
+            end
+        end
+        println(PipeWireAORTC.SiteRuntime.select!(args.site_runtime, args.environment; prepare))
     elseif command == "export"
         args = C.cli_arguments(rest; required = [DEPLOY_OPTIONS; "environment"])
         export_definitions(args, args.destination)

@@ -290,6 +290,9 @@ function install_persistent_graphs!(package, prefix, spec, external;
             "pipewire-library" => realpath(joinpath(paths["library"], "libpipewire-ao-0.3.so")),
         )
         site_runtime === nothing || (entries[role]["site-runtime"] = site_runtime)
+        if site_runtime !== nothing && haskey(env, "JULIA_CPU_TARGET")
+            entries[role]["environment"]["JULIA_CPU_TARGET"] = env["JULIA_CPU_TARGET"]
+        end
     end
     C.write_json(manifest, Dict(
         "version" => 1, "package" => package, "prefix" => prefix, "assets" => assets,

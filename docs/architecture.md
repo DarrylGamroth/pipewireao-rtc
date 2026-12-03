@@ -620,7 +620,9 @@ A site may select a shared runtime for its installed services. The site
 records the resolved Julia Project and Manifest as an immutable release.
 systemd gives each new RTC process the physical release directory. Admission
 checks the instrument's declared dependency ranges, native library and actual
-process arguments. Session-owned Julia controllers inherit the captured
+process arguments. A profile that requires calibrated graph qualification
+must have a result for the selected runtime and installation before Ready.
+Qualification runs before promotion. Session-owned Julia controllers inherit the captured
 directory. An independently supervised generated graph must attest to the
 same runtime before admission. A site selection made during an observation
 takes effect on a subsequent service start.

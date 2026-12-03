@@ -29,7 +29,7 @@ end
 
 # Check the same pinned inputs the installer validated without reparsing the
 # application manifest, probing Julia, or hashing large calibrations at restart.
-function activation_document(package, digest)
+function sealed_activation_document(package, digest)
     path = joinpath(package, "systemd", SessionLaunch.ACTIVATION_FILE)
     document = SessionLaunch.sealed_graph_document(path, digest)
     document["package"] == realpath(package) || throw(ArgumentError("RTC installation moved"))
@@ -40,6 +40,16 @@ function activation_document(package, digest)
     project = document["project"]
     all(name -> name in ("Project.toml", "Manifest.toml") || !D.julia_environment_file(name),
         readdir(project)) || throw(ArgumentError("installed RTC project selection changed"))
+    if document["export-commit"] !== nothing
+        withenv("PIPEWIREAO_RTC_EXPORT_COMMIT" => document["export-commit"]) do
+            PipeWireAORTC.GitExport.verified_paths(package)
+        end
+    end
+    return document
+end
+
+function activation_document(package, digest)
+    document = sealed_activation_document(package, digest)
     if haskey(document, "site-runtime")
         # systemd captured the physical release when it started this process.
         # A later site promotion must not change this invocation's identity.
@@ -47,16 +57,12 @@ function activation_document(package, digest)
         Base.active_project() == joinpath(selected, "Project.toml") ||
             throw(ArgumentError("RTC process did not load its selected site runtime"))
         PipeWireAORTC.SiteRuntime.validate_project(document["site-runtime"], selected,
-            document["instrument-project"] ? joinpath(project, "Project.toml") : nothing)
+            document["instrument-project"] ? joinpath(document["project"], "Project.toml") : nothing)
+        PipeWireAORTC.GraphStartup.verify_site_qualification!(document, digest, selected)
         library = joinpath(document["paths"]["library"], "libpipewire-ao-0.3.so")
         Base.samefile(SessionLaunch.PipeWireAO_jll.libpipewire_ao_path, library) ||
             throw(ArgumentError("selected runtime uses a different native PipeWireAO library from the installed prefix"))
         document["project"] = selected
-    end
-    if document["export-commit"] !== nothing
-        withenv("PIPEWIREAO_RTC_EXPORT_COMMIT" => document["export-commit"]) do
-            PipeWireAORTC.GitExport.verified_paths(package)
-        end
     end
     return document
 end
@@ -293,6 +299,8 @@ function _placement_snapshot(context::InstalledAdmission; deadline, clock)
             SessionLaunch.verify_persistent_service!(
                 service, persistent[role]; manager = context.manager, deadline, clock, attached = true, site_project,
             )
+        elseif haskey(item, "site-julia")
+            verify_external_graph_project!(service, item["site-julia"], site_project)
         elseif get(item, "persistent", false) && !get(record, "direct_attach", false)
             throw(ArgumentError("persistent owner lacks an installed graph manifest"))
         end

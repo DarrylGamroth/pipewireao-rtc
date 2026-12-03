@@ -1,5 +1,43 @@
 # A direct installation keeps its topology on disk. Only service incarnations
 # and the public RTC endpoint identity are resolved for each new connection.
+function external_graph_uses_site_project(owner, package, sealed_project, julia)
+    D.uses_bootstrap_protocol(owner) && !haskey(owner, "control-protocol") || return false
+    argv = owner["argv"]
+    executable = replace(first(argv), "@PACKAGE@" => package)
+    SessionLaunch.julia_executable(executable, julia) || return false
+    options = SessionLaunch.julia_owner_options(argv)
+    options === nothing && throw(ArgumentError("cannot interpret Julia arguments for $(owner["role"])"))
+    any(code -> occursin(r"\bPipeWireAORTC\.GraphOwner\.main\s*\(", code), options.evaluations) &&
+        return true
+
+    project = get(owner["environment"], "JULIA_PROJECT", "")
+    if !isempty(options.projects)
+        option = argv[last(options.projects)]
+        startswith(option, "--project=") || return false
+        project = option[11:end]
+    end
+    project = replace(project, "@PACKAGE@" => package)
+    return SessionLaunch.uses_application_project(project, sealed_project, package)
+end
+
+function uses_captured_project(argv, project)
+    options = SessionLaunch.julia_owner_options(argv; strict = true)
+    return options !== nothing && length(options.projects) == 1 &&
+           argv[only(options.projects)] == "--project=$project"
+end
+
+function verify_external_graph_project!(service, julia, project)
+    pid = S.pid(service)
+    Base.samefile("/proc/$pid/exe", julia) ||
+        throw(ArgumentError("external graph $(service.unit) is not running the installed Julia executable"))
+    argv = split(read("/proc/$pid/cmdline", String), '\0'; keepempty = true)
+    isempty(last(argv)) && pop!(argv)
+    uses_captured_project(argv, project) && S.alive(service) || throw(ArgumentError(
+        "external graph $(service.unit) must run Julia with --project=$project",
+    ))
+    return nothing
+end
+
 function with_direct_attachment(f, config, activation, unit, root, invocation)
     package = activation["package"]
     prefix = activation["prefix"]
@@ -41,6 +79,8 @@ function direct_attachment(config, activation, request, invocation, services, ex
         "launcher" => request.launcher, "placement" => spec["placement"]["session"])
     site_project = SessionLaunch.site_owner_project(activation)
     site_project === nothing || (admission["site_project"] = site_project)
+    sealed_project = site_project === nothing ? nothing :
+        realpath(joinpath(package, spec["runtime"]["project"]))
     record = Dict{String,Any}(
         "version" => SessionLaunch.LEDGER_VERSION, "direct_attach" => true,
         "unit" => unit, "runtime" => root, "invocation" => invocation,
@@ -106,6 +146,10 @@ function direct_attachment(config, activation, request, invocation, services, ex
             graph = persistent[role]
             graph["unit"] == service_unit || throw(ArgumentError("graph service binding changed: $role"))
             SessionLaunch.verify_persistent_service!(service, graph; manager, deadline, clock, site_project)
+        elseif site_project !== nothing && role != source && haskey(declarations, role) &&
+               external_graph_uses_site_project(declarations[role], package, sealed_project, activation["julia"])
+            verify_external_graph_project!(service, activation["julia"], site_project)
+            item["site-julia"] = activation["julia"]
         end
         haskey(declarations, role) || continue
         owner = declarations[role]

@@ -3,6 +3,8 @@ import PipeWireAO
 
 const Launch = PipeWireAORTC.SessionLaunch
 const Install = PipeWireAORTC.SessionInstall
+const Admission = PipeWireAORTC.SessionAdmission
+const SystemdOwners = PipeWireAORTC.SystemdOwners
 
 @testset "Managed owners use the RTC's captured site project" begin
     mktempdir() do root
@@ -34,6 +36,189 @@ const Install = PipeWireAORTC.SessionInstall
             original = copy(argv)
             Launch.bind_owner_project!(argv, sealed, selected, julia, root)
             @test argv == original
+        end
+    end
+end
+
+@testset "Graph qualification is bound to the release and installed inputs" begin
+    site = PipeWireAORTC.SiteRuntime
+    startup = PipeWireAORTC.GraphStartup
+    admission = PipeWireAORTC.SessionAdmission
+    common = PipeWireAORTC.Common
+    mktempdir() do root
+        site_root = mkdir(joinpath(root, "site"))
+        package = mkdir(joinpath(root, "instrument"))
+        systemd = mkdir(joinpath(package, "systemd"))
+        provider = mkdir(joinpath(root, "graph-provider"))
+        function candidate(name, version)
+            project = mkdir(joinpath(root, name))
+            write(joinpath(project, "Project.toml"), """
+                [deps]
+                PipeWireAORTC = "a3e2c7da-f73f-4284-8482-36ac422b34e6"
+                """)
+            write(joinpath(project, "Manifest.toml"), """
+                manifest_format = "2.0"
+                [[deps.PipeWireAORTC]]
+                uuid = "a3e2c7da-f73f-4284-8482-36ac422b34e6"
+                version = "$version"
+                git-tree-sha1 = "0000000000000000000000000000000000000000"
+                """)
+            return project
+        end
+        first_candidate = candidate("first", "0.7.38")
+        second_candidate = candidate("second", "0.7.39")
+        julia = realpath(Base.julia_cmd().exec[1])
+        prefix = realpath(String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir))
+        local_asset = joinpath(package, "session.conf")
+        calibration = joinpath(provider, "calibration.fits")
+        observation = joinpath(root, "qualified")
+        write(local_asset, "sealed session")
+        write(calibration, "sealed calibration")
+        owner = Dict("role" => "controller", "argv" => [julia, "-e", startup.ENTRY, "--",
+            "--qualify-at-install"])
+        workload = mkpath(joinpath(provider, startup.DIRECTORY, owner["role"], "ExportedGraphWarmup", "src"))
+        warmup = joinpath(workload, "ExportedGraphWarmup.jl")
+        write(warmup, """
+            module ExportedGraphWarmup
+            function qualify(args)
+                args == ["--qualify-at-install"] || error("qualification flag missing")
+                read($(repr(calibration)), String) == "sealed calibration" || error("wrong calibration")
+                open($(repr(observation)), "a") do io
+                    println(io, Base.active_project())
+                end
+            end
+            end
+            """)
+        assets = joinpath(provider, "assets.json")
+        common.write_json(assets, Dict("version" => 1, "files" =>
+            Dict(path => Launch.graph_file_identity(path) for path in (calibration, warmup))))
+        manifest = joinpath(provider, "graph-owners.json")
+        common.write_json(manifest, Dict("version" => 1, "package" => provider,
+            "assets" => assets, "asset-sha256" => common.sha256_file(assets),
+            "owners" => Dict("controller" => Dict("argv" => [julia], "environment" => Dict()))))
+        activation = Dict("version" => 1, "package" => package, "julia" => julia,
+            "project" => first_candidate, "site-runtime" => site_root, "instrument-project" => false,
+            "export-commit" => nothing, "profile" => Dict("owners" => [owner]),
+            "qualification-owners" => ["controller"], "paths" => Launch.D.installed_paths(prefix),
+            "files" => Dict(local_asset => Launch.graph_file_identity(local_asset)),
+            "graph-manifest" => manifest, "graph-manifest-sha256" => common.sha256_file(manifest))
+        activation_path = joinpath(systemd, Launch.ACTIVATION_FILE)
+        common.write_json(activation_path, activation)
+        digest = common.sha256_file(activation_path)
+        write(joinpath(systemd, "pipewireao-session@.service"), "Environment=\"$(Launch.ACTIVATION_ENV)=$digest\"\n")
+        @test Install.installed_activation_digest(package) == digest
+        function selected_activation(project)
+            original = Base.active_project()
+            try
+                Base.set_active_project(joinpath(project, "Project.toml"))
+                return withenv(site.PROJECT_ENV => project) do
+                    admission.activation_document(package, digest)
+                end
+            finally
+                Base.set_active_project(original)
+            end
+        end
+        qualify(project) = Install.qualify_graphs!(activation, digest, project; settings = Dict{String,String}())
+        try
+            first_release = site.select!(site_root, first_candidate; prepare = qualify)
+            @test selected_activation(first_release)["project"] == first_release
+            second_release = site.select!(site_root, second_candidate)
+            @test_throws "lacks graph qualification" selected_activation(second_release)
+            @test_throws "lacks graph qualification" startup.verify_site_qualification!(activation, "f"^64, first_release)
+            @test startup.verify_site_qualification!(merge(activation, Dict("qualification-owners" => String[])),
+                digest, second_release) === nothing
+            @test site.select!(site_root, first_release) == first_release
+            @test selected_activation(first_release)["project"] == first_release
+            function promote(project)
+                @test site.selected(site_root) == first_release
+                qualify(project)
+            end
+            @test site.select!(site_root, second_release; prepare = promote) == second_release
+            @test selected_activation(second_release)["project"] == second_release
+            @test readlines(observation) == [joinpath(release, "Project.toml") for release in (first_release, second_release)]
+            write(calibration, "changed calibration")
+            @test_throws "persistent graph input changed" site.select!(site_root, first_release; prepare = qualify)
+            @test site.selected(site_root) == second_release
+            write(local_asset, "changed session")
+            @test_throws "installed RTC input changed" selected_activation(second_release)
+        finally
+            for directory in readdir(site_root; join = true)
+                isdir(directory) && chmod(directory, 0o700)
+            end
+        end
+    end
+end
+
+@testset "Independent Julia graph owner uses the captured site release" begin
+    mktempdir() do root
+        application = mkdir(joinpath(root, "application"))
+        site = mkdir(joinpath(root, "site"))
+        selected = mkdir(joinpath(site, "1"^64))
+        previous = mkdir(joinpath(site, "2"^64))
+        julia = realpath(Base.julia_cmd().exec[1])
+        selector = "--project=$selected"
+        previous_selector = "--project=$previous"
+        entry = PipeWireAORTC.GraphStartup.ENTRY
+        spec = Dict{String,Any}(
+            "role" => "graph",
+            "bootstrap-protocol" => "pipewireao.rtc.owner-bootstrap/1",
+            "environment" => Dict{String,String}(),
+            "argv" => [julia, "--project=$previous", "-e", entry, "--"],
+        )
+        requires_project() = Admission.external_graph_uses_site_project(
+            spec, application, application, julia,
+        )
+        @test requires_project()
+        spec["argv"] = [julia, "--project=@PACKAGE@", "wrapper.jl"]
+        @test requires_project()
+        spec["argv"] = [julia, "wrapper.jl", "--project=@PACKAGE@", entry]
+        @test !requires_project()
+        spec["environment"]["JULIA_PROJECT"] = "@PACKAGE@"
+        @test requires_project()
+        spec["argv"] = ["/usr/bin/sleep", "--project=@PACKAGE@", "-e", entry]
+        @test !requires_project()
+
+        @test Admission.uses_captured_project([
+            julia, "--startup-file=no", "--threads", "2,0", selector, "-e", "nothing", "--",
+        ], selected)
+        for argv in (
+            [julia, previous_selector, "graph.jl", selector],
+            [julia, "-e", "nothing", "--", selector],
+            [julia, selector, "-e", "nothing", previous_selector],
+            [julia, "-qe", selector],
+            [julia, "--load", selector],
+            [julia, "--output-o", selector],
+            [julia, "-qmOwner", selector],
+            [julia, "--module=Owner", selector],
+            [julia, selector, "--proje=$previous"],
+            [julia, selector, "--project"],
+        )
+            @test !Admission.uses_captured_project(argv, selected)
+        end
+
+        command = `$julia --startup-file=no $selector -e $("sleep(15)")`
+        process = run(pipeline(command; stdout = devnull, stderr = devnull); wait = false)
+        try
+            pid = getpid(process)
+            group = SystemdOwners.proc_cgroup(pid)
+            coordinator = SystemdOwners.Coordinator(
+                "pipewireao-session@fixture.service", "a"^32, group, julia,
+            )
+            service = SystemdOwners.Service(coordinator, "graph")
+            service.main_pid = pid
+            service.start_ticks = SystemdOwners.start_ticks(pid)
+            service.cgroup = group
+            SystemdOwners.running!(service)
+            @test Admission.verify_external_graph_project!(service, julia, selected) === nothing
+            @test_throws r"must run Julia with --project" Admission.verify_external_graph_project!(
+                service, julia, previous,
+            )
+            @test_throws r"installed Julia executable" Admission.verify_external_graph_project!(
+                service, "/usr/bin/sleep", selected,
+            )
+        finally
+            kill(process)
+            wait(process)
         end
     end
 end

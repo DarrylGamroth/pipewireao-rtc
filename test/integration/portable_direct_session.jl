@@ -279,9 +279,19 @@ function check_site_runtime(seed, root, application; prefix)
         second = Runtime.attach(first.unit; deadline = deadline(20))
         @test second.invocation != first.invocation
         @test ready_on_release(second, next_release).session_id != first_ready.session_id
-        quit_site_session(second)
-
         @test select_runtime(site_runtime, seed) == first_release
+        # The emergency stop job now sees A in current.env, while its dead
+        # MainPID used B. systemd must recognize the cleanup Julia as ControlPID.
+        launch = RTC.Common.read_json(joinpath(second.runtime_root, "launch.json"))
+        marker = joinpath(second.runtime_root, second.invocation * ".project")
+        @test readlink(marker) == next_release && isfile(launch["discovery_locator"])
+        run(systemctl("kill", "--kill-whom=main", "--signal=SIGKILL", second.unit))
+        wait_proof(60, "failed RTC retired its locator and captured release") do
+            state = Systemd.properties(second.unit; extra = "Result")
+            state["ActiveState"] == "failed" && state["Result"] == "signal" &&
+                !ispath(launch["discovery_locator"]) && !islink(marker)
+        end
+        run(systemctl("reset-failed", second.unit))
         run(systemctl("start", first.unit))
         rolled_back = Runtime.attach(first.unit; deadline = deadline(20))
         @test rolled_back.invocation != second.invocation

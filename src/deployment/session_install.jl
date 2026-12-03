@@ -85,17 +85,25 @@ end
 # A systemd stop job can start after the site has selected another release.
 # Use the stopped invocation's project for emergency cleanup.
 function site_service_launcher(julia, fallback)
-    entry = "Base.exit_on_sigint(false); using PipeWireAORTC; exit(PipeWireAORTC.SessionCLI.main(ARGS))"
+    entry = """
+        Base.exit_on_sigint(false)
+        using PipeWireAORTC
+        marker = popfirst!(ARGS)
+        status = PipeWireAORTC.SessionCLI.main(ARGS)
+        status == 0 && !isempty(marker) && rm(marker; force=true)
+        exit(status)
+        """
     hooks = replace(COOPERATIVE_STOP_HOOK, "then exit 0; fi" =>
         raw"""then rm -f -- "$root/$invocation.project"; exit 0; fi""")
     return "#!/bin/sh\n" * hooks * "\nproject=$(D.shell_quote(fallback))\n" * raw"""
+        marker=
         if [ -n "$root" ] && [ "${#invocation}" = 32 ] && [ -L "$root/$invocation.project" ]; then
-            project=$(readlink -- "$root/$invocation.project") || exit 1
+            marker="$root/$invocation.project"
+            project=$(readlink -- "$marker") || exit 1
         fi
-        """ * D.shell_quote(julia) * " --startup-file=no --compiled-modules=existing --project=\"\$project\" -e " *
-        D.shell_quote(entry) * raw""" -- "$@" || exit $?
-        if [ -n "$root" ] && [ "${#invocation}" = 32 ]; then rm -f -- "$root/$invocation.project"; fi
-        """
+        """ * "exec " * D.shell_quote(julia) *
+        " --startup-file=no --compiled-modules=existing --project=\"\$project\" -e " *
+        D.shell_quote(entry) * " -- \"\$marker\" \"\$@\"\n"
 end
 
 # A sealed operator launcher may predate installed package images.
@@ -304,7 +312,8 @@ end
 function install_activation!(
     package, prefix, julia, project, launcher, spec, commit;
     sysimage = nothing, validated_image = nothing, direct = nothing, installed_cache = false,
-    site_runtime = nothing, instrument_project = true,
+    site_runtime = nothing, instrument_project = true, installed_site_project = nothing,
+    qualification_owners = String[], site_graphs = nothing,
 )
     launch = PipeWireAORTC.SessionLaunch
     path = joinpath(package, "systemd", launch.ACTIVATION_FILE)
@@ -335,6 +344,12 @@ function install_activation!(
     if site_runtime !== nothing
         document["site-runtime"] = site_runtime
         document["instrument-project"] = instrument_project
+        document["qualification-owners"] = qualification_owners
+        document["installed-site-project"] = installed_site_project
+        if site_graphs !== nothing
+            document["graph-manifest"] = site_graphs.manifest
+            document["graph-manifest-sha256"] = site_graphs.digest
+        end
     end
     if direct !== nothing
         document["config"] = direct.config
@@ -637,14 +652,30 @@ const STAGE_PACKAGE_CACHE = LOAD_INSTALLED_RTC * raw"""
 
 # Load once with cache creation enabled, then exercise the same strict load
 # systemd will use. This runs at promotion time, outside any instrument.
-function prepare_site_runtime(project)
-    julia = Base.julia_cmd().exec[1]
+function prepare_site_runtime(project; julia = Base.julia_cmd().exec[1],
+    settings = Dict{String,String}(), prefix = nothing, direct = false)
+    baseline = Dict("JULIA_LOAD_PATH" => "@:@stdlib")
+    selected = merge(baseline, settings)
     code = LOAD_INSTALLED_RTC * """
-        isdefined(PipeWireAORTC, :SiteRuntime) || error("RTC does not support site runtime selection")
+        isdefined(PipeWireAORTC, :SiteRuntime) && isdefined(PipeWireAORTC.SiteRuntime, :ACTIVATION_VERSION) &&
+            PipeWireAORTC.SiteRuntime.ACTIVATION_VERSION == 1 || error("RTC does not support site activation version 1")
         """
-    for strict in (false, true)
-        argv = ScienceExport.rtc_command(julia, project; site_cache = strict, entrypoint = code)
-        run(addenv(Cmd(argv), "JULIA_LOAD_PATH" => "@:@stdlib"))
+    # Pkg records this physical Manifest as a depot GC root for future rollback.
+    prepare = "using Pkg; Pkg.instantiate(; update_registry=false, allow_autoprecomp=false)\n" * code
+    load = ScienceExport.rtc_command(julia, project; entrypoint = prepare)
+    verify = ScienceExport.rtc_command(julia, project; site_cache = true, entrypoint = code)
+    if prefix !== nothing
+        library = joinpath(D.installed_paths(prefix)["library"], "libpipewire-ao-0.3.so")
+        verify[end - 1] *= """
+            Base.samefile(PipeWireAORTC.SessionLaunch.PipeWireAO_jll.libpipewire_ao_path, only(ARGS)) ||
+                error("site runtime uses a different native PipeWireAO library from the installed prefix")
+            """
+        push!(verify, library)
+    end
+    # A managed RTC first boots before applying the instrument environment.
+    for env in (!direct && selected != baseline ? (baseline, selected) : (selected,))
+        run(addenv(Cmd(load), env...))
+        run(addenv(Cmd(verify), env...))
     end
     return nothing
 end
@@ -663,6 +694,66 @@ function cache_environment(declared, package, prefix, external)
         baseline == value || (settings[name] = value)
     end
     return settings
+end
+
+function installed_activation_digest(package)
+    path = joinpath(package, "systemd", "pipewireao-session@.service")
+    isfile(lstat(path)) || throw(ArgumentError("site qualification requires an installed service: $path"))
+    text = open(io -> String(read(io, D.MAX_CONFIG_BYTES + 1)), path)
+    ncodeunits(text) <= D.MAX_CONFIG_BYTES || throw(ArgumentError("installed service exceeds size bound"))
+    key = PipeWireAORTC.SessionLaunch.ACTIVATION_ENV
+    bindings = collect(eachmatch(Regex("(?m)^Environment=\"$key=([0-9a-f]{64})\"\$"), text))
+    length(bindings) == 1 || throw(ArgumentError("expected one installed RTC activation digest in $path"))
+    return only(only(bindings).captures)
+end
+
+function qualification_graphs(document)
+    haskey(document, "graph-manifest") || return nothing
+    launch = PipeWireAORTC.SessionLaunch
+    graphs = launch.sealed_graph_document(document["graph-manifest"], document["graph-manifest-sha256"])
+    launch.verify_graph_assets!(graphs["assets"], graphs["asset-sha256"])
+    return graphs
+end
+
+function qualify_graphs!(document, digest, project; settings)
+    startup = PipeWireAORTC.GraphStartup
+    owners = startup.qualification_owners(document)
+    isempty(owners) && return nothing
+    package = document["package"]
+    graphs = qualification_graphs(document)
+    if graphs === nothing
+        startup.precompile!(document["julia"], package, project, owners; settings)
+    else
+        for owner in owners
+            entry = graphs["owners"][owner["role"]]
+            env = entry["environment"]
+            graph_settings = Dict{String,String}(
+                key => env[key] for key in ("JULIA_DEPOT_PATH", "JULIA_CPU_TARGET") if haskey(env, key)
+            )
+            startup.precompile!(first(entry["argv"]), graphs["package"], project, [owner]; settings = graph_settings)
+        end
+    end
+    sealed = PipeWireAORTC.SessionAdmission.sealed_activation_document(package, digest)
+    qualification_graphs(sealed)
+    startup.record_site_qualification!(package, digest, project, owners)
+    return nothing
+end
+
+function qualify_installation!(installation, site_runtime, project)
+    package = realpath(installation)
+    digest = installed_activation_digest(package)
+    document = PipeWireAORTC.SessionAdmission.sealed_activation_document(package, digest)
+    root = PipeWireAORTC.SiteRuntime.canonical_root(site_runtime)
+    get(document, "site-runtime", nothing) == root ||
+        throw(ArgumentError("installation $package does not follow site runtime $root"))
+    instrument = document["instrument-project"] ? joinpath(document["project"], "Project.toml") : nothing
+    PipeWireAORTC.SiteRuntime.validate_project(root, project, instrument)
+    prefix = document["prefix"]
+    external = haskey(document, "direct-socket") ? (; socket = document["direct-socket"]) : nothing
+    settings = cache_environment(document["profile"]["session-runtime"]["environment"], package, prefix, external)
+    julia = document["julia"]
+    prepare_site_runtime(project; julia, settings, prefix, direct = haskey(document, "config"))
+    return qualify_graphs!(document, digest, project; settings)
 end
 
 function prepare_package_cache(julia, project; settings = Dict{String,String}(), direct = false)
@@ -716,8 +807,7 @@ function finish_install(
     end
     template = resolved_unit_template(project)
     if site_runtime !== nothing
-        isfile(joinpath(resolved_package(project), "src", "deployment", "site_runtime.jl")) &&
-            occursin(INSTALLED_COMMAND, template) && occursin("@LAUNCHER@ request-stop ", template) ||
+        occursin(INSTALLED_COMMAND, template) && occursin("@LAUNCHER@ request-stop ", template) ||
             throw(ArgumentError("selected RTC does not support site runtime activation"))
     end
     validated_image = if sysimage !== nothing
@@ -767,13 +857,23 @@ function finish_install(
     mkpath(systemd)
     referenced = graph_installation === nothing ? nothing :
         launch.reference_persistent_graphs(graph_installation, destination, prefix, installed_spec, external; site_runtime)
-    # An existing graph service has already qualified its declared inputs.
+    startup = PipeWireAORTC.GraphStartup
+    # A site release qualifies referenced graphs against the equivalent sealed
+    # inputs checked above, even when reusing their service definitions.
     prepare_owners = filter(installed_spec["owners"]) do owner
         role = owner["role"]
-        !haskey(external_owners, role) && (referenced === nothing || !haskey(referenced.owners, role))
+        if site_runtime !== nothing && haskey(external_owners, role) && startup.requires_qualification(owner)
+            throw(ArgumentError("site graph $role requires calibrated qualification; bind its installed inputs with --graph-installation"))
+        end
+        !haskey(external_owners, role) &&
+            (referenced === nothing || !haskey(referenced.owners, role) ||
+                (site_runtime !== nothing && startup.requires_qualification(owner)))
     end
-    # Graph preparation validates controller recovery before the optical image build.
-    PipeWireAORTC.GraphStartup.precompile!(julia, destination, project, prepare_owners)
+    qualification = site_runtime === nothing ? empty(prepare_owners) :
+        filter(startup.requires_qualification, prepare_owners)
+    # Run site qualification after sealing so the receipt binds the measured inputs.
+    warmup = site_runtime === nothing ? prepare_owners : filter(!startup.requires_qualification, prepare_owners)
+    startup.precompile!(julia, destination, project, warmup)
     if external === nothing
         owners = filter(!D.uses_external_stream, installed_spec["owners"])
         PipeWireAORTC.HILStartup.install!(project, destination, owners, prefix)
@@ -801,6 +901,8 @@ function finish_install(
     end
     service_launcher = launcher
     if site_runtime !== nothing
+        settings = cache_environment(installed_spec["session-runtime"]["environment"], destination, prefix, external)
+        prepare_site_runtime(project; julia, settings, prefix, direct = direct !== nothing)
         service_launcher = install_service_launcher!(launcher, site_service_launcher(julia, project))
     elseif installed_cache
         strict_script = installed_launcher(
@@ -816,8 +918,15 @@ function finish_install(
         install_activation!(
             destination, prefix, julia, environment, service_launcher, installed_spec, commit;
             sysimage, validated_image, direct, installed_cache = installed_cache && site_runtime === nothing,
-            site_runtime, instrument_project,
+            site_runtime, instrument_project, installed_site_project = project,
+            qualification_owners = sort!([owner["role"] for owner in qualification]),
+            site_graphs = direct === nothing ? persistent : nothing,
         ) : nothing
+    if !isempty(qualification)
+        activation === nothing && throw(ArgumentError("site graph qualification requires an installed RTC activation"))
+        document = PipeWireAORTC.SessionAdmission.sealed_activation_document(destination, activation.digest)
+        qualify_graphs!(document, activation.digest, project; settings)
+    end
     unit = installed_unit(
         template, installed_spec;
         launcher = service_launcher, package = destination, prefix, executable, external,

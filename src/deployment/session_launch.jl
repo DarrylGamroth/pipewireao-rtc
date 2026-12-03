@@ -76,35 +76,62 @@ function installed_owner_service_unit(role, argv, env, cwd, placement; site_envi
     return unit * site_environment * "\n"
 end
 
-function bind_owner_project!(argv, sealed_project, site_project, julia, cwd)
-    executable = first(argv)
+function julia_executable(executable, julia)
     resolved = isfile(executable) ? realpath(executable) : executable
-    (resolved == julia || basename(resolved) == "julia" || basename(executable) == "julia") || return nothing
+    return resolved == julia || basename(resolved) == "julia" || basename(executable) == "julia"
+end
+
+function julia_owner_options(argv; strict = false)
     position = 2
-    project_index = nothing
+    projects = Int[]
+    evaluations = String[]
     while position <= length(argv)
         argument = argv[position]
         (argument in ("-", "--", "--module") || startswith(argument, "-m") ||
-            startswith(argument, "--module=") ||
-            !startswith(argument, "-")) && break
-        if argument == "--project" || startswith(argument, "--project=")
-            project_index = position
+            startswith(argument, "--module=") || !startswith(argument, "-")) && break
+        if startswith(argument, "--project=") || (!strict && argument == "--project")
+            push!(projects, position)
+        elseif argument in ("-e", "--eval", "-E", "--print")
+            position < length(argv) || return nothing
+            position += 1
+            push!(evaluations, argv[position])
+            if strict
+                # Require the declared entry boundary before interpreting any owner's payload.
+                get(argv, position + 1, "--") == "--" || return nothing
+                break
+            end
+        elseif argument in ("-L", "--load", "-J", "--sysimage", "-H", "--home", "-t",
+            "--threads", "-p", "--procs", "-C", "--cpu-target", "--machine-file")
+            position < length(argv) || return nothing
+            position += 1
+        elseif strict && !occursin(
+            r"\A(?:-q|-O[0-3]|--(?:startup-file|history-file|compiled-modules|pkgimages|threads|gcthreads|sysimage|cpu-target)=.+)\z",
+            argument,
+        )
+            return nothing
         end
-        # The next word is an option value even if it starts with a dash.
-        position += argument in ("-e", "--eval", "-E", "--print", "-L", "--load",
-            "-J", "--sysimage", "-H", "--home", "-t", "--threads", "-p", "--procs",
-            "-C", "--cpu-target", "--machine-file") ? 2 : 1
+        position += 1
     end
-    project_index === nothing && return nothing
-    argument = argv[project_index]
-    startswith(argument, "--project=") || return nothing
-    project = argument[11:end]
-    (isempty(project) || startswith(project, '@')) && return nothing
+    return (; projects, evaluations)
+end
+
+function uses_application_project(project, sealed_project, cwd)
+    (isempty(project) || startswith(project, '@')) && return false
     project = joinpath(cwd, project)
     if basename(project) == "Project.toml" && isfile(project)
         project = dirname(realpath(project))
     end
-    if project == sealed_project || (isdir(project) && realpath(project) == sealed_project)
+    return project == sealed_project || (isdir(project) && realpath(project) == sealed_project)
+end
+
+function bind_owner_project!(argv, sealed_project, site_project, julia, cwd)
+    julia_executable(first(argv), julia) || return nothing
+    options = julia_owner_options(argv)
+    (options === nothing || isempty(options.projects)) && return nothing
+    project_index = last(options.projects)
+    argument = argv[project_index]
+    startswith(argument, "--project=") || return nothing
+    if uses_application_project(argument[11:end], sealed_project, cwd)
         argv[project_index] = "--project=" * site_project
     end
     return nothing
@@ -834,7 +861,11 @@ function prepare!(
             verify_external_core(request.prefix, remote, S.pid(core), client_env)
         end
 
-        hil_startup = external === nothing ? PipeWireAORTC.HILStartup.interface(project) : nothing
+        # The optional optical startup image has its own install-time Manifest.
+        # It can supplement only the release against which it was built.
+        use_optical_image = external === nothing &&
+            (site_project === nothing || site_project == activation["installed-site-project"])
+        hil_startup = use_optical_image ? PipeWireAORTC.HILStartup.interface(project) : nothing
         function install_owner!(owner)
             role = owner["role"]
             env = owner_environment(paths, spec, bindings, runtime, role)
