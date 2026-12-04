@@ -347,9 +347,11 @@ end
         # application cache is only used to load the prepared package images.
         cold_application(relocated, "using Pkg; Pkg.instantiate()")
         code = """
-        using Pkg
         using PipeWireAORTC
         P = PipeWireAORTC
+        # Pkg.dependencies() also records Manifest usage in the first depot.
+        @assert popfirst!(DEPOT_PATH) == joinpath(ARGS[1], P.ScienceExport.RTC_CACHE_DIRECTORY)
+        using Pkg
         @assert Base.active_project() == joinpath(ARGS[1], "Project.toml")
         @assert Base.pkgversion(P) == VersionNumber(ARGS[2])
         dependency = Pkg.dependencies()[Base.PkgId(P).uuid]
