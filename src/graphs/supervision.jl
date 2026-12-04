@@ -71,7 +71,7 @@ function supervision_condition(entry::AbstractDict)
     output = entry["output"]
     supervision_output(output) || throw(ArgumentError("invalid supervision output name"))
     schema = entry["schema"]
-    schema == Schemas.identifier("pdm_constraint_feedback") || throw(
+    schema in CorrectionSupervision.FEEDBACK_SCHEMAS || throw(
         ArgumentError("supervision requires the declared PDM constraint-feedback schema"),
     )
     enabled = get(entry, "enabled", true)

@@ -49,6 +49,16 @@ requested_pdm_command:
   id: "pipewireao/requested-pdm-command-f32/1"
   element_type: "Float32"
   wire_type: "F32_LE"
+requested_pdm_command_opd_m:
+  id: "pipewireao/requested-pdm-command-opd-m-f32/1"
+  element_type: "Float32"
+  wire_type: "F32_LE"
+  frame_encoding: "float32"
+requested_native_pdm_command:
+  id: "pipewireao/requested-native-pdm-command-f32/1"
+  element_type: "Float32"
+  wire_type: "F32_LE"
+  frame_encoding: "float32"
 pdm_system_flat:
   id: "pipewireao/pdm-system-flat-f32/1"
   element_type: "Float32"
@@ -85,6 +95,16 @@ pdm_constraint_feedback:
   id: "pipewireao/pdm-constraint-feedback-f32/1"
   element_type: "Float32"
   wire_type: "F32_LE"
+pdm_constraint_feedback_opd_m:
+  id: "pipewireao/pdm-constraint-feedback-opd-m-f32/1"
+  element_type: "Float32"
+  wire_type: "F32_LE"
+  frame_encoding: "float32"
+native_pdm_constraint_feedback:
+  id: "pipewireao/native-pdm-constraint-feedback-f32/1"
+  element_type: "Float32"
+  wire_type: "F32_LE"
+  frame_encoding: "float32"
 vdm_constraint_feedback:
   id: "pipewireao/vdm-constraint-feedback-f32/1"
   element_type: "Float32"

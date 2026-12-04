@@ -29,6 +29,11 @@ condition(; kwargs...) = merge(
         @test only(parsed).configuration.action === :monitor_only
         @test only(parsed).configuration.persistence_ns == 1_000_000_000
         @test only(parsed).tolerance == 0
+
+        for key in ("pdm_constraint_feedback_opd_m", "native_pdm_constraint_feedback")
+            write_condition(condition(; schema = Dict("\$ref" => "/schemas/$key/id")))
+            @test only(Owner.read_supervision(path)).schema == PipeWireAORTC.Schemas.identifier(key)
+        end
         for (field, value) in (
             (:output, "bad/name"),
             (:schema, "pipewireao/controller-command-f32/1"),

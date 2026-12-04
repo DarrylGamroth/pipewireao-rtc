@@ -18,6 +18,10 @@ by the source, and managed instrument runs use installed services. New
 instrument capabilities belong in the shared runtimes and their declared
 contracts. [Instrument boundary review](reviews/20261204-instrument-boundary/REVIEW.md)
 
+Correction supervision admits physical mirror feedback in micrometres of OPD,
+metres of OPD, or native actuator units. The declared schema must match the
+prepared graph exactly, and the tolerance uses that schema's units.
+
 Julia and Rust ran the deployed SPIDERS camera branches through one shared controller. Both preserved every published valid event in the five-run replay. Each backend met the 10 ms slot interval in its lower-load run and exceeded it under heavier load. Installed use requires the paired transport and Rust fixes.
 [Deployed SPIDERS CPU timing](validation/deployed-spiders-arrivals-20261203/README.md)
 
