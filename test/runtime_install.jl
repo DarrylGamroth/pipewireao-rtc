@@ -65,7 +65,7 @@ end
         # covers dependency installation and relocation, not owner readiness.
         owner = Dict(
             "role" => "simulator",
-            "instrument" => "classic",
+            "instrument" => 42017,
             "control-protocol" => "pipewireao.rtc.calibration-lifecycle/1",
             "control-node" => "install-source",
             "environment" => Dict(),
@@ -76,7 +76,7 @@ end
                 "--control-instance",
                 "@SOURCE_OWNER_INSTANCE@",
                 "--profile",
-                "classic",
+                "42017",
                 "--remote",
                 "@RUNTIME@/@REMOTE@",
             ],

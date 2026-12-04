@@ -59,16 +59,15 @@ git-tree-sha1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         @test occursin("child unobserved", cohort["julia"]["scope"])
         @test occursin("not child loaded-code hashes", cohort["harness"]["scope"])
         @test readdir(prefix) == String[] # No retired prefix policy/library is read.
-        unexpected = joinpath(application, "rtc", "obsolete-policy.asset")
+        unexpected = joinpath(application, "rtc", "bin", "obsolete-policy.asset")
         write(unexpected, "outside the generated launcher closure\n")
         @test_throws ArgumentError runtime_cohort(application, spec, prefix)
         rm(unexpected)
 
-        for (file, exception) in
-            zip(files, (ArgumentError, D.DeploymentError, D.DeploymentError))
+        for file in files
             altered = deepcopy(spec)
             altered["artifacts"][file] = "unsealed"
-            @test_throws exception runtime_cohort(application, altered, prefix)
+            @test_throws ArgumentError runtime_cohort(application, altered, prefix)
         end
         retired = deepcopy(spec)
         retired["session-runtime"]["argv"][1] = "@PREFIX@/bin/wireplumber"
@@ -204,13 +203,13 @@ end
     @test qualification_source(aos)["control-node"] == "simulator-wfs"
     @test startup_budget(aos) == 1030
     @test startup_budget(Dict()) == 430
-    for instrument in ("classic", "copper")
+    for instrument in ("classic", "copper", 42017)
         calibration = deepcopy(aos)
-        calibration["owners"][1] = Dict(
+        calibration["owners"] = [Dict{String,Any}(
             "role" => "simulator",
             "control-protocol" => "pipewireao.rtc.calibration-lifecycle/1",
             "instrument" => instrument,
-        )
+        )]
         @test qualification_source(calibration)["instrument"] == instrument
     end
     invalid = deepcopy(aos)

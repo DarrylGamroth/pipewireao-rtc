@@ -341,7 +341,7 @@ function validate_acquisition_arguments(owner)
     for (flag, value) in (
         ("--control-node", owner["control-node"]),
         ("--control-instance", "@SOURCE_OWNER_INSTANCE@"),
-        ("--profile", owner["instrument"]),
+        ("--profile", string(owner["instrument"])),
         ("--remote", "@RUNTIME@/@REMOTE@"),
     )
         indices = findall(==(flag), argv)
@@ -1450,7 +1450,7 @@ function validate_external_owner!(owner::AbstractDict, source_role, auxiliary, r
         )
         require(
             AcquisitionLifecycleCodec.declared_instrument(get(owner, "instrument", nothing)) !== nothing,
-            "native acquisition requires an instrument declared by its lifecycle protocol",
+            "native acquisition requires a declared instrument ID",
         )
         node = get(owner, "control-node", nothing)
         require(

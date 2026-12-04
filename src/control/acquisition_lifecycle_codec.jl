@@ -49,17 +49,43 @@ Client.capability_names(
 )
 
 @enum ColdLifecycle::UInt32 Preparing = 1 Prepared = 2 Connected = 3 Fault = 4 Stopped = 5
-@enum Instrument::UInt32 Classic = 1 Copper = 2
 
-function declared_instrument(value; allow_wire_value = false)
-    for instrument in instances(Instrument)
-        name = string(instrument)
-        isequal(value, lowercase(name)) && return instrument
-        if allow_wire_value && (isequal(value, name) || isequal(value, UInt32(instrument)))
-            return instrument
-        end
+valid_instrument_id(value::Integer) = !(value isa Bool) && 0 < value <= typemax(UInt32)
+
+"""Instrument identity from the source declaration and its SPA Id snapshot."""
+struct Instrument
+    id::UInt32
+    function Instrument(value::Integer)
+        valid_instrument_id(value) ||
+            throw(ArgumentError("acquisition instrument ID must be a positive UInt32 value"))
+        return new(UInt32(value))
     end
-    return nothing
+end
+
+Base.UInt32(instrument::Instrument) = instrument.id
+Base.Int(instrument::Instrument) = Int(instrument.id)
+
+# Retain the published wire IDs and names of the original two declarations.
+const Classic = Instrument(1)
+const Copper = Instrument(2)
+const LEGACY_INSTRUMENT_NAMES = ("Classic", "Copper")
+Base.show(io::IO, instrument::Instrument) = print(
+    io, instrument.id <= length(LEGACY_INSTRUMENT_NAMES) ?
+        LEGACY_INSTRUMENT_NAMES[instrument.id] : instrument.id
+)
+
+declared_instrument(value; allow_wire_value = false) = nothing
+declared_instrument(value::Instrument; allow_wire_value = false) = value
+declared_instrument(value::Integer; allow_wire_value = false) =
+    valid_instrument_id(value) ? Instrument(value) : nothing
+function declared_instrument(value::AbstractString; allow_wire_value = false)
+    for (id, name) in pairs(LEGACY_INSTRUMENT_NAMES)
+        (value == lowercase(name) || (allow_wire_value && value == name)) &&
+            return Instrument(id)
+    end
+    allow_wire_value || return nothing
+    id = tryparse(UInt32, value)
+    return id !== nothing && id != 0 && string(id) == value ? Instrument(id) : nothing
 end
 
 struct LifecycleCommand{O} end
@@ -276,7 +302,7 @@ end
 function _decode_snapshot(profile::Profile, lifecycle::ColdLifecycle, pod)
     f = _arity(_fields(pod), 9)
     snapshot = Snapshot(
-        _enum(Instrument, f[1]),
+        Instrument(_id(f[1])),
         _optional(f[2], _decode_cursor),
         _optional(f[3], _decode_cursor),
         _bool(f[4]),

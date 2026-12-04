@@ -186,6 +186,13 @@ function owner_record(role, declaration, records, bindings)
         ("control-protocol", "control-node", "bootstrap-protocol", "bootstrap-node")
         haskey(declaration, field) && (record[field] = declaration[field])
     end
+    if D.uses_acquisition_protocol(declaration)
+        instrument = PipeWireAORTC.AcquisitionLifecycleCodec.declared_instrument(
+            get(declaration, "instrument", nothing)
+        )
+        instrument === nothing && fail("acquisition owner requires a declared instrument ID")
+        record["instrument"] = UInt32(instrument)
+    end
     if haskey(declaration, "bootstrap-node")
         key = "BOOTSTRAP_INSTANCE_" * replace(uppercase(role), "-" => "_")
         record["bootstrap-instance"] = string(positive_instance(bindings, key))

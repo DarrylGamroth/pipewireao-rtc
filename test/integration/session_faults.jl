@@ -433,8 +433,9 @@ function qualification_source(spec)
     source = only(filter(x -> x["role"] == spec["source-owner"], spec["owners"]))
     protocol = get(source, "control-protocol", nothing)
     if protocol == "pipewireao.rtc.calibration-lifecycle/1"
-        get(source, "instrument", nothing) in ("classic", "copper") ||
-            error("unsupported source instrument")
+        PipeWireAORTC.AcquisitionLifecycleCodec.declared_instrument(
+            get(source, "instrument", nothing)
+        ) !== nothing || error("invalid source instrument ID")
     elseif protocol == "pipewireao.source-control/1"
         get(source, "control-node", nothing) isa String ||
             error("native source has no control node")

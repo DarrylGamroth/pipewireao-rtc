@@ -24,7 +24,7 @@ const BC = OwnerBootstrapCodec
 const AC = AcquisitionLifecycleCodec
 
 @testset "Native acquisition declarations follow the wire protocol identifiers" begin
-    for instrument in instances(AC.Instrument)
+    for instrument in (AC.Classic, AC.Copper)
         name = string(instrument)
         @test AC.declared_instrument(lowercase(name)) === instrument
         @test AC.declared_instrument(name) === nothing
@@ -33,6 +33,14 @@ const AC = AcquisitionLifecycleCodec
     end
     @test AC.declared_instrument("instrument") === nothing
     @test AC.declared_instrument(nothing; allow_wire_value = true) === nothing
+    @test AC.declared_instrument(42017) === AC.Instrument(42017)
+    @test AC.declared_instrument("42017"; allow_wire_value = true) === AC.Instrument(42017)
+    @test AC.declared_instrument("42017") === nothing
+    for invalid in (0, -1, true, 42017.0, Int64(typemax(UInt32)) + 1)
+        @test AC.declared_instrument(invalid) === nothing
+    end
+    @test_throws ArgumentError AC.Instrument(0)
+    @test_throws ArgumentError AC.Instrument(true)
 end
 const IDENTITY = CC.ControllerIdentity(UInt32(7), UInt64(11), Int64(13))
 struct Group

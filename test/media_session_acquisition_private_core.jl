@@ -8,6 +8,7 @@ const Acquisition = PipeWireAORTC.AcquisitionLifecycleCodec
 const Endpoint = PipeWireAORTC.ControlEndpoint
 const Client = PipeWireAORTC.ControlClient
 const PROFILE = Acquisition.CALIBRATION_PROFILE
+const INSTRUMENT_ID = 42017
 const SOURCE_INSTANCE = Int64(17)
 const OBSERVATION_TIMEOUT_SECONDS = 10.0
 const POLL_SECONDS = 0.001
@@ -17,7 +18,7 @@ const SHUTDOWN_OPERATION = Client.operation_id(
     PROFILE, Acquisition.LifecycleCommand(:shutdown)
 )
 const INITIAL = Acquisition.Snapshot(
-    Acquisition.Classic, nothing, nothing, false, false, "initial", false, false, nothing
+    Acquisition.Instrument(INSTRUMENT_ID), nothing, nothing, false, false, "initial", false, false, nothing
 )
 
 include("control_private_core.jl")
@@ -80,7 +81,7 @@ function check_initial_quit(
                 "pid" => getpid(),
                 "control-protocol" => "pipewireao.rtc.calibration-lifecycle/1",
                 "control-instance" => string(SOURCE_INSTANCE),
-                "instrument" => "classic",
+                "instrument" => INSTRUMENT_ID,
             ),
             "session" => Dict(
                 "sources" => [],
@@ -117,6 +118,7 @@ function check_initial_quit(
             sleep(POLL_SECONDS)
         end
         @test only(session.sources).previous === nothing
+        @test only(session.sources).instrument === Acquisition.Instrument(INSTRUMENT_ID)
         @test session.machine.lifecycle == PipeWireAORTC.RunnerCodec.Configuring
 
         # The ten-second harness bound reports failures; the production machine

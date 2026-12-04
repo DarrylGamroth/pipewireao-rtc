@@ -70,6 +70,17 @@ using PipeWireAORTC: SessionConfiguration
     @test !haskey(policy, "journal.path")
     @test !haskey(policy["properties"], "pipewireao.rtc.session.journal")
 
+    acquisition = merge(first(spec["owners"]), Dict(
+        "control-protocol" => "pipewireao.rtc.calibration-lifecycle/1",
+        "instrument" => 42017,
+    ))
+    rendered = SessionConfiguration.session_configuration(
+        merge(spec, Dict("owners" => [acquisition])), session, bindings, records;
+        node_owners = mapping,
+    )["pipewireao.session"]
+    @test rendered["source"]["instrument"] === UInt32(42017)
+    @test only(rendered["owners"])["instrument"] === UInt32(42017)
+
     mktempdir() do directory
         for setting in (:path, :property)
             stale = deepcopy(configuration)

@@ -18,6 +18,9 @@ ps(fields...) = SPA.Struct(Pod[fields...])
 id(value) = Pod(SPA.Id(UInt32(value)))
 
 @testset "native acquisition lifecycle profiles" begin
+    @test UInt32(Codec.Classic) == 1
+    @test UInt32(Codec.Copper) == 2
+    @test Int(Codec.Classic) == 1 && Int(Codec.Copper) == 2
     @test "held" in Codec._phases(Codec.CALIBRATION_PROFILE)
     @test !("held" in Codec._phases(Codec.CORRECTION_PROFILE))
     @test "correcting" in Codec._phases(Codec.CORRECTION_PROFILE)
@@ -50,8 +53,9 @@ id(value) = Pod(SPA.Id(UInt32(value)))
         report_cursor = Codec.AcquisitionCursor(
             UInt64(1) << 63, typemax(UInt64), UInt64(1) << 63, typemax(UInt64)
         )
+        instrument = Codec.Instrument(typemax(UInt32))
         snapshot = Codec.Snapshot(
-            Codec.Copper, cursor, report_cursor, false, true, phase, true, false, window
+            instrument, cursor, report_cursor, false, true, phase, true, false, window
         )
         for (op, name) in enumerate((:status, :pause, :resume, :reset, :connect, :shutdown))
             command = Codec.LifecycleCommand(name)
@@ -65,6 +69,7 @@ id(value) = Pod(SPA.Id(UInt32(value)))
             @test sizeof(completion) <= 64 * 1024
             decoded = Client.decode_completion(profile, completion)
             @test decoded.header.operation == UInt32(op)
+            @test decoded.snapshot.instrument === instrument
             @test decoded.snapshot.cursor == cursor
             @test decoded.snapshot.report_cursor == report_cursor
             @test decoded.snapshot.window == window
@@ -258,7 +263,7 @@ id(value) = Pod(SPA.Id(UInt32(value)))
     )
     for (index, replacement) in (
         (1, Pod(Int32(1))),
-        (1, id(99)),
+        (1, id(0)),
         (4, Pod(Int32(0))),
         (6, Pod("x"^65)),
         (9, Pod(Int64(1))),

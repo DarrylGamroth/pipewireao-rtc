@@ -464,7 +464,7 @@ end
             directory,
             daemon,
             Codec.CALIBRATION_PROFILE,
-            Codec.Classic,
+            Codec.Instrument(42017),
             "calibration",
         )
         run_stub_profile(
