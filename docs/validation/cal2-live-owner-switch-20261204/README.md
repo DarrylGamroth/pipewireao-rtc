@@ -33,3 +33,21 @@ The local benchmark archive `cal2-live-owner-switch-20261204.tar.zst` retains
 the session and graph digests, negotiated formats, calibration readbacks,
 capture payloads and process receipts. Its SHA-256 is
 `d929ffc21f8a556ec40d356d09aeea4a57c2da6ae28bdb767c47533e703f4884`.
+
+## Simulator 0.3.33 replay
+
+A second switch passed with camera inputs from the registered
+AdaptiveOpticsSim 0.3.33 release. The fitted optical model produced
+the base fringed and unfringed images from a stepped pupil. The
+32-exposure test replayed those frames and their prescribed pixel
+translations through the same authored graph and fitted calibration
+on a private core. Priming used the calibrated flat pair.
+
+All three owners again admitted 11 Links, published 29 exposures,
+withheld 1, 17 and 18 and retired all Links on Quit. The two Julia
+captures agreed bit for bit. The maximum Julia–Rust differences
+were 1.55 × 10⁻¹⁵ m OPD in demanded commands and 1.78 × 10⁻¹⁵ m OPD
+in constraint feedback. The archive
+`cal2-live-owner-switch-aos033-20261204.tar.zst` records the raw payloads,
+bindings digests, simulator source tree and receipts. Its SHA-256 is
+`74bb6ba2f2af2c8e3f5d7ff8a191a5cd0c133154cd4d3db55ebbb5afc9b346e3`.
