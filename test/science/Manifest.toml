@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "c81112fcb5ef765aecd34835e3ecef90a44a8dee"
+project_hash = "af2f05c8fb8dfc5bf47e1523eef3adc838c7c103"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -69,10 +69,10 @@ version = "0.17.7"
 
 [[deps.AdaptiveOpticsSim]]
 deps = ["AbstractFFTs", "AdaptiveOpticsCalibration", "FFTW", "FixedSizeArrays", "ForwardDiff", "Interpolations", "KernelAbstractions", "LinearAlgebra", "Logging", "Random", "SHA", "SparseArrays", "SpecialFunctions", "Statistics"]
-git-tree-sha1 = "9f3d82fc0d16a66214ded77c8923b74d22f5caa4"
+git-tree-sha1 = "31e5a956493dc374fb364b27efa8a151749061e1"
 registries = "DarrylGamrothRegistry"
 uuid = "002fb5eb-ad68-44a0-adbe-b299bfc2febc"
-version = "0.3.32"
+version = "0.3.33"
 
     [deps.AdaptiveOpticsSim.extensions]
     AdaptiveOpticsSimAMDGPUExt = "AMDGPU"

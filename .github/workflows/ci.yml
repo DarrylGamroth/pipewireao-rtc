@@ -133,6 +133,10 @@ jobs:
         run: echo "JULIA_DEPOT_PATH=$RUNNER_TEMP/rtc-science-depot:" >> "$GITHUB_ENV"
       - name: Instantiate science dependencies in the disposable runner
         run: bash .github/instantiate_science.sh
+      - name: Test the released graph-owner dependencies
+        run: |
+          julia --startup-file=no --project=test/graph -e 'using Pkg; Pkg.instantiate()'
+          julia --startup-file=no --threads=3,0 --project=test/graph test/science/runtests.jl graph_owner
       - name: Test optical export and calibration on CPU
         run: julia --startup-file=no --code-coverage=@ --threads=4,0 --project=test/science test/science/runtests.jl cold
       - name: Test live calibration, metadata and analysis on private cores

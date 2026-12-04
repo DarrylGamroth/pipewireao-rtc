@@ -14,6 +14,7 @@ command arrays. FGN and FilterGraphs execute the instrument's scientific graphs.
 | Prepare and validate a calibration bundle | [Bundle and method usage](CALIBRATION_METHOD_USAGE.md) and [live acquisition](JULIA_CALIBRATION_ACQUISITION.md) |
 | Change a protocol or the scientific ownership boundary | [Architecture decisions](architecture.md), [operating requirements](operations.md) and [control envelope](CONTROL_ENVELOPE.md) |
 | Run software or private-core checks | [Validation commands](../AGENTS.md#validation) and [integration checks](../test/integration/README.md) |
+| Select the released CPU graph backends for the RTC | [Graph-owner environment and Rust bundle](../test/graph/README.md) |
 | Find outstanding work or reproduce a measurement | [Current roadmap](roadmap.md#current-work) and [verification records](EVIDENCE_INDEX.md) |
 
 The architecture and operating contract define the `RTC-ARCH-*` and
