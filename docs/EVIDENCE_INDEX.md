@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Do the fitted CAL2 CPU backends agree on mirror command units, clipping, feedback and rejection? | [CAL2 mirror-command replay](validation/cal2-mirror-command-replay-20261203/README.md) |
 | Can the deployed SPIDERS cameras independently step one controller through Julia or Rust, and how often do commands arrive within 10 ms? | [Shared RTC session, command accuracy and 100 Hz timing](validation/deployed-spiders-arrivals-20261203/README.md) |
 | Can both CPU backends reproduce the deployed SPIDERS SCC and ML-LLOWFS setpoints and recover from rejected camera events? | [Deployed SPIDERS sensor-to-setpoint replay](validation/deployed-spiders-cpu-20261202/README.md) |
 | Do the fitted CAL2 CPU owners keep up at 100 Hz with rolling rejection and live calibration replacement? | [Paced Julia and Rust replay](validation/paced-cpu-owners-20261202/README.md) |

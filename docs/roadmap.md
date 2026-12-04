@@ -19,7 +19,8 @@ The fitted full-mask CAL2 SCC graph ran under Julia and the candidate native
 host with the Rust bundle. Both owners negotiated the deployed 100 Hz data
 format, adopted the fitted calibrations and recovered from rejected samples.
 Installed deployments need the updated host and bundle for this behavior.
-[CPU graph verification](validation/shared-cpu-graph-20261202/README.md)
+[CPU graph verification](validation/shared-cpu-graph-20261202/README.md) ·
+[Mirror-command parity on public main](validation/cal2-mirror-command-replay-20261203/README.md)
 
 The shared repairs cover camera-specific priming, frozen calibration bytes,
 Stop during a group mutation, controller capacity, the science dependency
