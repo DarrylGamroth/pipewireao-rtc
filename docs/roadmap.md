@@ -12,6 +12,11 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### Shared RTC review
 
+The instrument boundary review identified Copper's separate simulator loop,
+the SPIDERS preview package and the fixed instrument identities in acquisition
+lifecycle v1. New instrument capabilities belong in the shared runtimes and
+their declared contracts. [Instrument boundary review](reviews/20261204-instrument-boundary/REVIEW.md)
+
 Julia and Rust ran the deployed SPIDERS camera branches through one shared controller. Both preserved every published valid event in the five-run replay. Each backend met the 10 ms slot interval in its lower-load run and exceeded it under heavier load. Installed use requires the paired transport and Rust fixes.
 [Deployed SPIDERS CPU timing](validation/deployed-spiders-arrivals-20261203/README.md)
 

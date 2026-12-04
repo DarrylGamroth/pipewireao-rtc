@@ -17,6 +17,16 @@
 
 ## Ownership
 
+- PipeWireAORTC is one instrument-independent RTC runtime. Every instrument
+  uses the same deployment, admission, state machine, controls and shutdown
+  paths. Instrument YAML, graph declarations and calibration assets select
+  the behavior. Names identify declared objects and must never select
+  implementation branches, hard-coded dimensions or default control policy.
+- Add capabilities through shared, validated contracts. Keep reusable
+  scientific algorithms in their owning packages. Do not add an
+  instrument-specific runner, simulator loop, controller package, startup
+  image, service lifecycle or runtime dependency. Instrument-specific tests
+  may qualify real profiles through the same public interfaces.
 - This repository owns the non-actuating development RTC. Under RTC-ARCH-026,
   [MediaSession](src/media_session/MediaSession.jl) is the sole application
   authority for lifecycle, exact admission, declared PipeWire Links and
