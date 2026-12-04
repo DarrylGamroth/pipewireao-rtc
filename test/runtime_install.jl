@@ -14,16 +14,12 @@ file_hashes(root) = Dict(
     (directory, _, names) in walkdir(root) for name in names
 )
 
-function cold_application(project, code, arguments = String[])
+function cold_application(project, code, arguments = String[]; installed_cache = false)
+    command = E.rtc_command(
+        Base.julia_cmd().exec[1], project; installed_cache, entrypoint = code,
+    )
     result = P.Common.run_checked(
-        [
-            Base.julia_cmd().exec[1],
-            "--startup-file=no",
-            "--project=" * project,
-            "-e",
-            code,
-            arguments...,
-        ];
+        [command; arguments];
         env = Dict("JULIA_LOAD_PATH" => "@:@stdlib", "JULIA_PKG_PRECOMPILE_AUTO" => "0"),
         timeout = 180,
     )
@@ -65,7 +61,7 @@ end
         # covers dependency installation and relocation, not owner readiness.
         owner = Dict(
             "role" => "simulator",
-            "instrument" => "classic",
+            "instrument" => 42017,
             "control-protocol" => "pipewireao.rtc.calibration-lifecycle/1",
             "control-node" => "install-source",
             "environment" => Dict(),
@@ -76,7 +72,7 @@ end
                 "--control-instance",
                 "@SOURCE_OWNER_INSTANCE@",
                 "--profile",
-                "classic",
+                "42017",
                 "--remote",
                 "@RUNTIME@/@REMOTE@",
             ],
@@ -328,24 +324,34 @@ end
             inventory
         @test all(isnothing, values(inventory))
         @test read(joinpath(destination, "session.conf")) == read(session)
+        started = time_ns()
         launcher = P.Common.run_checked(
             [
                 joinpath(destination, "bin/pipewireao-rtc-session"),
                 "unknown-install-selector-command",
             ];
-            env = Dict("JULIA_LOAD_PATH" => "@:@stdlib"),
+            env = Dict("JULIA_LOAD_PATH" => "@:@stdlib", "JULIA_DEBUG" => "loading"),
             timeout = 180,
         )
+        @info "First installed operator CLI invocation" seconds = (time_ns() - started) / 1e9
         @test launcher.returncode != 0
         @test occursin("unknown one-shot RTC command", launcher.stderr)
+        cache = joinpath(destination, E.RTC_CACHE_DIRECTORY, "compiled",
+            "v$(VERSION.major).$(VERSION.minor)", "PipeWireAORTC")
+        @test any(line -> occursin("Loading object cache file", line) && occursin(cache, line),
+            eachsplit(launcher.stderr, '\n'))
         installed = file_hashes(destination)
         relocated = joinpath(directory, "relocated application")
         mv(destination, relocated)
+        # Keep Pkg's Manifest usage records in the user depot. The relocated
+        # application cache is only used to load the prepared package images.
+        cold_application(relocated, "using Pkg; Pkg.instantiate()")
         code = """
-        using Pkg
-        Pkg.instantiate()
         using PipeWireAORTC
         P = PipeWireAORTC
+        # Pkg.dependencies() also records Manifest usage in the first depot.
+        @assert popfirst!(DEPOT_PATH) == joinpath(ARGS[1], P.ScienceExport.RTC_CACHE_DIRECTORY)
+        using Pkg
         @assert Base.active_project() == joinpath(ARGS[1], "Project.toml")
         @assert Base.pkgversion(P) == VersionNumber(ARGS[2])
         dependency = Pkg.dependencies()[Base.PkgId(P).uuid]
@@ -368,7 +374,7 @@ end
             tree = only(TOML.parsefile(reference)["deps"]["PipeWireAORTC"])["git-tree-sha1"]
             push!(arguments, tree)
         end
-        cold_application(relocated, code, arguments)
+        cold_application(relocated, code, arguments; installed_cache = true)
         @test file_hashes(relocated) == installed
         @test file_hashes(source) == before
         # Sealed launchers must match the pinned installer arguments and one
@@ -378,16 +384,17 @@ end
         sealed_launcher = joinpath(sealed_source, "bin", "pipewireao-rtc-session")
         mkpath(dirname(sealed_launcher))
         julia_executable = Base.julia_cmd().exec[1]
-        for (name, legacy, minimal_prepare, historical_publish) in (
-            ("preserved launcher", true, false, false),
-            ("sealed startup launcher", false, false, true),
-            ("sealed external publisher launcher", false, true, true),
-            ("sealed preparation launcher", false, true, false),
+        for (name, legacy, minimal_prepare, historical_publish, split_cache) in (
+            ("preserved launcher", true, false, false, false),
+            ("sealed startup launcher", false, false, true, false),
+            ("sealed external publisher launcher", false, true, true, false),
+            ("sealed preparation launcher", false, true, false, false),
+            ("sealed split-cache launcher", false, true, false, true),
         )
             sealed_destination = joinpath(directory, name)
-            script = P.SessionInstall.installed_launcher(
-                julia_executable; environment = sealed_destination, legacy, minimal_prepare, historical_publish
-            )
+            script = P.SessionInstall.installed_launcher(julia_executable;
+                environment = sealed_destination, legacy, minimal_prepare, historical_publish,
+                installed_cache = split_cache, historical_client = split_cache)
             write(sealed_launcher, script)
             P.InstrumentExport.seal!(sealed_source)
             @test P.SessionInstall.install((;

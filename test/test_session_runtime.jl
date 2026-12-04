@@ -365,7 +365,7 @@ end
     for profile in
         ("pipewireao.source-control/1", "pipewireao.rtc.correction-lifecycle/1", "unknown")
         record = Dict("source_endpoint" => Dict("profile" => profile))
-        @test_throws ArgumentError Runtime.source_status(record, "classic"; deadline = 0)
+        @test_throws ArgumentError Runtime.source_status(record, 42017; deadline = 0)
     end
     @test_throws ArgumentError Runtime.source_status(Dict(), "unsupported"; deadline = 0)
 end

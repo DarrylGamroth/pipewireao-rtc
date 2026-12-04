@@ -57,7 +57,7 @@ Fields appear in this exact order:
 
 | Field | SPA POD | Rule |
 | --- | --- | --- |
-| instrument | Id | Classic=1, Copper=2 |
+| instrument | Id | Declared positive UInt32 identity. Classic remains 1 and Copper remains 2. |
 | cursor | None or Struct | domain, generation, sequence, model_ns: four SPA Long bit patterns, decoded as UInt64 |
 | report_cursor | None or Struct | Same four UInt64 Long fields for the last actually published saved report; may lag cursor |
 | running | Bool | Cannot be true with completed |
@@ -66,6 +66,13 @@ Fields appear in this exact order:
 | held | Bool | Current owner hold evidence |
 | restored | Bool | Current owner restoration evidence |
 | window | None or Long | Calibration always None; connected correction requires positive UInt64 |
+
+New acquisition owner declarations give `instrument` as a positive integer
+and pass its decimal value to the owner's `--profile` argument. Use the same
+ID in the owner's snapshots and client. The RTC copies the declared ID into
+the live session configuration and checks each successful reply against that
+identity. The existing `classic` and `copper` declarations retain their names,
+command-line arguments and wire values.
 
 Connected requires a cursor and generation > 0. Preparing and Prepared may
 omit the cursor. `report_cursor` may be None until an owner actually publishes a

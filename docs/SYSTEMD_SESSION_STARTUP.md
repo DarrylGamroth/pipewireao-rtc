@@ -19,7 +19,8 @@ result in a fresh Julia process using `--compiled-modules=strict`. This
 check runs offline, before the operator selects the service. It starts no
 graph, exercises no simulated input and requires no custom sysimage.
 
-The RTC and its service stop and cleanup commands use strict cache loading.
+The RTC, its service stop and cleanup commands, and the operator launcher in a
+new fixed installation use strict cache loading.
 If Julia cannot use the required images, the command exits and Julia reports
 which package it could not load. Install a fresh copy under the deployment's
 Julia environment before selecting it. Keep the sources and native artifacts

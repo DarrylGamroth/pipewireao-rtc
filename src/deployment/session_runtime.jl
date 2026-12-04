@@ -923,12 +923,12 @@ Query the acquisition owner directly after public Release.
 """
 function source_status(
     ready_record,
-    instrument::AbstractString;
+    instrument::Union{AbstractString,Integer,AcquisitionCodec.Instrument};
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(8_000_000_000)),
 )
-    kind = AcquisitionCodec.declared_instrument(instrument)
-    kind === nothing && throw(ArgumentError("unsupported calibration instrument"))
+    kind = AcquisitionCodec.declared_instrument(instrument; allow_wire_value = true)
+    kind === nothing && throw(ArgumentError("invalid calibration instrument ID"))
     source = ready_record["source_endpoint"]
     get(source, "profile", nothing) == "pipewireao.rtc.calibration-lifecycle/1" ||
         throw(ArgumentError("source Status requires a calibration lifecycle endpoint"))
