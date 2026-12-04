@@ -356,12 +356,20 @@ ExecStopPost=$launcher cleanup --invocation \${INVOCATION_ID} --runtime-root $ro
             @test "CUDA_CACHE_PATH=$(joinpath(root, "cuda-cache"))" in detector_environment
             probe = get(owners, "analysis-probe", nothing)
             errors = record["analysis_errors"]
-            budget_error = "optional analysis startup budget exhausted"
-            # Required services can reach Ready if the optional startup budget
-            # expires before the analysis job can be queued.
-            if budget_error in errors
-                @test all(message -> message == budget_error || occursin("missing-analysis.conf", message), errors)
-                @test probe === nothing || S.quiescent_unit(probe["unit"])
+            budget_error(message) = message in (
+                "no startup budget remains for optional analysis",
+                "optional analysis startup budget exhausted",
+                "systemd owner operation exceeded its deadline",
+            ) || occursin(r"^subprocess exceeded [0-9.eE+-]+ second deadline$", message)
+            # The optional budget can expire between steps or in a systemd call.
+            # Required services can still reach Ready while the analysis settles.
+            if any(budget_error, errors)
+                @test all(message -> budget_error(message) || occursin("missing-analysis.conf", message), errors)
+                if probe !== nothing
+                    wait_proof(60, "optional analysis budget settlement") do
+                        S.quiescent_unit(probe["unit"])
+                    end
+                end
             else
                 @test issubset(optional, keys(owners))
                 @test probe["state"] == "submitted"
