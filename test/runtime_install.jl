@@ -343,9 +343,11 @@ end
         installed = file_hashes(destination)
         relocated = joinpath(directory, "relocated application")
         mv(destination, relocated)
+        # Keep Pkg's Manifest usage records in the user depot. The relocated
+        # application cache is only used to load the prepared package images.
+        cold_application(relocated, "using Pkg; Pkg.instantiate()")
         code = """
         using Pkg
-        Pkg.instantiate()
         using PipeWireAORTC
         P = PipeWireAORTC
         @assert Base.active_project() == joinpath(ARGS[1], "Project.toml")
