@@ -3,9 +3,8 @@
 This environment runs the RTC with FilterGraphAlgorithms 0.13.9,
 FilterGraphs 0.11.2, FilterGraphPipeWire 0.5.17, and the PipeWireAO 4.0.12
 SDK. It uses this checkout for the RTC. The [optics test environment](../science/README.md)
-uses the simulator release's FilterGraphs 0.10 compatibility range.
-Keep graph owners and simulator owners in their respective environments
-when they connect through PipeWire.
+checks AdaptiveOpticsSim 0.3.33 with FilterGraphs 0.10.9. The graph-owner
+selector uses the SDK from its own manifest for native configuration parsing.
 
 From the repository root, add the General and
 [DarrylGamroth registries](https://github.com/DarrylGamroth/PackageRegistry),
@@ -13,7 +12,7 @@ instantiate the lock, then verify the RTC graph-owner interface.
 
 ```sh
 julia --startup-file=no --project=test/graph -e 'using Pkg; Pkg.instantiate()'
-julia --startup-file=no --threads=3,0 --project=test/graph test/test_graph_owner_integration.jl
+julia --startup-file=no --threads=3,0 --project=test/graph test/science/runtests.jl graph_owner
 ```
 
 For the native graph owner, build the FGN bundle from the

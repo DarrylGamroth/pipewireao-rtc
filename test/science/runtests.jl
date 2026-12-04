@@ -41,6 +41,7 @@ const PRIVATE_CORE = (
 
 const SELECTIONS = (
     cold = COLD,
+    graph_owner = ("test_graph_owner_integration",),
     private_core = PRIVATE_CORE,
     retained_owner = ("persistent_graph_owner", "persistent_graph_owner_faults"),
     physical_offset_inputs = ("physical_offset_inputs_private_core",),
