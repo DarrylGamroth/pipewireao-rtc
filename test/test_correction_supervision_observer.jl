@@ -41,6 +41,17 @@ end
 @testset "Cold feedback boundary validation" begin
     observer, clock, policy = observer_inputs()
     @test only(CSO.snapshot(observer)).state === :Unknown
+
+    for schema in ("pipewireao/pdm-constraint-feedback-opd-m-f32/1",
+        "pipewireao/native-pdm-constraint-feedback-f32/1")
+        formats = (feedback = merge(OBS_FORMATS.feedback, (; schema)),)
+        typed = merge(policy, (; schema))
+        observer = CSO.Observer(formats, (; feedback = typed); owner_instance = 701, clock)
+        @test only(CSO.snapshot(observer)).state === :Unknown
+        @test_throws ArgumentError CSO.Observer(
+            OBS_FORMATS, (; feedback = typed); owner_instance = 701, clock
+        )
+    end
     for tolerance in (-1, NaN, Inf, true, "1")
         @test_throws ArgumentError observer_inputs(; tolerance)
     end

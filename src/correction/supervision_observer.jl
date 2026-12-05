@@ -4,7 +4,11 @@ import ..Schemas, ..Artifacts
 public Observer, snapshot, property_info, request_rearm!, rearm_status
 
 const OBSERVATION_PREFIX = "pipewireao.correction-supervision."
-const FEEDBACK_SCHEMA = Schemas.identifier("pdm_constraint_feedback")
+const FEEDBACK_SCHEMAS = (
+    Schemas.identifier("pdm_constraint_feedback"),
+    Schemas.identifier("pdm_constraint_feedback_opd_m"),
+    Schemas.identifier("native_pdm_constraint_feedback"),
+)
 const OBSERVATION_STATES = (:Disabled, :Unknown, :Clear, :Pending, :Tripped)
 const OBSERVATION_REASONS = (
     :none,
@@ -127,7 +131,7 @@ function Observer(
         format, policy = getproperty(formats, name), getproperty(policies, name)
         configuration = validated_configuration(policy.configuration)
         tolerance = validated_tolerance(policy.tolerance)
-        policy.schema == format.schema == FEEDBACK_SCHEMA || throw(
+        policy.schema == format.schema && policy.schema in FEEDBACK_SCHEMAS || throw(
             ArgumentError("supervision requires the exact PDM constraint-feedback schema"),
         )
         format.element_type === Float32 ||
