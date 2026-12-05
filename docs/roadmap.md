@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-03. The active scope is the non-actuating development RTC.
+Updated 2026-12-05. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -72,6 +72,13 @@ Generated retained graph services can start alongside the independent source
 and report systemd readiness after publishing native Prepared. MediaSession's
 package image covers the installed direct-attachment constructor and Link setup.
 [Prestarting graph services](SYSTEMD_SESSION_STARTUP.md#keep-controller-graph-services-running-across-an-rtc-restart)
+
+The December 5 GPI2 and Copper trials distinguish simulator publication,
+retained graph preparation, and RTC attachment. The retained graph services
+reuse their qualified method caches and prime on live frames with correction
+open. MediaSession records the rejected observation and queue occupancy if the
+control-event queue overflows.
+[Retained graph startup and Classic overflow](validation/retained-graph-startup-20261205/README.md)
 
 On the 2026-11-26 private-core CAL2 CUDA run, both controller services were
 Prepared and the source was publishing before each start. The first RTC
