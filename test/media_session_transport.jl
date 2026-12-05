@@ -34,18 +34,28 @@ end
     @test S.stage!(queue, first)
     @test S.stage!(queue, second)
     @test !S.stage!(queue, first)
-    @test queue.overflow
+    overflow = something(queue.overflow)
+    @test overflow.event === S.CoreDone && overflow.records == 2
+    @test overflow.event_bytes == S.event_size(first)
+    @test overflow.bytes == S.event_size(first) + S.event_size(second)
+    @test occursin("2/2 records", S.observation_overflow_message(queue, overflow))
     @test S.next_event!(queue) === first
     @test S.stage!(queue, first)
     @test S.next_event!(queue) === second
     @test S.next_event!(queue) === first
     @test queue.count == queue.bytes == 0
-    @test queue.overflow
+    @test queue.overflow === overflow
 
     large = S.ParamReceived(UInt32(1), Cint(1), SPA.PARAM_PROPS, Pod("x"^4096))
     queue = S.EventQueue(2; byte_limit = S.event_size(first))
     @test !S.stage!(queue, large)
-    @test queue.count == queue.bytes == 0 && queue.overflow
+    @test queue.count == queue.bytes == 0
+    overflow = something(queue.overflow)
+    @test overflow.event === S.ParamReceived && overflow.records == overflow.bytes == 0
+    @test overflow.event_bytes == S.event_size(large)
+    @test occursin("rejected ParamReceived", S.observation_overflow_message(queue, overflow))
+    @test !S.stage!(queue, large)
+    @test queue.overflow === overflow
     @test S.stage!(queue, first)
     @test queue.bytes == S.event_size(first)
     @test S.next_event!(queue) === first

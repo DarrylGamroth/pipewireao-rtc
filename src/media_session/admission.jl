@@ -53,7 +53,7 @@ function perform!(session::Session, job, ::VerifyAdmission)
 end
 
 function check_publication(session, deadline)
-    !session.done && !session.queue.overflow &&
+    !session.done && session.queue.overflow === nothing &&
         Hsm.current(session.machine) in (:AwaitingReadyStatus, :CheckingReadyStatus, :AwaitingReadyPublication) ||
         throw(ArgumentError("RTC admission was revoked during publication"))
     Clocks.time_nanos(session.source_clock) < deadline ||

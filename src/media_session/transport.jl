@@ -6,13 +6,21 @@ const MAX_OBSERVATION_RECORDS = 2048
 const MAX_OBSERVATION_BYTES = 4 * 1024 * 1024
 const MAX_ENUMERATION_BYTES = 4 * 1024 * 1024
 const MAX_ENUMERATION_RECORDS = 4096
+
+struct ObservationOverflow
+    event::DataType
+    event_bytes::Int
+    records::Int
+    bytes::Int
+end
+
 mutable struct EventQueue
     records::Vector{Union{Nothing,AbstractEvent}}
     head::Int
     count::Int
     bytes::Int
     byte_limit::Int
-    overflow::Bool
+    overflow::Union{Nothing,ObservationOverflow}
 end
 EventQueue(
     capacity::Integer = MAX_OBSERVATION_RECORDS;
@@ -26,7 +34,7 @@ EventQueue(
         0,
         0,
         byte_limit,
-        false,
+        nothing,
     )
 )
 "Conservative retained Julia size of a copied observation; this is cold control."
@@ -34,7 +42,9 @@ event_size(event::AbstractEvent) = Base.summarysize(event)
 function stage!(queue::EventQueue, event::AbstractEvent)
     extent = event_size(event)
     if queue.count == length(queue.records) || extent > queue.byte_limit - queue.bytes
-        queue.overflow = true
+        if queue.overflow === nothing
+            queue.overflow = ObservationOverflow(typeof(event), extent, queue.count, queue.bytes)
+        end
         return false
     end
     index = mod1(queue.head + queue.count, length(queue.records))
@@ -43,6 +53,13 @@ function stage!(queue::EventQueue, event::AbstractEvent)
     queue.bytes += extent
     return true
 end
+function observation_overflow_message(queue::EventQueue, overflow::ObservationOverflow)
+    return "session observation queue overflow " *
+           "($(overflow.records)/$(length(queue.records)) records, " *
+           "$(overflow.bytes)/$(queue.byte_limit) bytes, " *
+           "rejected $(nameof(overflow.event)) of $(overflow.event_bytes) bytes)"
+end
+
 function next_event!(queue::EventQueue)
     queue.count == 0 && return nothing
     event = something(queue.records[queue.head])
@@ -93,7 +110,9 @@ function verify_attachment_core!(loop, core, queue, pid; deadline, clock)
     sequence = PipeWireAO.sync!(core)
     while Clocks.time_nanos(clock) < deadline
         work = PipeWireAO.iterate!(loop; max_dispatches = 1)
-        queue.overflow && throw(ArgumentError("session observation queue overflow"))
+        overflow = queue.overflow
+        overflow === nothing ||
+            throw(ArgumentError(observation_overflow_message(queue, overflow)))
         info = nothing
         done = false
         for event in @view queue.records[1:queue.count]
