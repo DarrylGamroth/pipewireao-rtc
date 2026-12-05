@@ -32,6 +32,7 @@ const StartupTiming = PipeWireAORTC.Common.StartupTiming
 struct Runtime{T}
     transport::T
     events::Vector{Symbol}
+    persistent::Bool
 end
 
 struct Graph
@@ -58,7 +59,7 @@ end
     P = GraphOwnerStartupProbe
     for execution in ("complete-frame", "row-block")
         events = Symbol[]
-        runtime = P.Runtime((; endpoint = (; instance = Int64(1))), events)
+        runtime = P.Runtime((; endpoint = (; instance = Int64(1))), events, false)
         options = (; name = "live-owner", capture_backend = nothing, execution,
                    qualify_at_install = false, warmup_outputs = (:residual,))
         @test P.Extensions.run_prepared(options, runtime, P.Graph(events), nothing) === nothing
@@ -68,7 +69,7 @@ end
 
 @testset "Managed captures reject before graph preparation" begin
     P = GraphOwnerStartupProbe
-    runtime = P.Runtime((; endpoint = (; instance = Int64(1))), Symbol[])
+    runtime = P.Runtime((; endpoint = (; instance = Int64(1))), Symbol[], false)
     for capture_backend in ("cuda", "amdgpu")
         options = (; capture_backend, check = false, session_run_control = true)
         @test_throws "managed RTC does not start captured controller graphs" begin
