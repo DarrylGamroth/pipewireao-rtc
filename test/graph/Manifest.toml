@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "7cfc82ca7d3ee57e084159c0a1006a612baaee0a"
+project_hash = "b1ecd9c0fa7edfdd4ad3ae71214fd4f06a1185d6"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -312,10 +312,10 @@ version = "1.11.0"
 
 [[deps.FilterGraphAlgorithms]]
 deps = ["AdaptiveOpticsCalibration", "GenericLinearAlgebra", "LinearAlgebra", "SIMD", "SimpleChains", "SparseArrays", "Statistics"]
-git-tree-sha1 = "7cbaebd454ba1dd51a823f9af7eedb8ae7020728"
+git-tree-sha1 = "6e919ae9a86e162aaf6702c7a6283e0fd1c8afd1"
 registries = "DarrylGamrothRegistry"
 uuid = "8914fa96-dfe6-4d3c-aced-40e6da1f6420"
-version = "0.13.9"
+version = "0.13.10"
 
     [deps.FilterGraphAlgorithms.extensions]
     FilterGraphAlgorithmsAMDGPUExt = ["AMDGPU", "KernelAbstractions"]
