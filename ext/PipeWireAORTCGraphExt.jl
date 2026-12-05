@@ -246,7 +246,6 @@ function Owner.prepare_persistent_owner(options, runtime, entries)
     algorithms = FilterGraphPipeWire.algorithm_declarations(;
         packages = options.packages, algorithms = options.algorithms, builtins = options.builtins,
     )
-    options = merge(options, (; persistent = true))
     parameters = Ref{Union{Nothing,Vector{Pair{Symbol,Array}}}}(nothing)
     configuration = retain_graph_configuration(
         options.graph; check = () -> Bootstrap.preparation_check!(runtime)
@@ -318,10 +317,12 @@ function retain_graph_configuration(path; check = Returns(nothing))
 end
 
 prepare_persistent_graph(document::AbstractDict, algorithms) =
-    FilterGraphs.prepare_graph(deepcopy(document); algorithms)
+    Base.invokelatest(FilterGraphs.prepare_graph, deepcopy(document); algorithms)
 
 prepare_persistent_graph(composition::RetainedComposition, algorithms) =
-    FilterGraphs.prepare_composition(configuration_path(last(composition.files)); algorithms)
+    Base.invokelatest(
+        FilterGraphs.prepare_composition, configuration_path(last(composition.files)); algorithms,
+    )
 
 function Owner.close_persistent_owner(retained)
     configuration = retained.configuration
@@ -351,12 +352,14 @@ function check_persistent_corrections(graph, declared)
     return nothing
 end
 
-function Owner.run_persistent_owner(retained, runtime)
+Base.@nospecializeinfer function Owner.run_persistent_owner(@nospecialize(retained), runtime)
     (; options, algorithms, configuration, entries, parameters) = retained
     Bootstrap.preparation_check!(runtime)
+    timing = get(ENV, "PIPEWIREAORTC_GRAPH_STARTUP_TIMING", "") == "1" ?
+             Common.StartupTiming(options.name) : nothing
     # Each attachment gets fresh Plans and Workspaces. The retained configuration
     # and calibration never participate in runtime property or NDArray adoption.
-    graph = Common.startup_phase(options.name, "prepare graph") do
+    graph = Common.startup_phase(something(timing, options.name), "prepare graph") do
         prepare_persistent_graph(configuration, algorithms)
     end
     try
@@ -368,12 +371,18 @@ function Owner.run_persistent_owner(retained, runtime)
             )
         end
         startup = something(parameters[])
-        isempty(startup) || FilterGraphs.replace_parameters!(
-            graph, (port => copy(data) for (port, data) in startup)...,
-        )
-        run_prepared(options, runtime, graph, nothing)
+        if !isempty(startup)
+            updates = Pair{Symbol,Array}[port => copy(data) for (port, data) in startup]
+            Base.invokelatest(FilterGraphs.replace_parameters!, graph, updates...)
+        end
+        Common.startup_phase_start!(timing, "enter prepared graph")
+        Base.invokelatest(run_prepared, options, runtime, graph, timing)
     finally
-        FilterGraphPipeWire.close_execution(graph)
+        try
+            Common.startup_phase_end!(timing; interrupted = true)
+        finally
+            FilterGraphPipeWire.close_execution(graph)
+        end
     end
     return nothing
 end
@@ -384,9 +393,10 @@ function validate_owner_feedback(::FilterGraphs.PreparedComposition, feedback)
     return nothing
 end
 
-# Use the same scientific specializations with or without startup timing.
+# Keep inference for the cold configuration separate from the typed processing node.
 Base.@nospecializeinfer function graph_node(
-    options, graph, instance, @nospecialize(timing::Union{Nothing,Common.StartupTiming}) = nothing
+    @nospecialize(options), @nospecialize(graph), instance,
+    @nospecialize(timing::Union{Nothing,Common.StartupTiming}) = nothing,
 )
     validate_owner_feedback(graph, options.feedback)
     local_output, display = prepare_latest_output(options, graph)
@@ -526,7 +536,8 @@ function Owner.precompile_graph_warmup(args)
 end
 
 Base.@nospecializeinfer function run_prepared(
-    options, runtime, graph, @nospecialize(timing::Union{Nothing,Common.StartupTiming})
+    @nospecialize(options), runtime, @nospecialize(graph),
+    @nospecialize(timing::Union{Nothing,Common.StartupTiming}),
 )
     # Stop the entry phase after dispatch and first-use compilation of this method.
     Common.startup_phase_end!(timing)
@@ -585,7 +596,7 @@ Base.@nospecializeinfer function run_prepared(
                 FilterGraphPipeWire.run!(node)
             end
         end
-        if get(options, :persistent, false)
+        if runtime.persistent
             Bootstrap.preparation_check!(runtime)
             error("persistent graph stopped before its controller was released")
         end

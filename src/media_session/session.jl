@@ -339,9 +339,10 @@ function Agent.do_work(session::Session)
     current_task() === session.owner || error("session task ownership changed")
     Clocks.update!(session.clock, Clocks.time_nanos(session.source_clock))
     work = session.done ? 0 : PipeWireAO.iterate!(session.loop; max_dispatches = 1)
-    if session.queue.overflow && !session.overflow_seen
+    overflow = session.queue.overflow
+    if overflow !== nothing && !session.overflow_seen
         session.overflow_seen = true
-        required_lost!(session.machine, "session observation queue overflow")
+        required_lost!(session.machine, observation_overflow_message(session.queue, overflow))
         drain!(session)
     end
     for _ in eachindex(session.queue.records)
