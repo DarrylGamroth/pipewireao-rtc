@@ -1,9 +1,9 @@
 # Released CPU graph owners
 
-This environment runs the RTC with FilterGraphAlgorithms 0.13.9,
+This environment runs the RTC with FilterGraphAlgorithms 0.13.10,
 FilterGraphs 0.11.2, FilterGraphPipeWire 0.5.17, and the PipeWireAO 4.0.12
-SDK. It uses this checkout for the RTC. The [optics test environment](../science/README.md)
-checks AdaptiveOpticsSim 0.3.33 with FilterGraphs 0.10.9. The graph-owner
+SDK. It uses this checkout for the RTC. The [CPU science environment](../science/README.md)
+uses the same graph releases with AdaptiveOpticsSim 0.3.33. The graph-owner
 selector uses the SDK from its own manifest for native configuration parsing.
 
 From the repository root, add the General and

@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "af2f05c8fb8dfc5bf47e1523eef3adc838c7c103"
+project_hash = "366362dd41ab49c225fde2da9b9a69deaa83e72b"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -414,11 +414,11 @@ uuid = "7b1f6079-737a-58dc-b8bc-7a2ca5c1b5ee"
 version = "1.11.0"
 
 [[deps.FilterGraphAlgorithms]]
-deps = ["AdaptiveOpticsCalibration", "GenericLinearAlgebra", "LinearAlgebra", "SIMD", "SimpleChains", "Statistics"]
-git-tree-sha1 = "02ae1c98d913b4086ed50f94b6b25b70004aa869"
+deps = ["AdaptiveOpticsCalibration", "GenericLinearAlgebra", "LinearAlgebra", "SIMD", "SimpleChains", "SparseArrays", "Statistics"]
+git-tree-sha1 = "6e919ae9a86e162aaf6702c7a6283e0fd1c8afd1"
 registries = "DarrylGamrothRegistry"
 uuid = "8914fa96-dfe6-4d3c-aced-40e6da1f6420"
-version = "0.13.5"
+version = "0.13.10"
 
     [deps.FilterGraphAlgorithms.extensions]
     FilterGraphAlgorithmsAMDGPUExt = ["AMDGPU", "KernelAbstractions"]
@@ -433,10 +433,10 @@ version = "0.13.5"
 
 [[deps.FilterGraphPipeWire]]
 deps = ["FilterGraphAlgorithms", "FilterGraphs", "Libdl", "LinearAlgebra", "PipeWireAO", "UnsafeArrays"]
-git-tree-sha1 = "1b78b4c2efbd51c32b9642ac3fee301c5b63ea2a"
+git-tree-sha1 = "0bb3db7b627771d5e1a13456a2fcfb976c8905ba"
 registries = "DarrylGamrothRegistry"
 uuid = "0366a544-13dd-48a3-a3d6-bd2ba4547294"
-version = "0.5.15"
+version = "0.5.17"
 weakdeps = ["ForwardDiff"]
 
     [deps.FilterGraphPipeWire.extensions]
@@ -444,10 +444,10 @@ weakdeps = ["ForwardDiff"]
 
 [[deps.FilterGraphs]]
 deps = ["FilterGraphAlgorithms", "ThreadPinning", "UUIDs"]
-git-tree-sha1 = "7fa7f7071de70f415f4bed9d858d72ce98d4b82b"
+git-tree-sha1 = "b8d9ca48747ba1d42af566010b847cd7a90e3c7d"
 registries = "DarrylGamrothRegistry"
 uuid = "8053475d-7091-4a8a-adbc-8ed688b6da8d"
-version = "0.10.9"
+version = "0.11.2"
 
     [deps.FilterGraphs.extensions]
     FilterGraphsAMDGPUExt = ["AMDGPU", "KernelAbstractions"]
