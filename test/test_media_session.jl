@@ -227,31 +227,71 @@ end
     @test only(S.take_replies!(m)).outcome === :Failed
     @test m.effect === verification && m.lifecycle == R.Configuring
     acknowledge!(m, LAUNCHER; submitted = false)
-    @test Hsm.current(m) === :AwaitingReadyStatus && m.lifecycle == R.Configuring
+    @test S.readiness_phase(m) === :AwaitingReadyStatus && m.lifecycle == R.Configuring
     Hsm.dispatch!(m, :ReadyPublished)
-    @test Hsm.current(m) === :AwaitingReadyStatus
+    @test S.readiness_phase(m) === :AwaitingReadyStatus
     foreign = S.Identity(LAUNCHER.global_id, LAUNCHER.serial + 1, LAUNCHER.instance, LAUNCHER.pid)
     S.submit!(m, S.Request(S.Status(); controller = foreign))
-    @test only(S.take_replies!(m)).outcome === :Failed
+    rejected = only(S.take_replies!(m))
+    @test rejected.outcome === :Failed
+    @test rejected.error == "Installed RTC admission is in progress"
     S.submit!(m, S.Request(S.Start()))
     @test only(S.take_replies!(m)).outcome === :Failed
-    S.submit!(m, S.Request(S.Status(); controller = LAUNCHER))
-    @test m.effect.effect isa S.CheckHeldStatus
-    acknowledge!(m, :held_from_native_query; submitted = false)
+    controller = C.ControllerIdentity(
+        LAUNCHER.global_id, LAUNCHER.serial, Int64(LAUNCHER.instance)
+    )
+    header = C.RequestHeader(
+        controller, Int64(101), Int64(15), S.STATUS_OPERATION, SECOND
+    )
+    request = S.Ingress.Ticket(
+        header, R.RunnerCommand(:status), UInt8[], m.deadline, LAUNCHER
+    )
+    S.submit!(m, S.Request(request, UInt64(19)))
+    @test S.readiness_phase(m) === :CheckingReadyStatus
+    held_check = something(m.effect)
+    @test held_check.effect isa S.CheckHeldStatus
+    @test (held_check.serial, held_check.operation, held_check.deadline) ==
+        (verification.serial + 1, S.STATUS_OPERATION, verification.deadline)
+    @test held_check.epoch == verification.epoch && held_check.origin isa S.ReadyOrigin
+    S.complete!(m, verification, foreign)
+    S.fail!(m, verification, "duplicate verification receipt")
+    Hsm.dispatch!(m, :ReadyPublished)
+    S.submit!(m, S.Request(S.Status(); controller = LAUNCHER, token = 20))
+    unrelated = only(S.take_replies!(m))
+    @test (unrelated.token, unrelated.lifecycle, unrelated.outcome) ==
+        (20, R.Configuring, :Observed)
+    @test m.effect === held_check && m.request.token == 19
+    held_status = S.status_details((; links = ()), running = false)
+    acknowledge!(m, held_status; submitted = false)
     reply = only(S.take_replies!(m))
-    @test reply.details === :held_from_native_query && reply.lifecycle == R.Ready
-    @test Hsm.current(m) === :AwaitingReadyPublication && m.lifecycle == R.Configuring
+    @test reply.token == 19 && reply.details === held_status && reply.lifecycle == R.Ready
+    wire = R.decode_completion(S.reply_pod(request, reply))
+    @test wire.header.token == 15 && wire.header.operation == S.STATUS_OPERATION
+    @test wire.lifecycle == R.Ready && !wire.result.details.running
+    @test S.readiness_phase(m) === :AwaitingReadyPublication && m.lifecycle == R.Configuring
     S.submit!(m, S.Request(S.Status(); controller = foreign))
     @test only(S.take_replies!(m)).lifecycle == R.Configuring
     S.submit!(m, S.Request(S.Start()))
     @test only(S.take_replies!(m)).outcome === :Failed
+    S.complete!(m, held_check, held_status)
+    @test isempty(S.take_replies!(m)) && m.effect === nothing
     Hsm.dispatch!(m, :ReadyPublished)
-    @test Hsm.current(m) === :AnnouncingReady && m.effect.effect isa S.ConfirmReady
+    @test S.readiness_phase(m) === :AnnouncingReady
+    confirmation = something(m.effect)
+    @test confirmation.effect isa S.ConfirmReady
+    @test (confirmation.serial, confirmation.operation, confirmation.deadline) ==
+        (held_check.serial + 1, 0, verification.deadline)
+    Hsm.dispatch!(m, :ReadyPublished)
+    @test m.effect === confirmation
     S.submit!(m, S.Request(S.Status(); controller = foreign))
     @test only(S.take_replies!(m)).lifecycle == R.Configuring
     S.submit!(m, S.Request(S.Start()))
     @test only(S.take_replies!(m)).outcome === :Failed
     acknowledge!(m; submitted = false)
+    @test Hsm.current(m) === :Ready && m.effect === nothing
+    @test S.readiness_phase(m) === :Inactive
+    Hsm.dispatch!(m, :ReadyPublished)
+    S.complete!(m, confirmation)
     @test Hsm.current(m) === :Ready && m.effect === nothing
 end
 
@@ -275,7 +315,7 @@ end
     @test S.next_event!(queue) isa S.ShutdownRequested
     S.submit!(m, S.Request(S.Quit()))
     Hsm.dispatch!(m, :ReadyPublished)
-    @test Hsm.current(m) === :HoldingQuitSources
+    @test Hsm.current(m) === :HoldingQuitSources && S.readiness_phase(m) === :Inactive
 end
 
 @testset "Loss, failed placement and expired publication keep installed execution held" begin
@@ -295,13 +335,146 @@ end
             else
                 Clocks.update!(clock, m.deadline)
                 Hsm.dispatch!(m, :ReadyPublished)
-                @test Hsm.current(m) === :AwaitingReadyPublication
+                @test S.readiness_phase(m) === :AwaitingReadyPublication
                 S.tick!(m)
             end
         end
         Hsm.dispatch!(m, :ReadyPublished)
         @test m.lifecycle == R.Fault && m.effect.effect isa S.HoldSources
     end
+end
+
+@testset "Installed readiness retires on loss, Quit and timeout" begin
+    phases = (
+        :VerifyingAdmission, :AwaitingReadyStatus, :CheckingReadyStatus,
+        :AwaitingReadyPublication, :AnnouncingReady,
+    )
+    for (index, phase) in enumerate(phases)
+        @testset "$phase" begin
+            interruptions = index in (1, 3, 5) ?
+                (:loss, :quit, :tick, :failure, :receipt_time, :clock_time) :
+                (:loss, :quit, :tick)
+            for interruption in interruptions
+                clock = zero_clock()
+                m = S.Machine(101; clock, installed = true, startup_timeout_ns = 3 * SECOND)
+                sequence!(m, PREPARATION)
+                index < 2 || acknowledge!(m, LAUNCHER; submitted = false)
+                if index >= 3
+                    S.submit!(m, S.Request(S.Status(); controller = LAUNCHER, token = 31))
+                end
+                if index >= 4
+                    acknowledge!(m, :held; submitted = false)
+                    @test only(S.take_replies!(m)).lifecycle === R.Ready
+                end
+                index < 5 || Hsm.dispatch!(m, :ReadyPublished)
+                if index == 1
+                    @test Hsm.current(m) === :VerifyingAdmission
+                    @test S.readiness_phase(m) === :Inactive
+                else
+                    @test S.readiness_phase(m) === phase
+                end
+                ticket, epoch, serial = m.effect, m.epoch, m.serial
+                @test m.lifecycle === R.Configuring && m.deadline == 3 * SECOND
+                publication = (;
+                    machine = m, source_clock = clock, done = false, queue = S.EventQueue(),
+                    transport_error = nothing, core = IOBuffer(),
+                )
+                if index in (2, 3, 4)
+                    @test S.check_publication(publication, m.deadline) === nothing
+                else
+                    @test_throws "RTC admission was revoked during publication" S.check_publication(
+                        publication, m.deadline
+                    )
+                end
+                S.tick!(m)
+                @test m.effect === ticket && m.epoch == epoch
+                reason = "Session effect expired; outcome unknown"
+                if interruption === :loss
+                    reason = "required Link removed"
+                    S.required_lost!(m, reason)
+                elseif interruption === :quit
+                    reason = nothing
+                    S.submit!(m, S.Request(S.Quit(); token = 32))
+                elseif interruption === :tick
+                    if index in (2, 3, 4)
+                        reason = "Installed RTC readiness confirmation expired"
+                    end
+                    Clocks.update!(clock, m.deadline)
+                    S.tick!(m)
+                elseif interruption === :failure
+                    reason = "installed readiness effect failed"
+                    S.fail!(m, ticket, reason; submitted = false)
+                elseif interruption === :receipt_time
+                    S.complete!(m, ticket, LAUNCHER; at = m.deadline)
+                else
+                    Clocks.update!(clock, m.deadline)
+                    S.complete!(m, ticket, LAUNCHER; at = m.deadline - 1)
+                end
+
+                quit = interruption === :quit
+                @test Hsm.current(m) === (quit ? :HoldingQuitSources : :HoldingFaultSources)
+                @test S.readiness_phase(m) === :Inactive
+                @test Hsm.current(m.readiness) === :Inactive
+                @test_throws "RTC admission was revoked during publication" S.check_publication(
+                    publication, m.deadline
+                )
+                @test m.lifecycle === (quit ? R.Configuring : R.Fault)
+                @test m.failure == reason
+                replacement = something(m.effect)
+                @test replacement.effect === S.HoldSources()
+                @test replacement.serial == serial + 1 && replacement.epoch == epoch + 1
+                @test replacement.deadline == S.SESSION_EFFECT_TIMEOUT_NS + Clocks.time_nanos(clock)
+                @test S.take_cancelled!(m) === (interruption === :failure ? nothing : ticket)
+                @test S.take_cancelled!(m) === nothing
+                if ticket !== nothing
+                    S.submitted!(m, ticket)
+                    S.complete!(m, ticket, LAUNCHER)
+                    S.fail!(m, ticket, "retired readiness receipt")
+                end
+                Hsm.dispatch!(m, :ReadyPublished)
+                @test m.effect === replacement && m.failure == reason
+                if index == 3 && quit
+                    reply = only(S.take_replies!(m))
+                    @test (reply.token, reply.lifecycle, reply.outcome) == (31, R.Configuring, :Failed)
+                    @test reply.error == "Cancelled by shutdown"
+                elseif index == 3
+                    @test isempty(S.take_replies!(m))
+                    sequence!(m, (S.HoldSources, S.HoldGraphs, S.WithdrawLinks))
+                    reply = only(S.take_replies!(m))
+                    @test (reply.token, reply.lifecycle, reply.outcome) == (31, R.Fault, :Failed)
+                    @test reply.error == reason && Hsm.current(m) === :HeldFault
+                else
+                    @test isempty(S.take_replies!(m))
+                end
+            end
+        end
+    end
+end
+
+@testset "Delivered replies survive reuse of the session outbox" begin
+    m = S.Machine(101; clock = zero_clock())
+    groups = ["science" => false]
+    status = S.status_details((; links = ()), running = false)
+    S.observe!(m, S.Observation(groups, status))
+    S.submit!(m, S.Request(S.Status(); token = 1))
+    S.submit!(m, S.Request(S.Groups(); token = 2))
+    delivered = S.take_replies!(m)
+    @test delivered isa Vector{S.Reply}
+    @test map(reply -> reply.token, delivered) == [1, 2]
+    @test delivered[1].details === status && delivered[2].details === groups
+
+    newer = S.status_details((; links = (nothing,)), running = false)
+    S.observe!(m, S.Observation(nothing, newer))
+    S.submit!(m, S.Request(S.Groups(); token = 3))
+    S.submit!(m, S.Request(S.Status(); token = 4))
+    second = S.take_replies!(m)
+    @test map(reply -> reply.token, second) == [3, 4]
+    @test second[1].details === nothing && second[2].details === newer
+    @test isempty(S.take_replies!(m))
+    @test map(reply -> reply.token, delivered) == [1, 2]
+    @test delivered[1].details === status && delivered[2].details === groups
+    empty!(second)
+    @test length(delivered) == 2
 end
 
 @testset "Preparation fences the current ticket on failure, loss, expiry and Quit" begin
