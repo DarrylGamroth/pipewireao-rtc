@@ -147,8 +147,9 @@ mutable struct Job
     # A Link effect and its owner run as cooperative tasks on the same thread.
     link_progress::Union{Nothing,Condition}
 end
+_effect_work(job::Job) = _effect_work(job.ticket)
 Job(ticket::EffectTicket, cancelled::Bool) =
-    Job(ticket, cancelled, ticket.effect isa ConnectLinks ? Condition() : nothing)
+    Job(ticket, cancelled, _effect_type(ticket) === ConnectLinks ? Condition() : nothing)
 
 function cancel_job!(job::Job)
     job.cancelled = true
@@ -203,7 +204,7 @@ function check_core!(runtime)
 end
 function check_job(runtime, job::Job)
     job.cancelled && throw(Cancelled())
-    budgeted(job.ticket.effect) &&
+    with_effect(budgeted, job) &&
         Clocks.time_nanos(runtime.source_clock) >= job.ticket.deadline &&
         throw(ArgumentError("session effect expired; outcome unknown"))
     check_core!(runtime)

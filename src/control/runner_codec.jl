@@ -92,12 +92,13 @@ struct ParameterStream
     end
 end
 
-"""Declared packed parameter format and bounded inline or streamed payload."""
-struct ParameterNdArray{N,T<:Union{Vector{Float32},ParameterStream}}
+# Keep the validated metadata and its owned data behind one reference. Native
+# RTC effects can then retain a parameter of any rank in a fixed-size ticket.
+struct ParameterContents{N,T<:Union{Vector{Float32},ParameterStream}}
     format::NdArrayFormat{N}
     schema::Union{Nothing,String}
     data::T
-    function ParameterNdArray(
+    function ParameterContents(
         format::NdArrayFormat{N}, schema::Union{Nothing,String}, data::T
     ) where {N,T<:Union{Vector{Float32},ParameterStream}}
         format.element_type == NdArray.F32_LE && format.rate === nothing ||
@@ -110,6 +111,20 @@ struct ParameterNdArray{N,T<:Union{Vector{Float32},ParameterStream}}
         new{N,T}(format, schema, data)
     end
 end
+
+"""Declared packed parameter format and bounded inline or streamed payload."""
+struct ParameterNdArray{N,T<:Union{Vector{Float32},ParameterStream}}
+    contents::ParameterContents
+
+    ParameterNdArray(p::ParameterContents{N,T}) where {N,T} = new{N,T}(p)
+end
+ParameterNdArray(format::NdArrayFormat, schema, data) =
+    ParameterNdArray(ParameterContents(format, schema, data))
+
+@inline function Base.getproperty(p::ParameterNdArray{N,T}, name::Symbol) where {N,T}
+    return getproperty(getfield(p, :contents)::ParameterContents{N,T}, name)
+end
+Base.propertynames(::ParameterNdArray, private::Bool = false) = (:format, :schema, :data)
 
 _validate_parameter_data(_, ::ParameterStream) = nothing
 function _validate_parameter_data(format, data::Vector{Float32})

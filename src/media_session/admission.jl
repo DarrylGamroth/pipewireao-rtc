@@ -95,7 +95,7 @@ function confirm_installed_ready!(session, admission, deadline)
     return nothing
 end
 
-function after_completion!(session::Session, ::VerifyAdmission)
+function after_completion!(session::Session, ::Type{VerifyAdmission})
     readiness_phase(session.machine) === :AwaitingReadyStatus || return nothing
     admission = something(session.admission)
     deadline = session.machine.deadline
@@ -157,7 +157,7 @@ function perform!(session::Session, job, ::ConfirmReady)
     end
 end
 
-function after_completion!(session::Session, ::ConfirmReady)
+function after_completion!(session::Session, ::Type{ConfirmReady})
     Hsm.current(session.machine) === :Ready || return nothing
     try
         SessionAdmission.units_changed(session.admission.deployment;

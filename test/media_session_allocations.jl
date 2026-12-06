@@ -2,10 +2,12 @@ module MediaSessionAllocationTests
 
 using Test, PipeWireAORTC
 import Clocks, Hsm
+using PipeWireAO: NdArray, NdArrayFormat
 
 const S = PipeWireAORTC.MediaSession
 const R = PipeWireAORTC.RunnerCodec
 const CONTROLLER = S.Identity(11, 12, 13, 14)
+const PAYLOAD_CONTROLLER = S.Identity(1109, 51_021, 4_000_000_013, 1307)
 const STOP_REQUEST = S.Request(S.Stop(); token = 20, payload = (), controller = CONTROLLER)
 
 installed_machine() = S.Machine(101; clock = Clocks.CachedNanoClock(Int64(0)), installed = true)
@@ -273,6 +275,232 @@ end
     end
     check_quit_completion(proof)
     @test check_quit_completion(proof) == (0, 0)
+end
+
+function check_payload_ticket(ticket, request, serial, epoch, session)
+    @assert ticket.session == session && ticket.epoch == epoch && ticket.serial == serial
+    @assert ticket.operation == S.operation(request) && ticket.deadline == request.deadline
+    @assert ticket.origin isa S.RunningOrigin && ticket.target === nothing
+    return nothing
+end
+
+function check_payload_effect(expected::Ref{E}, effect) where {E}
+    @assert (effect::E) === expected[]
+    return true
+end
+
+function payload_request(command, payload)
+    return S.Request(
+        command; token = 30, deadline = Int64(2_000_000_000), payload,
+        controller = PAYLOAD_CONTROLLER,
+    )
+end
+
+function payload_command!(
+    machine, command, payload, expected, result, outcome, submitted, reply_seen,
+)
+    serial, epoch = machine.serial + 1, machine.epoch + 1
+    request = payload_request(command, payload)
+    S.submit!(machine, request)
+    @assert Hsm.current(machine) === :Executing && !machine.mutated
+    @assert length(machine.replies) == 0
+    ticket = S.current_effect(machine)
+    check_payload_ticket(ticket, request, serial, epoch, machine.session)
+    @assert S.with_effect(check_payload_effect, machine, expected)
+    if submitted
+        S.submitted!(machine, ticket)
+        @assert machine.mutated && S.current_effect(machine) === ticket
+        @assert length(machine.replies) == 0
+    end
+    S.complete!(machine, ticket, result)
+    @assert Hsm.current(machine) === :Running && !S.effect_pending(machine)
+    @assert length(machine.replies) == 1
+    details = result isa S.ParameterRefusal ? nothing : result
+    error = result isa S.ParameterRefusal ? result.reason : nothing
+    @assert error === nothing || !machine.mutated
+    S.foreach_reply!(machine) do reply
+        @assert reply isa S.Reply{typeof(details)} && reply.details === details
+        @assert reply.token == request.token && reply.operation == ticket.operation
+        @assert reply.outcome === outcome && reply.lifecycle === R.Running
+        @assert reply.error === error && !reply.unknown
+        @assert !reply_seen[]
+        reply_seen[] = true
+    end
+    @assert reply_seen[] && length(machine.replies) == 0
+    return ticket
+end
+
+function measure_payload_command(
+    proof, command, payload, expected, result, outcome, submitted,
+)
+    machine = running_machine(proof)
+    serial, epoch = machine.serial + 1, machine.epoch + 1
+    oracle = Ref(expected)
+    reply_seen = Ref(false)
+    measurement = @timed payload_command!(
+        machine, command, payload, oracle, result, outcome, submitted, reply_seen,
+    )
+
+    # Keep the adapter's receipt alive across publication of another effect.
+    ticket = measurement.value
+    request = payload_request(command, payload)
+    next_request = S.Request(S.StartGroup(); token = request.token + 1, payload = "later")
+    S.submit!(machine, next_request)
+    next_ticket = S.current_effect(machine)
+    @assert next_ticket.serial == serial + 1
+    @assert next_ticket.effect === S.RunGraphs("later", true)
+    check_payload_ticket(ticket, request, serial, epoch, machine.session)
+    check_payload_effect(oracle, ticket.effect)
+    S.complete!(machine, ticket, result)
+    @assert S.current_effect(machine) === next_ticket && length(machine.replies) == 0
+    return measurement.bytes, Base.gc_alloc_count(measurement.gcstats)
+end
+
+function measure_job_effect(job, expected)
+    measurement = @timed S.with_effect(check_payload_effect, job, expected)
+    @assert measurement.value
+    return measurement.bytes, Base.gc_alloc_count(measurement.gcstats)
+end
+
+@testset "Warmed payload commands allocate zero bytes" begin
+    proof = S.status_details((; links = ()), running = false)
+    graph, group, algorithm, inlet = "reconstructor", "science", "correction", "reference"
+    properties = Dict{String,R.RunnerScalar}(
+        "correction:gain" => R.RunnerScalar(:int, Int32(1)),
+    )
+    typed_properties = Dict{String,R.RunnerScalar{Int32}}(
+        "correction:gain" => R.RunnerScalar(:int, Int32(1)),
+    )
+    path_parameter = (graph, inlet, "F32_LE", UInt32[2], "reference/1", "/tmp/ref.f32")
+    format = NdArrayFormat(NdArray.F32_LE, (2,); layout = NdArray.ROW_MAJOR)
+    ndarray = R.ParameterNdArray(format, "reference/1", Float32[-0.0, 2.0])
+    stream_format = NdArrayFormat(NdArray.F32_LE, (2, 3, 4); layout = NdArray.ROW_MAJOR)
+    stream = R.ParameterStream(UInt32(31), UInt64(32), UInt32(33), UInt64(34))
+    streamed = R.ParameterNdArray(stream_format, "reference/1", stream)
+    controller = PipeWireAORTC.ControlCodec.ControllerIdentity(
+        PAYLOAD_CONTROLLER.global_id, PAYLOAD_CONTROLLER.serial,
+        Int64(PAYLOAD_CONTROLLER.instance),
+    )
+    ndarray_effect = S.SubmitParameter(
+        S.ParameterSource.NdArrayParameter(graph, inlet, ndarray, controller),
+    )
+    stream_effect = S.SubmitParameter(
+        S.ParameterSource.NdArrayParameter(graph, inlet, streamed, controller),
+    )
+
+    # The effect adapter owns these PODs before it delivers its completion.
+    pod, policy_struct = S.PolicyPod, S.policy_struct
+    group_started = pod(S.PolicySPA.Id(UInt32(R.GroupRunning)))
+    group_stopped = pod(S.PolicySPA.Id(UInt32(R.Stopped)))
+    started = policy_struct(pod(group), group_started, group_started)
+    stopped = policy_struct(pod(group), group_stopped, group_stopped)
+    property_row = pod(policy_struct(pod("correction:gain"), pod(Int32(1))))
+    properties_observed = policy_struct(pod(graph), pod(S.PolicySPA.Struct([property_row])))
+    generation_row = policy_struct(pod(algorithm), pod(Int64(3)), pod(Int64(3)))
+    property_generation = policy_struct(
+        pod(graph), pod(algorithm), pod(Int64(3)), pod(Int64(3)),
+    )
+    parameter_generation = policy_struct(
+        pod(graph), pod(algorithm), pod(Int64(9)), pod(Int64(8)),
+    )
+    properties_updated = policy_struct(
+        pod(graph), pod(S.PolicySPA.Struct([pod(generation_row)])), pod(true),
+    )
+    parameter_submitted = policy_struct(pod(graph), pod(inlet), pod(nothing), pod(false))
+
+    for (command, payload, effect, result, outcome, submitted) in (
+        (S.StartGroup(), group, S.RunGraphs(group, true), started, :Group, true),
+        (S.StopGroup(), group, S.RunGraphs(group, false), stopped, :Group, true),
+        (
+            S.Properties(), (graph,), S.QueryProperties((graph,)),
+            properties_observed, :Observed, false,
+        ),
+        (
+            S.PropertyGeneration(), (graph, algorithm),
+            S.QueryPropertyGeneration((graph, algorithm)),
+            property_generation, :Observed, false,
+        ),
+        (
+            S.ParameterGeneration(), (graph, algorithm),
+            S.QueryParameterGeneration((graph, algorithm)),
+            parameter_generation, :Observed, false,
+        ),
+        (
+            S.SetProperties(), (graph, properties), S.UpdateProperties((graph, properties)),
+            properties_updated, :Updated, true,
+        ),
+        (
+            S.SetProperties(), (graph, typed_properties),
+            S.UpdateProperties((graph, typed_properties)),
+            properties_updated, :Updated, true,
+        ),
+        (
+            S.SetParameter(), path_parameter, S.SubmitParameter(path_parameter),
+            parameter_submitted, :Updated, true,
+        ),
+        (
+            S.SetParameterNdArray(), (graph, inlet, ndarray), ndarray_effect,
+            parameter_submitted, :Updated, true,
+        ),
+        (
+            S.SetParameterNdArray(), (graph, inlet, streamed), stream_effect,
+            parameter_submitted, :Updated, true,
+        ),
+        (
+            S.SetParameterNdArray(), (graph, inlet, ndarray), ndarray_effect,
+            S.ParameterRefusal("parameter transfer rejected"), :Failed, true,
+        ),
+    )
+        label = if command isa S.SetParameterNdArray
+            "$(length(payload[3].format.shape))D $outcome"
+        elseif command isa S.SetProperties && payload[2] isa typeof(typed_properties)
+            "concrete scalars $outcome"
+        else
+            string(outcome)
+        end
+        @testset "$(nameof(typeof(command))) $label" begin
+            measure_payload_command(
+                proof, command, payload, effect, result, outcome, submitted,
+            )
+            bytes, allocations = measure_payload_command(
+                proof, command, payload, effect, result, outcome, submitted,
+            )
+            @test (bytes, allocations) == (0, 0)
+        end
+    end
+
+    @testset "A cancelled ndarray job retains its effect" begin
+        machine = running_machine(proof)
+        request = payload_request(S.SetParameterNdArray(), (graph, inlet, streamed))
+        serial, epoch = machine.serial + 1, machine.epoch + 1
+        S.submit!(machine, request)
+        ticket = S.current_effect(machine)
+        job = S.Job(ticket, false)
+        S.submitted!(machine, ticket)
+
+        S.submit!(machine, S.Request(S.Quit(); token = request.token + 1))
+        @test S.take_cancelled!(machine) === ticket
+        @test S.take_cancelled!(machine) === nothing
+        S.cancel_job!(job)
+        replacement = S.current_effect(machine)
+        @test replacement.operation == S.QUIT_OPERATION && replacement.epoch > epoch
+        @test job.cancelled && job.ticket === ticket
+        check_payload_ticket(job.ticket, request, serial, epoch, machine.session)
+        @test :effect in propertynames(job.ticket)
+        @test ticket.effect === stream_effect
+
+        expected = Ref(stream_effect)
+        measure_job_effect(job, expected)
+        @test measure_job_effect(job, expected) == (0, 0)
+        @test length(machine.replies) == 1
+        S.complete!(machine, job.ticket, parameter_submitted)
+        @test S.current_effect(machine) === replacement && length(machine.replies) == 1
+        S.foreach_reply!(machine) do reply
+            @test reply.token == request.token && reply.operation == S.operation(request)
+            @test reply.outcome === :Failed && reply.unknown
+            @test reply.error == "Cancelled by shutdown"
+        end
+    end
 end
 
 @testset "Effect snapshots survive later owner turns" begin

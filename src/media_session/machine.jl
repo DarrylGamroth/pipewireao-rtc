@@ -304,6 +304,95 @@ struct ParameterRefusal
     reason::String
 end
 
+# A native command contributes owned references to an immutable ticket. Keep
+# its arguments inline so wrapping a group name or a tuple of names does not
+# require a separately allocated AbstractEffect. Other effects retain their
+# original object, including adapter-specific payload types.
+const NativeProperties = Dict{String,V} where {V<:RunnerCodec.RunnerScalar}
+const EffectData = Union{Nothing,NativeProperties,Vector{UInt32},RunnerCodec.ParameterContents}
+
+struct EffectStorage
+    kind::Union{DataType,AbstractEffect}
+    graph::String
+    name::String
+    data::EffectData
+    file::NTuple{3,String}
+    controller::Union{Nothing,ControlCodec.ControllerIdentity}
+    running::Bool
+end
+function EffectStorage(
+    kind, graph = "", name = "";
+    data = nothing, file = ("", "", ""), controller = nothing, running = false,
+)
+    return EffectStorage(kind, graph, name, data, file, controller, running)
+end
+
+_store_effect(e::AbstractEffect) = EffectStorage(e)
+const HOLD_SOURCES_WORK = EffectStorage(HoldSources(false))
+const REVOKE_SOURCES_WORK = EffectStorage(HoldSources(true))
+_store_effect(e::HoldSources) = e.revoke ? REVOKE_SOURCES_WORK : HOLD_SOURCES_WORK
+_store_effect(e::RunGraphs{String}) = EffectStorage(typeof(e), e.group; running = e.running)
+_store_effect(e::QueryProperties{Tuple{String}}) = EffectStorage(typeof(e), only(e.payload))
+function _store_effect(
+    e::Union{QueryPropertyGeneration{NTuple{2,String}},QueryParameterGeneration{NTuple{2,String}}},
+)
+    return EffectStorage(typeof(e), e.payload...)
+end
+_store_effect(e::UpdateProperties{Tuple{String,D}}) where {D<:NativeProperties} =
+    EffectStorage(typeof(e), e.payload[1]; data = e.payload[2])
+function _store_effect(e::SubmitParameter{ParameterSource.Arguments})
+    graph, inlet, format, shape, schema, path = e.payload
+    return EffectStorage(typeof(e), graph, inlet; data = shape, file = (format, schema, path))
+end
+function _store_effect(e::SubmitParameter{<:ParameterSource.NdArrayParameter})
+    p = e.payload
+    return EffectStorage(
+        typeof(e), p.graph, p.inlet; data = getfield(p.parameter, :contents), controller = p.controller,
+    )
+end
+
+# Invoke the adapter with the original concrete effect and any owned arguments.
+@inline function with_effect(f::F, owner, args...) where {F}
+    work = _effect_work(owner)
+    kind, data = work.kind, work.data
+    if kind isa AbstractEffect
+        return f(args..., kind)
+    elseif kind === RunGraphs{String}
+        return f(args..., RunGraphs(work.graph, work.running))
+    elseif kind === QueryProperties{Tuple{String}}
+        return f(args..., QueryProperties((work.graph,)))
+    elseif kind === QueryPropertyGeneration{NTuple{2,String}}
+        return f(args..., QueryPropertyGeneration((work.graph, work.name)))
+    elseif kind === QueryParameterGeneration{NTuple{2,String}}
+        return f(args..., QueryParameterGeneration((work.graph, work.name)))
+    elseif data isa Dict{String,RunnerCodec.RunnerScalar}
+        # Native decoding produces this dictionary type.
+        return f(args..., UpdateProperties((work.graph, data)))
+    elseif data isa NativeProperties
+        return _with_properties_effect(f, data, work.graph, args...)
+    elseif data isa Vector{UInt32}
+        format, schema, path = work.file
+        return f(args..., SubmitParameter((work.graph, work.name, format, data, schema, path)))
+    end
+    return _with_array_effect(f, typeof(data::RunnerCodec.ParameterContents), owner, args...)
+end
+function _with_properties_effect(f::F, properties::NativeProperties, graph, args...) where {F}
+    return f(args..., UpdateProperties((graph, properties)))
+end
+
+# Select by rank and storage type, then read the existing reference from the
+# owner. Passing the immutable contents by value here would box them again.
+function _with_array_effect(
+    f::F, ::Type{P}, owner, args...
+) where {F,P<:RunnerCodec.ParameterContents}
+    work = _effect_work(owner)
+    array = RunnerCodec.ParameterNdArray(work.data::P)
+    parameter = ParameterSource.NdArrayParameter(
+        work.graph, work.name, array, something(work.controller),
+    )
+    return f(args..., SubmitParameter(parameter))
+end
+
 """Immutable record of the effect requested from the session owner.
 
 The owner runs the effect outside the Hsm and returns this record with its
@@ -320,13 +409,25 @@ struct EffectTicket
     operation::UInt32
     origin::AbstractOrigin
     deadline::Int64
-    effect::AbstractEffect
+    work::EffectStorage
     target::Union{Nothing,Identity}
-
-    @inline function EffectTicket(session, epoch, serial, operation, origin, deadline, effect, target)
-        return new(session, epoch, serial, operation, origin, deadline, effect, target)
-    end
 end
+function EffectTicket(session, epoch, serial, operation, origin, deadline, effect::AbstractEffect, target)
+    return EffectTicket(session, epoch, serial, operation, origin, deadline, _store_effect(effect), target)
+end
+@inline function Base.getproperty(ticket::EffectTicket, name::Symbol)
+    if name === :effect
+        return with_effect(identity, ticket)
+    end
+    return getfield(ticket, name)
+end
+
+Base.propertynames(::EffectTicket, private::Bool = false) =
+    (:session, :epoch, :serial, :operation, :origin, :deadline, :effect, :target)
+_effect_work(t::EffectTicket) = getfield(t, :work)
+_effect_type(k::AbstractEffect) = typeof(k)
+_effect_type(k::DataType) = k
+_effect_type(t::EffectTicket) = _effect_type(t.work.kind)
 
 const EMPTY_EFFECT_TICKET = EffectTicket(0, 0, 0, 0, OfflineOrigin(), 0, CaptureOwners(), nothing)
 
@@ -537,6 +638,8 @@ end
     return ticket
 end
 
+_effect_work(m::Machine) = _effect_work(current_effect(m))
+
 @statedef Machine :Offline
 @statedef Machine :Managed
 @statedef Machine :Configuring :Managed
@@ -557,8 +660,10 @@ end
 
 _now(m::Machine)::Int64 = Clocks.time_nanos(m.clock)
 _deadline(m::Machine, duration_ns::Int64) = Base.Checked.checked_add(_now(m), duration_ns)
-# Keep the concrete ticket inline and its effect behind the common interface.
-@noinline function _issue!(m::Machine, @nospecialize(effect::AbstractEffect); target = nothing)
+function _issue!(m::Machine, effect::AbstractEffect; target = nothing)
+    return _issue!(m, _store_effect(effect), budgeted(effect), target)
+end
+function _issue!(m::Machine, work::EffectStorage, bounded::Bool, target)
     !effect_pending(m) || error("session effect already pending")
     m.serial = Base.Checked.checked_add(m.serial, UInt64(1))
     if _is_quit(m.request)
@@ -571,8 +676,8 @@ _deadline(m::Machine, duration_ns::Int64) = Base.Checked.checked_add(_now(m), du
         m.serial,
         m.request === nothing ? UInt32(0) : operation(m.request),
         m.origin,
-        budgeted(effect) ? m.deadline : typemax(Int64),
-        effect,
+        bounded ? m.deadline : typemax(Int64),
+        work,
         target,
     )
     return nothing
@@ -645,7 +750,7 @@ function _matches(m::Machine, t::EffectTicket)
            t.serial == current.serial &&
            t.operation == current.operation &&
            t.target == current.target &&
-           t.effect === current.effect &&
+           t.work === current.work &&
            t.origin === current.origin
 end
 _expired(m, event) = event.at >= m.deadline || _now(m) >= m.deadline
@@ -694,7 +799,7 @@ function quit_failure_message(failure::QuitFailure)
         " for $(target.kind) $(target.name) (id=$(target.id), serial=$(target.serial), " *
         "pid=$(target.pid), instance=$(target.instance))"
     end
-    return "Quit $(nameof(typeof(ticket.effect)))$location failed: $(failure.reason)"
+    return "Quit $(nameof(_effect_type(ticket)))$location failed: $(failure.reason)"
 end
 
 function _record_quit_failure!(m::Machine, reason; submitted = false)
@@ -997,25 +1102,25 @@ end
 end
 # Return the terminal reply outcome, or issue another effect in the same busy state.
 # Keep completion results with the typed receipt that carries them.
-function _advance_operation!(m, ::RunGraphs, operation)
+function _advance_operation!(m, ::Type{<:RunGraphs}, operation)
     if operation == SESSION_START_OPERATION
         return _issue!(m, RunSources())
     end
     return :Group
 end
 
-function _advance_operation!(m, ::RunSources, _)
+function _advance_operation!(m, ::Type{RunSources}, _)
     _lifecycle!(m, RunningOrigin())
     return :Lifecycle
 end
 
-_advance_operation!(m, ::QuerySourceEnd, _) = _issue!(m, HoldSources())
+_advance_operation!(m, ::Type{QuerySourceEnd}, _) = _issue!(m, HoldSources())
 _source_ended(result::SourceEnd) = result.completed && !result.running
 _source_ended(result) = false
 
-_advance_operation!(m, ::HoldSources, _) = _issue!(m, HoldGraphs())
+_advance_operation!(m, ::Type{HoldSources}, _) = _issue!(m, HoldGraphs())
 
-function _advance_operation!(m, ::HoldGraphs, operation)
+function _advance_operation!(m, ::Type{HoldGraphs}, operation)
     if operation == RESET_OPERATION
         return _issue!(m, ResetSources())
     end
@@ -1023,31 +1128,29 @@ function _advance_operation!(m, ::HoldGraphs, operation)
     return :Lifecycle
 end
 
-_advance_operation!(m, ::ResetSources, _) = _issue!(m, ResetGraphs())
-_advance_operation!(m, ::ResetGraphs, _) = :Lifecycle
+_advance_operation!(m, ::Type{ResetSources}, _) = _issue!(m, ResetGraphs())
+_advance_operation!(m, ::Type{ResetGraphs}, _) = :Lifecycle
 
 _advance_operation!(
     _,
-    ::Union{
-        QueryGroups,QueryStatus,QueryProperties,QueryPropertyGeneration,QueryParameterGeneration,
-    },
+    ::Type{<:Union{QueryGroups,QueryStatus,QueryProperties,QueryPropertyGeneration,QueryParameterGeneration}},
     _,
 ) = :Observed
-_advance_operation!(_, ::Union{UpdateProperties,SubmitParameter}, _) = :Updated
+_advance_operation!(_, ::Type{<:Union{UpdateProperties,SubmitParameter}}, _) = :Updated
 
 @on_event function (m::Machine, ::Executing, ::Completion, event)
     if _accept!(m, event)
         ticket = event.ticket
-        effect, result = ticket.effect, event.result
-        if effect isa QuerySourceEnd && !_source_ended(result)
+        kind, result = _effect_type(ticket), event.result
+        if kind === QuerySourceEnd && !_source_ended(result)
             _enter_fault!(m, "Source end is not confirmed")
             return Hsm.transition!(m, :Fault)
         end
-        outcome = _advance_operation!(m, effect, ticket.operation)
+        outcome = _advance_operation!(m, kind, ticket.operation)
         outcome === nothing && return Hsm.EventHandled
         if outcome === :Lifecycle
             _finish!(m, outcome)
-        elseif result isa ParameterRefusal && effect isa SubmitParameter{<:ParameterSource.NdArrayParameter}
+        elseif result isa ParameterRefusal && ticket.work.data isa RunnerCodec.ParameterContents
             m.mutated = false
             _refuse_operation!(m, result.reason)
         else

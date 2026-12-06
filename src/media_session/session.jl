@@ -96,16 +96,16 @@ end
 function update!(session::Session, event::EffectCompleted)
     current = _matches(session.machine, event.ticket)
     complete!(session.machine, event)
-    current && after_completion!(session, event.ticket.effect)
+    current && after_completion!(session, _effect_type(event.ticket))
     return nothing
 end
-after_completion!(session, ::AbstractEffect) = nothing
-function after_completion!(session, ::PublishQuit)
+after_completion!(session, ::Type{<:AbstractEffect}) = nothing
+function after_completion!(session, ::Type{PublishQuit})
     session.exitcode = 0
     session.done = true
     return nothing
 end
-function after_completion!(session, ::Disconnect)
+function after_completion!(session, ::Type{Disconnect})
     @error "Session disconnected during cleanup" failure=session.machine.failure cleanup=session.machine.cleanup_failure
     session.exitcode = 1
     session.done = true
@@ -114,14 +114,14 @@ end
 function update!(session::Session, event::EffectFailed)
     current = _matches(session.machine, event.ticket)
     fail!(session.machine, event)
-    current && after_failure!(session, event.ticket.effect)
+    current && after_failure!(session, _effect_type(event.ticket))
     return nothing
 end
-after_failure!(session, ::AbstractEffect) = nothing
-after_failure!(session, effect::PublishQuit) = after_completion!(session, effect)
-after_failure!(session, effect::Disconnect) = after_completion!(session, effect)
-after_retirement!(session, ::AbstractEffect) = nothing
-after_retirement!(session, effect::PublishQuit) = after_completion!(session, effect)
+after_failure!(session, ::Type{<:AbstractEffect}) = nothing
+after_failure!(session, effect::Type{PublishQuit}) = after_completion!(session, effect)
+after_failure!(session, effect::Type{Disconnect}) = after_completion!(session, effect)
+after_retirement!(session, ::Type{<:AbstractEffect}) = nothing
+after_retirement!(session, effect::Type{PublishQuit}) = after_completion!(session, effect)
 function update!(session::Session, event::FilterChanged)
     event.state == PipeWireAO.LibPipeWire.PW_FILTER_STATE_ERROR || return nothing
     required_lost!(session.machine, something(event.message, "session endpoint failed"))
@@ -281,7 +281,7 @@ function drain_machine!(session::Session)
         cancellation.serial == job.ticket.serial
         cancel_job!(job)
     end
-    cancellation === nothing || after_retirement!(session, cancellation.effect)
+    cancellation === nothing || after_retirement!(session, _effect_type(cancellation))
     session.ingress.lifecycle == session.machine.lifecycle ||
         Ingress.state!(session.ingress, session.machine.lifecycle)
     foreach_reply!(session.machine) do reply
@@ -309,7 +309,7 @@ function start_effect!(session::Session)
         session.active_job.ticket.serial == ticket.serial &&
         return 0
     # Retained terminal replies must leave ingress before the final native fence.
-    ready_for_effect(session, ticket.effect) || return 0
+    with_effect(ready_for_effect, session.machine, session) || return 0
     job = Job(ticket, false)
     session.active_job = job
     session.active_task = @async execute_effect!(session, job)
@@ -319,7 +319,7 @@ end
 function execute_effect!(session::Session, job::Job)
     ticket = job.ticket
     try
-        result = perform!(session, job, ticket.effect)
+        result = with_effect(perform!, job, session, job)
         session.effect_result = EffectCompleted(
             ticket, result, Clocks.time_nanos(session.source_clock)
         )
@@ -407,7 +407,7 @@ function report_quit_failure!(session)
     target = attempt === nothing ? nothing : attempt.target
     @error(
         "Session Quit effect failed",
-        effect = nameof(typeof(ticket.effect)),
+        effect = nameof(_effect_type(ticket)),
         session_instance = ticket.session,
         epoch = ticket.epoch,
         ticket = ticket.serial,
@@ -749,6 +749,10 @@ function prepare_parameter_ndarray!(::Type{T}, rank) where {T<:Session}
         Base.precompile(submit!, (machine, typeof(request)))
         Base.precompile(_reply!, (machine, typeof(request), Symbol, typeof(details)))
         Base.precompile(perform!, (T, Job, effect))
+        contents = Type{typeof(getfield(parameter, :contents))}
+        Base.precompile(_with_array_effect, (typeof(perform!), contents, Job, T, Job))
+        Base.precompile(_with_array_effect, (typeof(budgeted), contents, Job))
+        Base.precompile(_with_array_effect, (typeof(ready_for_effect), contents, machine, T))
         prepare_parameter_forward!(T, Job, forwarded)
         reply = Reply(
             request.token, header.operation, RunnerCodec.Running, :Updated, details, nothing, false,
@@ -861,7 +865,7 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
         for _ in 1:MAX_DISPATCH_PREPARATION_EFFECTS
             effect_pending(machine) || break
             ticket = current_effect(machine)
-            Base.precompile(perform!, (T, Job, typeof(ticket.effect)))
+            Base.precompile(perform!, (T, Job, _effect_type(ticket)))
             Hsm.dispatch!(machine, :QuitTargetStarted, (; ticket, target))
             submitted!(machine, ticket)
             Hsm.dispatch!(machine, :QuitTargetAcknowledged, ticket)
