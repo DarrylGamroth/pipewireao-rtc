@@ -1,0 +1,9 @@
+arm	effect_type	compile_ms
+prototype	ConnectOwners	14.9
+prototype	CaptureParameters	11.3
+prototype	CaptureSources	10.3
+prototype	PrepareSources	10.8
+prototype	DiscoverGraphs	10.3
+prototype	HoldSources	2.0
+prototype	ConnectLinks	11.3
+prototype	HoldGraphs	2.7

@@ -10,6 +10,14 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
+### RTC preparation prototype
+
+An isolated experiment keeps `Preparing` active across nine acknowledged
+effects and identifies progress through the outstanding ticket. It compares
+launcher and installed startup, cancellation and fault handling, and Julia
+package images at RTC 0.7.35.
+[Preparation evidence](validation/ticket-driven-preparing-20261206/README.md)
+
 ### Shared RTC review
 
 Copper uses the shared finite simulator and the SPIDERS preview package has
