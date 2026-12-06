@@ -485,6 +485,7 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     installed::Bool
     admission_controller::Union{Nothing,Identity}
     readiness::ReadinessHandshake
+    stop::StopProtocol
     lifecycle::RunnerCodec.Lifecycle
     lifecycle_origin::AbstractOrigin
     warmed::Bool
@@ -538,11 +539,11 @@ end
 @statedef Machine :Offline
 @statedef Machine :Managed
 @statedef Machine :Configuring :Managed
-@statedef Machine :InstalledReadiness :Managed
 @statedef Machine :Admitted :Managed
 @statedef Machine :Ready :Admitted
 @statedef Machine :Running :Admitted
 @statedef Machine :Executing :Managed
+@statedef Machine :Stopping :Executing
 @statedef Machine :ShuttingDown :Managed
 @statedef Machine :PublishingQuit :ShuttingDown
 
@@ -800,7 +801,11 @@ end
 @on_event function (m::Machine, ::Managed, ::RequiredLost, reason)
     # Losing a required dependency revokes the admitted session as a whole.
     admitted = m.lifecycle == RunnerCodec.Running || m.lifecycle == RunnerCodec.Ready
-    _enter_fault!(m, reason; initial_effect = HoldSources(admitted))
+    if admitted
+        _enter_fault!(m, reason; initial_effect = HoldSources(true))
+    else
+        _enter_fault!(m, reason)
+    end
     return Hsm.transition!(m, :Fault)
 end
 @on_event function (m::Machine, ::Fault, ::RequiredLost, _)
@@ -822,50 +827,42 @@ _next_preparation_effect(::ConnectLinks) = HoldGraphs()
 _next_preparation_effect(::HoldGraphs) = nothing
 
 @on_event function (m::Machine, ::Configuring, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    effect = event.ticket.effect
-    if effect isa VerifyAdmission
-        m.admission_controller = event.result::Identity
-        return Hsm.transition!(m, :InstalledReadiness)
+    if Hsm.current(m.readiness) !== :Inactive
+        return Hsm.dispatch!(m.readiness, :Completion, (m, event))
     end
-    next = _next_preparation_effect(effect)
+    _accept!(m, event) || return Hsm.EventNotHandled
+    next = _next_preparation_effect(event.ticket.effect)
     if next === nothing
         m.warmed = true
-        m.installed && _issue!(m, VerifyAdmission())
+        m.installed && Hsm.dispatch!(m.readiness, :Begin, m)
     else
         _issue!(m, next)
     end
     return Hsm.EventHandled
 end
 
-readiness_phase(m::Machine) =
-    Hsm.current(m) === :InstalledReadiness ? Hsm.current(m.readiness) : :Inactive
-confirming_publication(m::Machine) =
-    readiness_phase(m) in (:AwaitingReadyStatus, :CheckingReadyStatus, :AwaitingReadyPublication)
+readiness_phase(m::Machine) = Hsm.current(m.readiness)
+confirming_publication(m::Machine) = confirming_publication(m.readiness)
 
-@on_entry function (m::Machine, ::InstalledReadiness)
-    Hsm.dispatch!(m.readiness, :Begin)
-    return nothing
-end
-@on_exit function (m::Machine, ::InstalledReadiness)
+@on_exit function (m::Machine, ::Configuring)
     Hsm.current(m.readiness) === :Inactive || Hsm.dispatch!(m.readiness, :Leave)
     return nothing
 end
-@on_event function (m::Machine, ::InstalledReadiness, ::StatusRequested, r)
+
+@on_event function (m::Machine, ::Configuring, ::StatusRequested, r)
     return Hsm.dispatch!(m.readiness, :StatusRequested, (m, r))
 end
-@on_event function (m::Machine, ::InstalledReadiness, ::ReadyPublished, _)
+@on_event function (m::Machine, ::Configuring, ::ReadyPublished, _)
     return Hsm.dispatch!(m.readiness, :ReadyPublished, m)
 end
-@on_event function (m::Machine, ::InstalledReadiness, ::Completion, event)
-    handled = Hsm.dispatch!(m.readiness, :Completion, (m, event))
-    if handled === Hsm.EventHandled && Hsm.current(m.readiness) === :Inactive
-        _lifecycle!(m, ReadyOrigin())
-        return Hsm.transition!(m, :Ready)
-    end
-    return handled
+
+@on_event function (m::Machine, ::Configuring, ::AdmissionConfirmed, _)
+    m.installed && m.warmed && readiness_phase(m) === :Confirmed &&
+        !effect_pending(m) || return Hsm.EventNotHandled
+    _lifecycle!(m, ReadyOrigin())
+    return Hsm.transition!(m, :Ready)
 end
-@on_event function (m::Machine, ::InstalledReadiness, ::Tick, _)
+@on_event function (m::Machine, ::Configuring, ::Tick, _)
     confirming_publication(m) || return Hsm.EventNotHandled
     _now(m) < m.deadline && return Hsm.EventHandled
     _enter_fault!(m, "Installed RTC readiness confirmation expired")
@@ -1194,6 +1191,7 @@ end
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Configuring, ::AdmissionControllerRemoved, event)
+    admission_verified(m.readiness) && return Hsm.EventNotHandled
     launcher = m.admission_controller
     launcher !== nothing && launcher.global_id == event.id &&
     launcher.serial == event.serial || return Hsm.EventHandled
@@ -1204,6 +1202,7 @@ end
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Configuring, ::WarmupRequested, r)
+    admission_verified(m.readiness) && return Hsm.EventNotHandled
     if m.installed
         _reply!(m, r, :Failed; error = "Installed RTC owns admission")
     elseif r.controller === nothing ||
@@ -1344,8 +1343,24 @@ end
 end
 @on_event function (m::Machine, ::Admitted, ::StopRequested, r)
     _begin!(m, r, m.lifecycle_origin)
-    _issue!(m, HoldSources())
-    return Hsm.transition!(m, :Executing)
+    return Hsm.transition!(m, :Stopping) do
+        Hsm.dispatch!(m.stop, :Begin, m)
+    end
+end
+
+@on_event function (m::Machine, ::Stopping, ::Completion, event)
+    return Hsm.dispatch!(m.stop, :Completion, (m, event))
+end
+@on_event function (m::Machine, ::Stopping, ::StopConfirmed, _)
+    Hsm.current(m.stop) === :Confirmed && !effect_pending(m) || return Hsm.EventNotHandled
+    return Hsm.transition!(m, :Ready) do
+        _lifecycle!(m, ReadyOrigin())
+        _finish!(m, :Lifecycle)
+    end
+end
+@on_exit function (m::Machine, ::Stopping)
+    Hsm.dispatch!(m.stop, :Leave)
+    return nothing
 end
 @on_event function (m::Machine, ::ControllingGroup, ::StopRequested, r)
     group = something(m.request)
@@ -1450,6 +1465,7 @@ function Machine(
         installed,
         admission_controller,
         ReadinessHandshake(),
+        StopProtocol(),
         RunnerCodec.Offline,
         OfflineOrigin(),
         false,
@@ -1489,8 +1505,17 @@ submitted!(m::Machine, t::EffectTicket) =
     (Hsm.dispatch!(m, :Submitted, EffectSubmitted(t)); nothing)
 complete!(m::Machine, t::EffectTicket, result = nothing; at::Int64 = _now(m)) =
     complete!(m, EffectCompleted(t, result, at))
-complete!(m::Machine, event::EffectCompleted) =
-    (Hsm.dispatch!(m, :Completion, event); nothing)
+function complete!(m::Machine, event::EffectCompleted)
+    Hsm.dispatch!(m, :Completion, event)
+    # A protocol result is a fresh lifecycle event, delivered by the same owner.
+    state = Hsm.current(m)
+    if state === :Configuring && Hsm.current(m.readiness) === :Confirmed
+        Hsm.dispatch!(m, :AdmissionConfirmed)
+    elseif state === :Stopping && Hsm.current(m.stop) === :Confirmed
+        Hsm.dispatch!(m, :StopConfirmed)
+    end
+    return nothing
+end
 fail!(m::Machine, t::EffectTicket, reason::AbstractString; submitted::Bool = true) =
     fail!(m, EffectFailed(t, String(reason), submitted))
 fail!(m::Machine, event::EffectFailed) = (Hsm.dispatch!(m, :Failure, event); nothing)

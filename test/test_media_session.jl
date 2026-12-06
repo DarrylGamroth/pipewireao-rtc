@@ -206,6 +206,8 @@ end
     sequence!(m, PREPARATION)
     @test Hsm.current(m) === :Configuring && m.warmed && m.effect === nothing
     @test m.effect === nothing && m.warmed && m.lifecycle == R.Configuring
+    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
+    @test Hsm.current(m) === :Configuring && m.admission_controller === LAUNCHER
     S.submit!(m, S.Request(S.Admit(); controller = S.Identity(11, 12, 13, 15)))
     @test only(S.take_replies!(m)).outcome === :Failed
     @test m.lifecycle == R.Configuring
@@ -217,17 +219,27 @@ end
 
 @testset "Installed RTC admits held resources and confirms its own native Status" begin
     m = S.Machine(101; clock = zero_clock(), installed = true)
+    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
     S.submit!(m, S.Request(S.InspectWarmup(); controller = LAUNCHER))
-    @test only(S.take_replies!(m)).outcome === :Failed
+    @test only(S.take_replies!(m)).error == "Installed RTC owns admission"
     sequence!(m, PREPARATION)
     @test Hsm.current(m) === :Configuring && m.effect.effect isa S.VerifyAdmission
+    @test S.readiness_phase(m) === :VerifyingAdmission
+    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
     verification = m.effect
     @test verification.effect isa S.VerifyAdmission
+    S.submit!(m, S.Request(S.InspectWarmup(); controller = LAUNCHER))
+    @test only(S.take_replies!(m)).error == "Installed RTC owns admission"
     S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
     @test only(S.take_replies!(m)).outcome === :Failed
     @test m.effect === verification && m.lifecycle == R.Configuring
     acknowledge!(m, LAUNCHER; submitted = false)
     @test S.readiness_phase(m) === :AwaitingReadyStatus && m.lifecycle == R.Configuring
+    @test Hsm.current(m) === :Configuring
+    S.submit!(m, S.Request(S.InspectWarmup(); controller = LAUNCHER))
+    @test only(S.take_replies!(m)).error == "Resource admission is not available in this state"
+    Hsm.dispatch!(m, :AdmissionControllerRemoved, (; id = LAUNCHER.global_id, LAUNCHER.serial))
+    @test m.effect === nothing && S.readiness_phase(m) === :AwaitingReadyStatus
     Hsm.dispatch!(m, :ReadyPublished)
     @test S.readiness_phase(m) === :AwaitingReadyStatus
     foreign = S.Identity(LAUNCHER.global_id, LAUNCHER.serial + 1, LAUNCHER.instance, LAUNCHER.pid)
@@ -287,9 +299,15 @@ end
     @test only(S.take_replies!(m)).lifecycle == R.Configuring
     S.submit!(m, S.Request(S.Start()))
     @test only(S.take_replies!(m)).outcome === :Failed
-    acknowledge!(m; submitted = false)
+    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
+    @test Hsm.dispatch!(m, :Completion, S.EffectCompleted(confirmation, nothing, Int64(0))) ===
+        Hsm.EventHandled
+    @test S.readiness_phase(m) === :Confirmed && Hsm.current(m) === :Configuring
+    @test m.lifecycle === R.Configuring && m.effect === nothing
+    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventHandled
     @test Hsm.current(m) === :Ready && m.effect === nothing
-    @test S.readiness_phase(m) === :Inactive
+    @test S.readiness_phase(m) === :Inactive && Hsm.current(m.readiness) === :Inactive
+    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
     Hsm.dispatch!(m, :ReadyPublished)
     S.complete!(m, confirmation)
     @test Hsm.current(m) === :Ready && m.effect === nothing
@@ -348,13 +366,13 @@ end
 @testset "Installed readiness retires on loss, Quit and timeout" begin
     phases = (
         :VerifyingAdmission, :AwaitingReadyStatus, :CheckingReadyStatus,
-        :AwaitingReadyPublication, :AnnouncingReady,
+        :AwaitingReadyPublication, :AnnouncingReady, :Confirmed,
     )
     for (index, phase) in enumerate(phases)
         @testset "$phase" begin
             interruptions = index in (1, 3, 5) ?
                 (:loss, :quit, :tick, :failure, :receipt_time, :clock_time) :
-                (:loss, :quit, :tick)
+                (phase === :Confirmed ? (:loss, :quit) : (:loss, :quit, :tick))
             for interruption in interruptions
                 clock = zero_clock()
                 m = S.Machine(101; clock, installed = true, startup_timeout_ns = 3 * SECOND)
@@ -368,12 +386,13 @@ end
                     @test only(S.take_replies!(m)).lifecycle === R.Ready
                 end
                 index < 5 || Hsm.dispatch!(m, :ReadyPublished)
-                if index == 1
-                    @test Hsm.current(m) === :Configuring && m.effect.effect isa S.VerifyAdmission
-                    @test S.readiness_phase(m) === :Inactive
+                if phase === :Confirmed
+                    confirmation = something(m.effect)
+                    Hsm.dispatch!(m, :Completion, S.EffectCompleted(confirmation, nothing, Int64(0)))
                 else
-                    @test S.readiness_phase(m) === phase
+                    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
                 end
+                @test Hsm.current(m) === :Configuring && S.readiness_phase(m) === phase
                 ticket, epoch, serial = m.effect, m.epoch, m.serial
                 @test m.lifecycle === R.Configuring && m.deadline == 3 * SECOND
                 publication = (;
@@ -416,6 +435,7 @@ end
                 @test Hsm.current(m) === (quit ? :ShuttingDown : :Fault)
                 @test S.readiness_phase(m) === :Inactive
                 @test Hsm.current(m.readiness) === :Inactive
+                @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
                 @test_throws "RTC admission was revoked during publication" S.check_publication(
                     publication, m.deadline
                 )
@@ -594,20 +614,108 @@ end
     end
 end
 
+@testset "Stop confirms Ready only after both holds" begin
+    for setup in (ready, running)
+        m = setup()
+        origin = m.lifecycle
+        S.submit!(m, S.Request(S.Stop(); token = 41, deadline = 2 * SECOND))
+        source = S.current_effect(m)
+        @test Hsm.current(m) === :Stopping && Hsm.current(m.stop) === :AwaitingSourceHold
+        @test source.effect === S.HoldSources(false)
+        @test Hsm.dispatch!(m, :StopConfirmed) === Hsm.EventNotHandled
+        acknowledge!(m)
+        graph = S.current_effect(m)
+        @test graph.effect === S.HoldGraphs() && graph.serial == source.serial + 1
+        @test graph.epoch == source.epoch && m.deadline == 2 * SECOND
+        @test Hsm.current(m) === :Stopping && Hsm.current(m.stop) === :AwaitingGraphHold
+        @test m.lifecycle === origin && isempty(S.take_replies!(m))
+        S.complete!(m, source)
+        S.fail!(m, source, "duplicate")
+        @test Hsm.dispatch!(m, :StopConfirmed) === Hsm.EventNotHandled
+        @test S.current_effect(m) === graph
+        S.submit!(m, S.Request(S.StartGroup(); token = 42, payload = "science"))
+        refusal = only(S.take_replies!(m))
+        @test refusal.token == 42 && refusal.outcome === :Failed && refusal.lifecycle === origin
+        S.submit!(m, S.Request(S.Status(); token = 43))
+        status = only(S.take_replies!(m))
+        @test status.token == 43 && status.outcome === :Observed && status.lifecycle === origin
+        acknowledge!(m)
+        reply = only(S.take_replies!(m))
+        @test reply.token == 41 && reply.outcome === :Lifecycle && reply.lifecycle === R.Ready
+        @test Hsm.current(m) === :Ready && Hsm.current(m.stop) === :Inactive
+        S.complete!(m, graph)
+        @test Hsm.dispatch!(m, :StopConfirmed) === Hsm.EventNotHandled
+        @test isempty(S.take_replies!(m)) && !S.effect_pending(m)
+    end
+end
+
+@testset "Stop retirement fences late holds and preserves the absolute deadline" begin
+    for phase in (:source, :graph), interruption in (:quit, :loss, :tick, :owner, :producer)
+        clock = zero_clock()
+        m = running(; clock)
+        S.submit!(m, S.Request(S.Stop(); token = 41, deadline = SECOND))
+        phase === :graph && acknowledge!(m; submitted = false)
+        outstanding = S.current_effect(m)
+        @test m.deadline == SECOND && m.lifecycle === R.Running
+        if interruption === :quit
+            S.submit!(m, S.Request(S.Quit(); token = 42))
+            @test Hsm.current(m) === :ShuttingDown
+            @test only(S.take_replies!(m)).error == "Cancelled by shutdown"
+        elseif interruption === :loss
+            S.required_lost!(m, "Link removed")
+            @test Hsm.current(m) === :Fault && S.current_effect(m).effect === S.HoldSources(true)
+        else
+            if interruption === :producer
+                S.complete!(m, outstanding; at = SECOND)
+            else
+                Clocks.update!(clock, SECOND)
+                if interruption === :tick
+                    S.tick!(m)
+                else
+                    S.complete!(m, outstanding; at = SECOND - 1)
+                end
+            end
+            @test Hsm.current(m) === :Running && m.lifecycle === R.Running
+            refusal = only(S.take_replies!(m))
+            @test refusal.token == 41 && refusal.outcome === :Failed && !refusal.unknown
+        end
+        @test Hsm.current(m.stop) === :Inactive && S.take_cancelled!(m) === outstanding
+        replacement = m.effect
+        S.complete!(m, outstanding)
+        S.fail!(m, outstanding, "late")
+        @test Hsm.dispatch!(m, :StopConfirmed) === Hsm.EventNotHandled
+        @test m.effect === replacement && isempty(S.take_replies!(m))
+    end
+end
+
+@testset "Expiry after submitted source Hold reports an unknown Stop outcome" begin
+    m = running()
+    S.submit!(m, S.Request(S.Stop(); token = 41, deadline = SECOND))
+    acknowledge!(m; submitted = true)
+    graph = S.current_effect(m)
+    S.complete!(m, graph; at = SECOND)
+    @test Hsm.current(m) === :Fault && Hsm.current(m.stop) === :Inactive
+    @test S.take_cancelled!(m) === graph && isempty(S.take_replies!(m))
+    sequence!(m, (S.HoldSources, S.HoldGraphs, S.WithdrawLinks))
+    reply = only(S.take_replies!(m))
+    @test reply.token == 41 && reply.lifecycle === R.Fault && reply.unknown
+    @test reply.outcome === :Failed && reply.error == "Session effect expired; outcome unknown"
+end
+
 @testset "Group control returns to Running after an unsubmitted Stop refusal" begin
     m = running()
     S.submit!(m, S.Request(S.Stop(); token = 1))
     acknowledge!(m; submitted = false)
-    @test Hsm.current(m) === :Executing && m.lifecycle === R.Ready
+    @test Hsm.current(m) === :Stopping && m.lifecycle === R.Running
     S.fail!(m, S.current_effect(m), "Graph Hold refused"; submitted = false)
     @test only(S.take_replies!(m)).error == "Graph Hold refused"
-    @test Hsm.current(m) === :Running && m.lifecycle === R.Ready
+    @test Hsm.current(m) === :Running && m.lifecycle === R.Running
 
     S.submit!(m, S.Request(S.StopGroup(); token = 2, payload = "science"))
     @test S.current_effect(m).effect == S.RunGraphs("science", false)
     acknowledge!(m, (; group = "science", running = false))
     @test only(S.take_replies!(m)).outcome === :Group
-    @test Hsm.current(m) === :Running && m.lifecycle === R.Ready
+    @test Hsm.current(m) === :Running && m.lifecycle === R.Running
 end
 
 @testset "All public command effects and state-dependent admission" begin

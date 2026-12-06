@@ -6,6 +6,7 @@ import Clocks, Hsm
 const S = PipeWireAORTC.MediaSession
 const R = PipeWireAORTC.RunnerCodec
 const CONTROLLER = S.Identity(11, 12, 13, 14)
+const STOP_REQUEST = S.Request(S.Stop(); token = 20, payload = (), controller = CONTROLLER)
 
 installed_machine() = S.Machine(101; clock = Clocks.CachedNanoClock(Int64(0)), installed = true)
 
@@ -59,16 +60,123 @@ function complete_effect!(machine, result = nothing)
     return nothing
 end
 
-function running_machine(proof)
+function ready_machine(proof)
     machine = installed_machine()
     prepare!(machine)
     confirm_ready!(machine, proof)
+    return machine
+end
+
+function running_machine(proof)
+    machine = ready_machine(proof)
     S.submit!(machine, S.Request(S.Start()))
     complete_effect!(machine)
     complete_effect!(machine)
     @assert Hsm.current(machine) === :Running
     S.foreach_reply!(identity, machine)
     return machine
+end
+
+function check_stop_reply!(machine, outcome, lifecycle, unknown)
+    @assert length(machine.replies) == 1
+    S.foreach_reply!(machine) do reply
+        @assert reply.token == STOP_REQUEST.token && reply.operation == S.SESSION_STOP_OPERATION
+        @assert reply.outcome === outcome && reply.lifecycle === lifecycle
+        @assert reply.unknown === unknown
+        @assert reply.error == (outcome === :Failed ? "Hold rejected" : nothing)
+    end
+    return nothing
+end
+
+function stop_success(make_machine, proof)
+    machine = make_machine(proof)
+    origin = machine.lifecycle
+    submission = @allocated S.submit!(machine, STOP_REQUEST)
+    source = S.current_effect(machine)
+    @assert source.effect isa S.HoldSources
+    S.submitted!(machine, source)
+    sources = @allocated complete_effect!(machine)
+    graph = S.current_effect(machine)
+    @assert graph.effect isa S.HoldGraphs && graph.deadline == source.deadline
+    @assert machine.lifecycle === origin && length(machine.replies) == 0
+
+    stale_completion = @allocated S.complete!(machine, source)
+    stale_failure = @allocated S.fail!(machine, source, "Late source Hold failure")
+    @assert S.current_effect(machine) === graph && length(machine.replies) == 0
+
+    S.submitted!(machine, graph)
+    graphs = @allocated complete_effect!(machine)
+    @assert Hsm.current(machine) === :Ready && !S.effect_pending(machine)
+    delivery = @allocated check_stop_reply!(machine, :Lifecycle, R.Ready, false)
+    return submission, sources, stale_completion, stale_failure, graphs, delivery
+end
+
+function finish_stop_fault!(machine)
+    @assert machine.lifecycle === R.Fault && length(machine.replies) == 0
+    for effect in (S.HoldSources, S.HoldGraphs, S.WithdrawLinks)
+        @assert S.current_effect(machine).effect isa effect
+        complete_effect!(machine)
+    end
+    return nothing
+end
+
+function stop_failure(make_machine, proof, graphs; submitted, source_submitted = false)
+    machine = make_machine(proof)
+    origin = machine.lifecycle
+    origin_state = Hsm.current(machine)
+    S.submit!(machine, STOP_REQUEST)
+    if graphs
+        @assert S.current_effect(machine).effect isa S.HoldSources
+        source_submitted && S.submitted!(machine, S.current_effect(machine))
+        complete_effect!(machine)
+    end
+    ticket = S.current_effect(machine)
+    @assert ticket.effect isa (graphs ? S.HoldGraphs : S.HoldSources)
+    failure = @allocated S.fail!(machine, ticket, "Hold rejected"; submitted)
+    unknown = submitted || source_submitted
+    lifecycle = if unknown
+        finish_stop_fault!(machine)
+        R.Fault
+    else
+        @assert Hsm.current(machine) === origin_state && machine.lifecycle === origin
+        origin
+    end
+    @assert !S.effect_pending(machine)
+    delivery = @allocated check_stop_reply!(machine, :Failed, lifecycle, unknown)
+    return failure, delivery
+end
+
+function stop_required_loss(proof, graphs)
+    machine = running_machine(proof)
+    S.submit!(machine, STOP_REQUEST)
+    graphs && complete_effect!(machine)
+    ticket = S.current_effect(machine)
+    @assert ticket.effect isa (graphs ? S.HoldGraphs : S.HoldSources)
+    loss = @allocated S.required_lost!(machine, "Hold rejected")
+    @assert S.take_cancelled!(machine) === ticket
+    @assert S.current_effect(machine).effect === S.HoldSources(true)
+    finish_stop_fault!(machine)
+    delivery = @allocated check_stop_reply!(machine, :Failed, R.Fault, false)
+    return loss, delivery
+end
+
+@testset "Warmed Stop protocol dispatch and replies allocate zero bytes" begin
+    proof = S.status_details((; links = ()), running = false)
+    for make_machine in (ready_machine, running_machine)
+        stop_success(make_machine, proof)
+        @test stop_success(make_machine, proof) == (0, 0, 0, 0, 0, 0)
+    end
+    for make_machine in (ready_machine, running_machine), graphs in (false, true),
+            submitted in (false, true)
+        stop_failure(make_machine, proof, graphs; submitted)
+        @test stop_failure(make_machine, proof, graphs; submitted) == (0, 0)
+    end
+    stop_failure(running_machine, proof, true; submitted = false, source_submitted = true)
+    @test stop_failure(running_machine, proof, true; submitted = false, source_submitted = true) == (0, 0)
+    for graphs in (false, true)
+        stop_required_loss(proof, graphs)
+        @test stop_required_loss(proof, graphs) == (0, 0)
+    end
 end
 
 function check_completion(proof, request, result)
