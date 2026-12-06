@@ -396,28 +396,22 @@ const EMPTY_REPLY = Reply(
     UInt64(0), UInt32(0), RunnerCodec.Offline, :none, nothing, nothing, false,
 )
 
-# Keep native payloads and Boolean replies inline while preserving arbitrary details.
-struct ReplySlot
-    header::Reply{Nothing}
+# Keep native reply details in a concrete field so cached replies can reuse them.
+struct ReplyDetails
     native::PipeWireAO.SPA.Struct
-    fallback::Union{Nothing,Bool,Reply}
+    other::Any
     has_native::Bool
 end
+ReplyDetails(value::PipeWireAO.SPA.Struct) = ReplyDetails(value, nothing, true)
+ReplyDetails(value) = ReplyDetails(EMPTY_NATIVE_REPLY_DETAILS, value, false)
+ReplyDetails(details::ReplyDetails) = details
 
-@inline ReplySlot(reply::Reply{Nothing}) =
-    ReplySlot(reply, EMPTY_NATIVE_REPLY_DETAILS, nothing, false)
-@inline function ReplySlot(reply::Union{Reply{Bool},Reply{PipeWireAO.SPA.Struct}})
-    header = Reply(
-        reply.token, reply.operation, reply.lifecycle, reply.outcome, nothing, reply.error,
-        reply.unknown,
-    )
-    if reply.details isa Bool
-        return ReplySlot(header, EMPTY_NATIVE_REPLY_DETAILS, reply.details, false)
-    end
-    return ReplySlot(header, reply.details, nothing, true)
+struct ReplySlot
+    header::Reply{Nothing}
+    details::ReplyDetails
 end
-@inline ReplySlot(reply::Reply) = ReplySlot(EMPTY_REPLY, EMPTY_NATIVE_REPLY_DETAILS, reply, false)
-const EMPTY_REPLY_SLOT = ReplySlot(EMPTY_REPLY)
+
+const EMPTY_REPLY_SLOT = ReplySlot(EMPTY_REPLY, ReplyDetails(nothing))
 
 struct Replies
     first::ReplySlot
@@ -434,17 +428,24 @@ Base.length(replies::Replies) = replies.count
     )
 end
 
+function _visit_generic_reply(visit::F, header::Reply{Nothing}, payload::D) where {F,D}
+    visit(_with_reply_details(header, payload))
+    return nothing
+end
+
 @inline function _visit_reply(visit, slot::ReplySlot)
     header = slot.header
-    fallback = slot.fallback
-    if slot.has_native
-        visit(_with_reply_details(header, slot.native))
-    elseif fallback isa Bool
-        visit(_with_reply_details(header, fallback))
-    elseif fallback === nothing
+    details = slot.details
+    other = details.other
+    if details.has_native
+        visit(_with_reply_details(header, details.native))
+    elseif other === nothing
         visit(header)
+    elseif other isa Bool
+        # Deliver launcher replies with a concrete Bool payload.
+        visit(_with_reply_details(header, other))
     else
-        visit(fallback)
+        _visit_generic_reply(visit, header, other)
     end
     return nothing
 end
@@ -465,6 +466,8 @@ struct Observation{G,S}
     groups::G
     status::S
 end
+
+_cached_observation(o::Observation) = Observation(ReplyDetails(o.groups), ReplyDetails(o.status))
 
 """Pure session authority. One owner task dispatches events and executes effects.
 
@@ -508,7 +511,7 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     quit_submitted::Bool
     quit_targets::Vector{QuitTargetAttempt}
     fault_unknown::Bool
-    observation::Observation
+    observation::Observation{ReplyDetails,ReplyDetails}
 end
 
 # Serial zero denotes an empty slot. Issued tickets remain immutable.
@@ -584,10 +587,11 @@ function _reply!(
     unknown = false,
 )
     length(m.replies) < 2 || throw(ArgumentError("session reply outbox is full"))
-    reply = ReplySlot(Reply(
-        r.token, operation(r), m.lifecycle, outcome, details,
+    header = Reply(
+        r.token, operation(r), m.lifecycle, outcome, nothing,
         error === nothing ? nothing : String(error), unknown,
-    ))
+    )
+    reply = ReplySlot(header, ReplyDetails(details))
     m.replies = if length(m.replies) == 0
         Replies(reply, EMPTY_REPLY_SLOT, 1)
     else
@@ -790,7 +794,7 @@ end
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Root, ::Observed, observation)
-    m.observation = observation
+    m.observation = _cached_observation(observation)
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Managed, ::RequiredLost, reason)
@@ -1405,7 +1409,7 @@ function Machine(
         false,
         QuitTargetAttempt[],
         false,
-        Observation(nothing, nothing),
+        Observation(ReplyDetails(nothing), ReplyDetails(nothing)),
     )
     Hsm.dispatch!(m, :Boot)
     return m

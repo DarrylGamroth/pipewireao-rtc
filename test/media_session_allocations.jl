@@ -55,6 +55,38 @@ end
     @test warmed_bytes(installed_machine(), proof) == (0, 0)
 end
 
+function check_cached!(machine, request, expected)
+    S.submit!(machine, request)
+    @assert length(machine.replies) == 1
+    S.foreach_reply!(machine) do reply
+        @assert reply.token == request.token && reply.operation == S.operation(request)
+        @assert reply.lifecycle === R.Configuring && reply.outcome === :Observed
+        @assert reply.details === expected
+    end
+    return nothing
+end
+
+function cached_observation_bytes(groups, status)
+    machine = installed_machine()
+    pending = S.current_effect(machine)
+    group_request = S.Request(S.Groups(); token = 11)
+    status_request = S.Request(S.Status(); token = 12)
+    update = @allocated S.observe!(machine, S.Observation(groups, status))
+    group_reply = @allocated check_cached!(machine, group_request, groups)
+    status_reply = @allocated check_cached!(machine, status_request, status)
+    @assert S.current_effect(machine) === pending
+    return update, group_reply, status_reply
+end
+
+@testset "Cached native Status and Groups while an operation is outstanding" begin
+    groups = S.policy_struct(S.PolicyPod(S.PolicySPA.Struct(S.PolicyPod[])))
+    status = S.status_details((; links = ()), running = false)
+    for facts in ((groups, status), (nothing, status), (groups, nothing), (nothing, nothing))
+        cached_observation_bytes(facts...)
+        @test cached_observation_bytes(facts...) == (0, 0, 0)
+    end
+end
+
 function complete_effect!(machine, result = nothing)
     S.complete!(machine, S.current_effect(machine), result)
     return nothing
