@@ -408,6 +408,7 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     source_end_supported::Bool
     installed::Bool
     admission_controller::Union{Nothing,Identity}
+    readiness::ReadinessHandshake
     lifecycle::RunnerCodec.Lifecycle
     lifecycle_origin::AbstractOrigin
     warmed::Bool
@@ -439,11 +440,7 @@ end
 @statedef Machine :Configuring :Managed
 @statedef Machine :Preparing :Configuring
 @statedef Machine :VerifyingAdmission :Configuring
-@statedef Machine :ConfirmingReady :Managed
-@statedef Machine :AwaitingReadyStatus :ConfirmingReady
-@statedef Machine :CheckingReadyStatus :ConfirmingReady
-@statedef Machine :AwaitingReadyPublication :ConfirmingReady
-@statedef Machine :AnnouncingReady :Managed
+@statedef Machine :InstalledReadiness :Managed
 @statedef Machine :AwaitingAdmission :Configuring
 @statedef Machine :Admitted :Managed
 @statedef Machine :Ready :Admitted
@@ -854,42 +851,38 @@ end
 @on_event function (m::Machine, ::VerifyingAdmission, ::Completion, event)
     _accept!(m, event) || return Hsm.EventNotHandled
     m.admission_controller = event.result::Identity
-    return Hsm.transition!(m, :AwaitingReadyStatus)
+    return Hsm.transition!(m, :InstalledReadiness)
 end
 
-# Only the controller observed by the installed RTC can confirm its public endpoint.
-# Keep processing held until its actual wire reply has arrived and publication succeeds.
-@on_event function (m::Machine, ::AwaitingReadyStatus, ::StatusRequested, r)
-    if r.controller != m.admission_controller
-        _reply!(m, r, :Failed; error = "Installed RTC admission is in progress")
-        return Hsm.EventHandled
+readiness_phase(m::Machine) =
+    Hsm.current(m) === :InstalledReadiness ? Hsm.current(m.readiness) : :Inactive
+confirming_publication(m::Machine) =
+    readiness_phase(m) in (:AwaitingReadyStatus, :CheckingReadyStatus, :AwaitingReadyPublication)
+
+@on_entry function (m::Machine, ::InstalledReadiness)
+    Hsm.dispatch!(m.readiness, :Begin)
+    return nothing
+end
+@on_exit function (m::Machine, ::InstalledReadiness)
+    Hsm.current(m.readiness) === :Inactive || Hsm.dispatch!(m.readiness, :Leave)
+    return nothing
+end
+@on_event function (m::Machine, ::InstalledReadiness, ::StatusRequested, r)
+    return Hsm.dispatch!(m.readiness, :StatusRequested, (m, r))
+end
+@on_event function (m::Machine, ::InstalledReadiness, ::ReadyPublished, _)
+    return Hsm.dispatch!(m.readiness, :ReadyPublished, m)
+end
+@on_event function (m::Machine, ::InstalledReadiness, ::Completion, event)
+    handled = Hsm.dispatch!(m.readiness, :Completion, (m, event))
+    if handled === Hsm.EventHandled && Hsm.current(m.readiness) === :Inactive
+        _lifecycle!(m, ReadyOrigin())
+        return Hsm.transition!(m, :Ready)
     end
-    m.origin, m.request = ReadyOrigin(), r
-    _issue!(m, CheckHeldStatus())
-    return Hsm.transition!(m, :CheckingReadyStatus)
+    return handled
 end
-
-@on_event function (m::Machine, ::CheckingReadyStatus, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    r = something(m.request)
-    m.request = nothing
-    # Only this correlated reply certifies the held graph to the publishing task.
-    # The public capability stays Configuring until the service can accept Start.
-    _reply!(m, r, :Observed, event.result; lifecycle = RunnerCodec.Ready)
-    return Hsm.transition!(m, :AwaitingReadyPublication)
-end
-
-@on_event function (m::Machine, ::AwaitingReadyPublication, ::ReadyPublished, _)
-    _now(m) < m.deadline || return Hsm.EventHandled
-    _issue!(m, ConfirmReady())
-    return Hsm.transition!(m, :AnnouncingReady)
-end
-@on_event function (m::Machine, ::AnnouncingReady, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _lifecycle!(m, ReadyOrigin())
-    return Hsm.transition!(m, :Ready)
-end
-@on_event function (m::Machine, ::ConfirmingReady, ::Tick, _)
+@on_event function (m::Machine, ::InstalledReadiness, ::Tick, _)
+    confirming_publication(m) || return Hsm.EventNotHandled
     _now(m) < m.deadline && return Hsm.EventHandled
     _enter_fault!(m, "Installed RTC readiness confirmation expired")
     return Hsm.transition!(m, :HoldingFaultSources)
@@ -1476,6 +1469,7 @@ function Machine(
         source_end_supported,
         installed,
         admission_controller,
+        ReadinessHandshake(),
         RunnerCodec.Offline,
         OfflineOrigin(),
         false,

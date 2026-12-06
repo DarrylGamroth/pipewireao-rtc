@@ -54,7 +54,7 @@ end
 
 function check_publication(session, deadline)
     !session.done && session.queue.overflow === nothing &&
-        Hsm.current(session.machine) in (:AwaitingReadyStatus, :CheckingReadyStatus, :AwaitingReadyPublication) ||
+        confirming_publication(session.machine) ||
         throw(ArgumentError("RTC admission was revoked during publication"))
     Clocks.time_nanos(session.source_clock) < deadline ||
         throw(ArgumentError("RTC admission publication expired"))
@@ -92,7 +92,7 @@ function confirm_installed_ready!(session, admission, deadline)
 end
 
 function after_completion!(session::Session, ::VerifyAdmission)
-    Hsm.current(session.machine) === :AwaitingReadyStatus || return nothing
+    readiness_phase(session.machine) === :AwaitingReadyStatus || return nothing
     admission = something(session.admission)
     deadline = session.machine.deadline
     # The Agent must keep dispatching PipeWire while its public Status is in flight.
@@ -114,14 +114,14 @@ function finish_publication!(session)
 end
 
 function update!(session::Session, event::PublicationFailed)
-    if Hsm.current(session.machine) in (:AwaitingReadyStatus, :CheckingReadyStatus, :AwaitingReadyPublication)
+    if confirming_publication(session.machine)
         required_lost!(session.machine, event.reason)
     end
     return nothing
 end
 
 function update!(session::Session, ::DiscoveryPublished)
-    Hsm.current(session.machine) === :AwaitingReadyPublication || return nothing
+    readiness_phase(session.machine) === :AwaitingReadyPublication || return nothing
     admission = something(session.admission)
     try
         check_publication(session, session.machine.deadline)
