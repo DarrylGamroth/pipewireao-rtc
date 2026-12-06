@@ -396,21 +396,24 @@ const EMPTY_REPLY = Reply(
     UInt64(0), UInt32(0), RunnerCodec.Offline, :none, nothing, nothing, false,
 )
 
-# Keep the existing native payload inline while preserving arbitrary reply details.
+# Keep native payloads and Boolean replies inline while preserving arbitrary details.
 struct ReplySlot
     header::Reply{Nothing}
     native::PipeWireAO.SPA.Struct
-    fallback::Union{Nothing,Reply}
+    fallback::Union{Nothing,Bool,Reply}
     has_native::Bool
 end
 
 @inline ReplySlot(reply::Reply{Nothing}) =
     ReplySlot(reply, EMPTY_NATIVE_REPLY_DETAILS, nothing, false)
-@inline function ReplySlot(reply::Reply{PipeWireAO.SPA.Struct})
+@inline function ReplySlot(reply::Union{Reply{Bool},Reply{PipeWireAO.SPA.Struct}})
     header = Reply(
         reply.token, reply.operation, reply.lifecycle, reply.outcome, nothing, reply.error,
         reply.unknown,
     )
+    if reply.details isa Bool
+        return ReplySlot(header, EMPTY_NATIVE_REPLY_DETAILS, reply.details, false)
+    end
     return ReplySlot(header, reply.details, nothing, true)
 end
 @inline ReplySlot(reply::Reply) = ReplySlot(EMPTY_REPLY, EMPTY_NATIVE_REPLY_DETAILS, reply, false)
@@ -424,17 +427,24 @@ end
 Replies() = Replies(EMPTY_REPLY_SLOT, EMPTY_REPLY_SLOT, 0)
 Base.length(replies::Replies) = replies.count
 
+@inline function _with_reply_details(header::Reply{Nothing}, details)
+    return Reply(
+        header.token, header.operation, header.lifecycle, header.outcome, details,
+        header.error, header.unknown,
+    )
+end
+
 @inline function _visit_reply(visit, slot::ReplySlot)
     header = slot.header
+    fallback = slot.fallback
     if slot.has_native
-        visit(Reply(
-            header.token, header.operation, header.lifecycle, header.outcome, slot.native,
-            header.error, header.unknown,
-        ))
-    elseif slot.fallback === nothing
+        visit(_with_reply_details(header, slot.native))
+    elseif fallback isa Bool
+        visit(_with_reply_details(header, fallback))
+    elseif fallback === nothing
         visit(header)
     else
-        visit(slot.fallback)
+        visit(fallback)
     end
     return nothing
 end
@@ -828,12 +838,6 @@ _next_preparation_effect(::HoldGraphs) = nothing
     return Hsm.EventHandled
 end
 
-
-
-
-
-
-
 readiness_phase(m::Machine) =
     Hsm.current(m) === :InstalledReadiness ? Hsm.current(m.readiness) : :Inactive
 confirming_publication(m::Machine) =
@@ -991,76 +995,70 @@ end
     _enter_fault!(m, "Session effect expired; outcome unknown")
     return Hsm.transition!(m, :Fault)
 end
-# Complete an ordinary effect and return the command's destination after its terminal reply.
-# Return nothing when another effect must run under the same busy policy.
-function _complete_operation!(m, ::RunGraphs, operation, result)
+# Return the terminal reply outcome, or issue another effect in the same busy state.
+# Keep completion results with the typed receipt that carries them.
+function _advance_operation!(m, ::RunGraphs, operation)
     if operation == SESSION_START_OPERATION
         return _issue!(m, RunSources())
     end
-    _finish!(m, :Group, result)
-    return RunningOrigin()
+    return :Group
 end
 
-function _complete_operation!(m, ::RunSources, _, _)
+function _advance_operation!(m, ::RunSources, _)
     _lifecycle!(m, RunningOrigin())
-    _finish!(m, :Lifecycle)
-    return RunningOrigin()
+    return :Lifecycle
 end
 
-_complete_operation!(m, ::QuerySourceEnd, _, _) = _issue!(m, HoldSources())
+_advance_operation!(m, ::QuerySourceEnd, _) = _issue!(m, HoldSources())
 _source_ended(result::SourceEnd) = result.completed && !result.running
 _source_ended(result) = false
 
-function _complete_operation!(m, ::HoldSources, _, _)
+function _advance_operation!(m, ::HoldSources, _)
     _lifecycle!(m, ReadyOrigin())
     return _issue!(m, HoldGraphs())
 end
 
-function _complete_operation!(m, ::HoldGraphs, operation, _)
+function _advance_operation!(m, ::HoldGraphs, operation)
     if operation == RESET_OPERATION
         return _issue!(m, ResetSources())
     end
     _lifecycle!(m, ReadyOrigin())
-    _finish!(m, :Lifecycle)
-    return ReadyOrigin()
+    return :Lifecycle
 end
 
-_complete_operation!(m, ::ResetSources, _, _) = _issue!(m, ResetGraphs())
-function _complete_operation!(m, ::ResetGraphs, _, _)
-    _finish!(m, :Lifecycle)
-    return ReadyOrigin()
-end
+_advance_operation!(m, ::ResetSources, _) = _issue!(m, ResetGraphs())
+_advance_operation!(m, ::ResetGraphs, _) = :Lifecycle
 
-function _complete_operation!(
-    m,
+_advance_operation!(
+    _,
     ::Union{
         QueryGroups,QueryStatus,QueryProperties,QueryPropertyGeneration,QueryParameterGeneration,
     },
-    _, result,
-)
-    _finish!(m, :Observed, result)
-    return m.origin
-end
-
-function _complete_operation!(m, effect::Union{UpdateProperties,SubmitParameter}, _, result)
-    if result isa ParameterRefusal && effect isa SubmitParameter{<:ParameterSource.NdArrayParameter}
-        m.mutated = false
-        _refuse_operation!(m, result.reason)
-    else
-        _finish!(m, :Updated, result)
-    end
-    return m.origin
-end
+    _,
+) = :Observed
+_advance_operation!(_, ::Union{UpdateProperties,SubmitParameter}, _) = :Updated
 
 @on_event function (m::Machine, ::Executing, ::Completion, event)
     if _accept!(m, event)
         ticket = event.ticket
-        if ticket.effect isa QuerySourceEnd && !_source_ended(event.result)
+        effect, result = ticket.effect, event.result
+        if effect isa QuerySourceEnd && !_source_ended(result)
             _enter_fault!(m, "Source end is not confirmed")
             return Hsm.transition!(m, :Fault)
         end
-        destination = _complete_operation!(m, ticket.effect, ticket.operation, event.result)
-        destination === nothing && return Hsm.EventHandled
+        outcome = _advance_operation!(m, effect, ticket.operation)
+        outcome === nothing && return Hsm.EventHandled
+        destination = if outcome === :Lifecycle
+            _finish!(m, outcome)
+            m.lifecycle_origin
+        elseif result isa ParameterRefusal && effect isa SubmitParameter{<:ParameterSource.NdArrayParameter}
+            m.mutated = false
+            _refuse_operation!(m, result.reason)
+            m.origin
+        else
+            _finish!(m, outcome, result)
+            outcome === :Group ? RunningOrigin() : m.origin
+        end
         if _ready(destination)
             return Hsm.transition!(m, :Ready)
         end
