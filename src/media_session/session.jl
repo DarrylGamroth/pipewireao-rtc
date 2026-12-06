@@ -1278,3 +1278,14 @@ end
         end
     end
 end
+
+# Experiment only: compile the installed controller's nine preparation receipts.
+@compile_workload begin
+    machine = Machine(101; clock = Clocks.CachedNanoClock(Int64(0)),
+                      installed = true, source_end_supported = true)
+    for _ in 1:9
+        ticket = something(machine.effect)
+        complete!(machine, EffectCompleted(ticket, nothing, Int64(0)))
+    end
+    @assert machine.warmed && something(machine.effect).effect isa VerifyAdmission
+end
