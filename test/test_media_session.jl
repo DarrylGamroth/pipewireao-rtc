@@ -5,6 +5,7 @@ const S = PipeWireAORTC.MediaSession
 const LAUNCHER = S.Identity(11, 12, 13, 14)
 const SECOND = Int64(1_000_000_000)
 const R = PipeWireAORTC.RunnerCodec
+const C = PipeWireAORTC.ControlCodec
 zero_clock() = Clocks.CachedNanoClock(Int64(0))
 
 function acknowledge!(m, result = nothing; submitted = true)
@@ -101,6 +102,88 @@ end
         S.fail!(m, group, "Late group failure"; submitted = true)
         @test m.effect === nothing && m.failure === nothing
         @test Hsm.current(m) === :Ready && isempty(S.take_replies!(m))
+    end
+end
+
+@testset "Preparation advances once per correlated completion" begin
+    for installed in (false, true)
+        clock = Clocks.CachedNanoClock(-SECOND)
+        m = S.Machine(101; clock, installed, startup_timeout_ns = 3 * SECOND)
+        deadline = 2 * SECOND
+        status = S.status_details((; links = ()), running = false)
+        controller = C.ControllerIdentity(
+            LAUNCHER.global_id, LAUNCHER.serial, Int64(LAUNCHER.instance)
+        )
+        previous = nothing
+        for (serial, effect_type) in enumerate(PREPARATION)
+            ticket = something(m.effect)
+            @test Hsm.current(m) === :Preparing
+            @test !m.warmed && m.lifecycle === R.Configuring
+            @test ticket.effect === effect_type() && ticket.origin === S.ConfiguringOrigin()
+            @test (ticket.session, ticket.epoch, ticket.serial) == (101, 1, serial)
+            @test ticket.operation == 0 && ticket.target === nothing
+            @test ticket.deadline == m.deadline == deadline
+
+            Clocks.advance!(clock, SECOND ÷ 4)
+            S.tick!(m)
+            S.observe!(m, S.Observation(nothing, status))
+            header = C.RequestHeader(
+                controller, Int64(101), Int64(serial), S.STATUS_OPERATION, SECOND
+            )
+            request = S.Ingress.Ticket(
+                header, R.RunnerCommand(:status), UInt8[], deadline, LAUNCHER
+            )
+            S.submit!(m, S.Request(request, UInt64(serial)))
+            reply = only(S.take_replies!(m))
+            @test (reply.token, reply.operation) == (serial, S.STATUS_OPERATION)
+            @test reply.outcome === :Observed && reply.lifecycle === R.Configuring
+            @test reply.details === status
+            wire = R.decode_completion(S.reply_pod(request, reply))
+            @test wire.header.token == serial && UInt32(wire.lifecycle) == 2
+            @test !wire.result.details.running
+            S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
+            @test only(S.take_replies!(m)).outcome === :Failed
+
+            for (origin, effect, target) in (
+                (ticket.origin, S.VerifyAdmission(), nothing),
+                (S.ReadyOrigin(), ticket.effect, nothing),
+                (ticket.origin, ticket.effect, LAUNCHER),
+            )
+                wrong = S.EffectTicket(
+                    ticket.session, ticket.epoch, ticket.serial, ticket.operation,
+                    origin, ticket.deadline, effect, target,
+                )
+                mutated = m.mutated
+                S.submitted!(m, wrong)
+                S.complete!(m, wrong)
+                S.fail!(m, wrong, "wrong ticket")
+                @test m.effect === ticket && m.mutated == mutated
+            end
+            if previous !== nothing
+                S.complete!(m, previous)
+                S.fail!(m, previous, "duplicate receipt")
+            end
+            @test m.effect === ticket && m.failure === nothing
+            @test m.deadline == deadline && m.epoch == 1 && m.serial == serial
+            @test S.take_cancelled!(m) === nothing && isempty(S.take_replies!(m))
+
+            previous = acknowledge!(m)
+        end
+        @test m.warmed && m.lifecycle === R.Configuring
+        @test m.deadline == deadline && m.epoch == 1
+        if installed
+            verification = something(m.effect)
+            @test Hsm.current(m) === :VerifyingAdmission
+            @test verification.effect === S.VerifyAdmission()
+            @test verification.serial == length(PREPARATION) + 1
+            @test verification.deadline == deadline
+        else
+            @test Hsm.current(m) === :AwaitingAdmission && m.effect === nothing
+        end
+        next = m.effect
+        S.complete!(m, previous)
+        S.fail!(m, previous, "duplicate final preparation receipt")
+        @test m.effect === next && m.failure === nothing
     end
 end
 
@@ -221,20 +304,62 @@ end
     end
 end
 
-@testset "Connect failure prevents admission and retains the failure" begin
-    m = S.Machine(101; clock = zero_clock())
-    sequence!(m, (S.CaptureOwners,))
-    ticket = m.effect
-    @test ticket.effect isa S.ConnectOwners
-    S.submitted!(m, ticket)
-    S.fail!(m, ticket, "first owner rejected Connect")
-    @test m.lifecycle === R.Fault
-    @test m.failure == "first owner rejected Connect"
-    @test !m.warmed
-    S.complete!(m, ticket)
-    S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
-    @test only(S.take_replies!(m)).outcome === :Failed
-    @test m.lifecycle === R.Fault
+@testset "Preparation fences the current ticket on failure, loss, expiry and Quit" begin
+    for installed in (false, true), index in eachindex(PREPARATION)
+        @testset "$(installed ? "installed" : "launcher") $(PREPARATION[index])" begin
+            for interruption in (:failure, :loss, :tick, :receipt_time, :clock_time, :quit)
+                clock = zero_clock()
+                m = S.Machine(101; clock, installed, startup_timeout_ns = 2 * SECOND)
+                sequence!(m, PREPARATION[1:(index - 1)])
+                ticket = something(m.effect)
+                @test ticket.effect === PREPARATION[index]()
+                S.submitted!(m, ticket)
+                reason = "Session effect expired; outcome unknown"
+                if interruption === :failure
+                    reason = "startup operation failed"
+                    S.fail!(m, ticket, reason; submitted = false)
+                elseif interruption === :loss
+                    reason = "required startup resource lost"
+                    S.required_lost!(m, reason)
+                elseif interruption === :quit
+                    reason = nothing
+                    S.submit!(m, S.Request(S.Quit(); token = 71))
+                elseif interruption === :tick
+                    Clocks.update!(clock, ticket.deadline)
+                    S.tick!(m)
+                elseif interruption === :receipt_time
+                    S.complete!(m, ticket; at = ticket.deadline)
+                else
+                    Clocks.update!(clock, ticket.deadline)
+                    S.complete!(m, ticket; at = ticket.deadline - 1)
+                end
+
+                quit = interruption === :quit
+                replacement = something(m.effect)
+                @test Hsm.current(m) === (quit ? :HoldingQuitSources : :HoldingFaultSources)
+                @test !m.warmed && m.lifecycle === (quit ? R.Configuring : R.Fault)
+                @test replacement.effect === S.HoldSources()
+                @test replacement.session == ticket.session &&
+                    replacement.epoch == ticket.epoch + 1
+                @test replacement.serial == ticket.serial + 1
+                @test replacement.deadline ==
+                    Clocks.time_nanos(clock) + S.SESSION_EFFECT_TIMEOUT_NS
+                @test S.take_cancelled!(m) ===
+                    (interruption === :failure ? nothing : ticket)
+                @test S.take_cancelled!(m) === nothing
+                @test m.failure == reason
+                @test m.fault_unknown == !quit
+
+                S.submitted!(m, ticket)
+                S.complete!(m, ticket)
+                S.fail!(m, ticket, "retired ticket")
+                @test m.effect === replacement && m.mutated == !quit
+                S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
+                @test only(S.take_replies!(m)).outcome === :Failed
+                @test m.effect === replacement
+            end
+        end
+    end
 end
 
 @testset "Lifecycle effect order, source-end proof and unchanged wire IDs" begin

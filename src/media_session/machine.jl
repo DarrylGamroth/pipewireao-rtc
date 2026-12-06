@@ -438,24 +438,6 @@ end
 @statedef Machine :Managed
 @statedef Machine :Configuring :Managed
 @statedef Machine :Preparing :Configuring
-@statedef Machine :CapturingOwners :Preparing
-
-@statedef Machine :ConnectingOwners :Preparing
-
-@statedef Machine :CapturingParameters :Preparing
-
-@statedef Machine :CapturingSources :Preparing
-
-@statedef Machine :PreparingSources :Preparing
-
-@statedef Machine :DiscoveringGraphs :Preparing
-
-@statedef Machine :HoldingInitialSources :Preparing
-
-@statedef Machine :ConnectingLinks :Preparing
-
-@statedef Machine :HoldingInitialGraphs :Preparing
-
 @statedef Machine :VerifyingAdmission :Configuring
 @statedef Machine :ConfirmingReady :Managed
 @statedef Machine :AwaitingReadyStatus :ConfirmingReady
@@ -724,7 +706,7 @@ end
     m.epoch = Base.Checked.checked_add(m.epoch, UInt64(1))
     m.deadline = _deadline(m, m.startup_timeout_ns)
     _issue!(m, CaptureOwners())
-    return Hsm.transition!(m, :CapturingOwners)
+    return Hsm.transition!(m, :Preparing)
 end
 @on_event function (m::Machine, ::Root, ::TakeCancellation, _)
     m.cancellation_delivery, m.cancelled = m.cancelled, nothing
@@ -774,54 +756,31 @@ end
     return Hsm.EventHandled
 end
 
-# Each phase retains the operation's absolute deadline. Static transitions must
-# remain in Hsm handler bodies; helpers validate records or update facts only.
-@on_event function (m::Machine, ::CapturingOwners, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, ConnectOwners())
-    return Hsm.transition!(m, :ConnectingOwners)
-end
+# During preparation the outstanding ticket identifies the step within the
+# original startup deadline. Only the last acknowledgement enters admission.
+_next_preparation_effect(::CaptureOwners) = ConnectOwners()
+_next_preparation_effect(::ConnectOwners) = CaptureParameters()
+_next_preparation_effect(::CaptureParameters) = CaptureSources()
+_next_preparation_effect(::CaptureSources) = PrepareSources()
+_next_preparation_effect(::PrepareSources) = DiscoverGraphs()
+_next_preparation_effect(::DiscoverGraphs) = HoldSources()
+_next_preparation_effect(::HoldSources) = ConnectLinks()
+_next_preparation_effect(::ConnectLinks) = HoldGraphs()
+_next_preparation_effect(::HoldGraphs) = nothing
 
-@on_event function (m::Machine, ::ConnectingOwners, ::Completion, event)
+@on_event function (m::Machine, ::Preparing, ::Completion, event)
     _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, CaptureParameters())
-    return Hsm.transition!(m, :CapturingParameters)
-end
-
-@on_event function (m::Machine, ::CapturingParameters, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, CaptureSources())
-    return Hsm.transition!(m, :CapturingSources)
-end
-
-@on_event function (m::Machine, ::CapturingSources, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, PrepareSources())
-    return Hsm.transition!(m, :PreparingSources)
-end
-
-@on_event function (m::Machine, ::PreparingSources, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, DiscoverGraphs())
-    return Hsm.transition!(m, :DiscoveringGraphs)
-end
-
-@on_event function (m::Machine, ::DiscoveringGraphs, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, HoldSources())
-    return Hsm.transition!(m, :HoldingInitialSources)
-end
-
-@on_event function (m::Machine, ::HoldingInitialSources, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, ConnectLinks())
-    return Hsm.transition!(m, :ConnectingLinks)
-end
-
-@on_event function (m::Machine, ::ConnectingLinks, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, HoldGraphs())
-    return Hsm.transition!(m, :HoldingInitialGraphs)
+    next = _next_preparation_effect(event.ticket.effect)
+    if next !== nothing
+        _issue!(m, next)
+        return Hsm.EventHandled
+    end
+    m.warmed = true
+    if m.installed
+        _issue!(m, VerifyAdmission())
+        return Hsm.transition!(m, :VerifyingAdmission)
+    end
+    return Hsm.transition!(m, :AwaitingAdmission)
 end
 
 @on_event function (m::Machine, ::StartingGraphs, ::Completion, event)
@@ -890,16 +849,6 @@ end
     _accept!(m, event) || return Hsm.EventNotHandled
     _issue!(m, RemoveControls())
     return Hsm.transition!(m, :RemovingControls)
-end
-
-@on_event function (m::Machine, ::HoldingInitialGraphs, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    m.warmed = true
-    if m.installed
-        _issue!(m, VerifyAdmission())
-        return Hsm.transition!(m, :VerifyingAdmission)
-    end
-    return Hsm.transition!(m, :AwaitingAdmission)
 end
 
 @on_event function (m::Machine, ::VerifyingAdmission, ::Completion, event)
