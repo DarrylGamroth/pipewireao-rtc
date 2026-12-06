@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Which protocol phases can the lifecycle owner remove while preserving fresh proof and command admission? | [Two-machine design and verification](validation/lifecycle-protocols-20261206/simplified.md) |
 | When can installed readiness or an ordinary Stop change the public RTC lifecycle? | [Lifecycle and protocol machines, behavioral replay and warmed allocations](validation/lifecycle-protocols-20261206/README.md) |
 | Which session states change how the RTC handles outside events? | [Parent design, acknowledgement ordering and behavioral replay](validation/session-policy-20261206/README.md) |
 | Can a single Preparing state track RTC startup through the outstanding effect ticket? | [Behavioral parity and package-image comparison](validation/ticket-driven-preparing-20261206/README.md) |

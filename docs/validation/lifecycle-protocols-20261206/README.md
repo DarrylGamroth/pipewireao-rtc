@@ -2,6 +2,7 @@
 
 The prototype is commit `16444bc` on `experiment/rtc-lifecycle-protocols`.
 It started in a clean worktree from the compact parent at `8afd525`.
+The [two-machine revision](simplified.md) takes this prototype as its baseline.
 One MediaSession owner drives three Hsm.jl instances. The lifecycle machine
 decides which commands it can accept and which mode clients see. Each
 protocol machine owns the order in which it can accept replies. The owner
@@ -39,7 +40,7 @@ its own serial. After the graph acknowledgement the owner delivers
 `StopConfirmed`. Only then does the lifecycle change to Ready and reply to
 the caller. An interrupted Stop resets its protocol when the lifecycle exits
 Stopping. Native I/O continues to run in the existing effect executor.
-[Stop handlers](../../../src/media_session/stop.jl) · [Lifecycle handlers](../../../src/media_session/machine.jl)
+The original Stop handlers are available with `git show 16444bc:src/media_session/stop.jl`.
 
 | Stop from Running | Compact parent at `8afd525` | Prototype |
 | --- | --- | --- |

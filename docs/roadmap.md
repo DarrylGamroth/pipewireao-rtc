@@ -10,13 +10,14 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
-### RTC lifecycle and protocol prototype
+### RTC lifecycle and protocols
 
-The lifecycle machine stays in Configuring while a readiness machine verifies
-the installed service. A Stop protocol drains sources and holds graphs before
-the lifecycle machine confirms Ready. The same session owner drives all three
-machines. The isolated branch tests command admission, cancellation, deadlines
-and allocation-free receipt handling. [Design and comparison](validation/lifecycle-protocols-20261206/README.md)
+The two-machine prototype keeps installed readiness separate. Stop and
+confirmed end-of-source share the same two holds under the existing command
+admission policy. Clients see Ready when both acknowledgements have arrived.
+The installed proof controller now observes Configuring while verifying held
+resources. [Simplified design and verification](validation/lifecycle-protocols-20261206/simplified.md)
+· [Three-machine comparison](validation/lifecycle-protocols-20261206/README.md)
 
 ### RTC session lifecycle prototype
 
