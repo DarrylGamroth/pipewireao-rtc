@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| When can installed readiness or an ordinary Stop change the public RTC lifecycle? | [Lifecycle and protocol machines, behavioral replay and warmed allocations](validation/lifecycle-protocols-20261206/README.md) |
 | Which session states change how the RTC handles outside events? | [Parent design, acknowledgement ordering and behavioral replay](validation/session-policy-20261206/README.md) |
 | Can a single Preparing state track RTC startup through the outstanding effect ticket? | [Behavioral parity and package-image comparison](validation/ticket-driven-preparing-20261206/README.md) |
 | How much startup belongs to the simulator, retained graph or RTC, and what did Classic's observation overflow show? | [GPI2 and Copper restart timings and Classic incident](validation/retained-graph-startup-20261205/README.md) |
