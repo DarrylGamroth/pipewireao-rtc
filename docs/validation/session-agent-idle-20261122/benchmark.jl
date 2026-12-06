@@ -25,7 +25,8 @@ const STARTUP_PROBE = Ref{Union{Nothing,StartupProbe}}(nothing)
 # Hsm's transition hook observes the real owner dispatch without adding a
 # timed task, polling the machine or modifying either checkout's runtime.
 function Hsm.trace_transition_end(machine::S.Machine, from::Symbol, to::Symbol)
-    if to === :HoldingFaultSources
+    if to in (:HoldingFaultSources, :Fault) &&
+            machine.effect !== nothing && machine.effect.effect isa S.HoldSources
         probe = STARTUP_PROBE[]
         if probe !== nothing
             probe.fault_transition = now_ns()
@@ -44,7 +45,7 @@ function Hsm.trace_transition_end(machine::S.Machine, from::Symbol, to::Symbol)
 end
 
 function check_expiry(probe, session)
-    @assert probe.overdue_state in (:CapturingSources, :Preparing) probe.overdue_state
+    @assert probe.overdue_state in (:CapturingSources, :Preparing, :Configuring) probe.overdue_state
     @assert something(probe.overdue_ticket).effect isa S.CaptureSources
     @assert probe.overdue_ticket.deadline == probe.deadline
     @assert probe.deadline <= probe.fault_turn <= probe.fault_transition <= probe.settled_transition

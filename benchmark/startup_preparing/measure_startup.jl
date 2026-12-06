@@ -41,7 +41,7 @@ function check_preparation(machine, tickets)
         @assert ticket.deadline == machine.deadline && ticket.target === nothing
     end
     @assert machine.warmed && machine.lifecycle == RTC.RunnerCodec.Configuring
-    @assert S.Hsm.current(machine) === :VerifyingAdmission
+    @assert S.Hsm.current(machine) in (:VerifyingAdmission, :Configuring)
     @assert machine.effect.effect isa S.VerifyAdmission && machine.effect.serial == 10
     return nothing
 end

@@ -117,7 +117,7 @@ end
         previous = nothing
         for (serial, effect_type) in enumerate(PREPARATION)
             ticket = something(m.effect)
-            @test Hsm.current(m) === :Preparing
+            @test Hsm.current(m) === :Configuring
             @test !m.warmed && m.lifecycle === R.Configuring
             @test ticket.effect === effect_type() && ticket.origin === S.ConfiguringOrigin()
             @test (ticket.session, ticket.epoch, ticket.serial) == (101, 1, serial)
@@ -173,12 +173,12 @@ end
         @test m.deadline == deadline && m.epoch == 1
         if installed
             verification = something(m.effect)
-            @test Hsm.current(m) === :VerifyingAdmission
+            @test Hsm.current(m) === :Configuring && m.effect.effect isa S.VerifyAdmission
             @test verification.effect === S.VerifyAdmission()
             @test verification.serial == length(PREPARATION) + 1
             @test verification.deadline == deadline
         else
-            @test Hsm.current(m) === :AwaitingAdmission && m.effect === nothing
+            @test Hsm.current(m) === :Configuring && m.warmed && m.effect === nothing
         end
         next = m.effect
         S.complete!(m, previous)
@@ -204,7 +204,7 @@ end
     S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
     @test only(S.take_replies!(m)).outcome === :Failed
     sequence!(m, PREPARATION)
-    @test Hsm.current(m) === :AwaitingAdmission
+    @test Hsm.current(m) === :Configuring && m.warmed && m.effect === nothing
     @test m.effect === nothing && m.warmed && m.lifecycle == R.Configuring
     S.submit!(m, S.Request(S.Admit(); controller = S.Identity(11, 12, 13, 15)))
     @test only(S.take_replies!(m)).outcome === :Failed
@@ -220,7 +220,7 @@ end
     S.submit!(m, S.Request(S.InspectWarmup(); controller = LAUNCHER))
     @test only(S.take_replies!(m)).outcome === :Failed
     sequence!(m, PREPARATION)
-    @test Hsm.current(m) === :VerifyingAdmission
+    @test Hsm.current(m) === :Configuring && m.effect.effect isa S.VerifyAdmission
     verification = m.effect
     @test verification.effect isa S.VerifyAdmission
     S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
@@ -315,7 +315,8 @@ end
     @test S.next_event!(queue) isa S.ShutdownRequested
     S.submit!(m, S.Request(S.Quit()))
     Hsm.dispatch!(m, :ReadyPublished)
-    @test Hsm.current(m) === :HoldingQuitSources && S.readiness_phase(m) === :Inactive
+    @test Hsm.current(m) === :ShuttingDown && S.readiness_phase(m) === :Inactive
+    @test m.effect.effect === S.HoldSources()
 end
 
 @testset "Loss, failed placement and expired publication keep installed execution held" begin
@@ -368,7 +369,7 @@ end
                 end
                 index < 5 || Hsm.dispatch!(m, :ReadyPublished)
                 if index == 1
-                    @test Hsm.current(m) === :VerifyingAdmission
+                    @test Hsm.current(m) === :Configuring && m.effect.effect isa S.VerifyAdmission
                     @test S.readiness_phase(m) === :Inactive
                 else
                     @test S.readiness_phase(m) === phase
@@ -412,7 +413,7 @@ end
                 end
 
                 quit = interruption === :quit
-                @test Hsm.current(m) === (quit ? :HoldingQuitSources : :HoldingFaultSources)
+                @test Hsm.current(m) === (quit ? :ShuttingDown : :Fault)
                 @test S.readiness_phase(m) === :Inactive
                 @test Hsm.current(m.readiness) === :Inactive
                 @test_throws "RTC admission was revoked during publication" S.check_publication(
@@ -509,7 +510,7 @@ end
 
                 quit = interruption === :quit
                 replacement = something(m.effect)
-                @test Hsm.current(m) === (quit ? :HoldingQuitSources : :HoldingFaultSources)
+                @test Hsm.current(m) === (quit ? :ShuttingDown : :Fault)
                 @test !m.warmed && m.lifecycle === (quit ? R.Configuring : R.Fault)
                 @test replacement.effect === S.HoldSources()
                 @test replacement.session == ticket.session &&
@@ -538,10 +539,10 @@ end
 @testset "Lifecycle effect order, source-end proof and unchanged wire IDs" begin
     m = ready()
     S.submit!(m, S.Request(S.Start(); token = 2))
-    @test m.lifecycle == R.Ready
+    @test m.lifecycle == R.Ready && Hsm.current(m) === :Executing
     first = sequence!(m, (S.RunGraphs,)) |> only
     @test first.effect.group === nothing && first.effect.running
-    @test m.lifecycle == R.Ready
+    @test m.lifecycle == R.Ready && Hsm.current(m) === :Executing
     sequence!(m, (S.RunSources,))
     @test m.lifecycle == R.Running
     @test only(S.take_replies!(m)).outcome === :Lifecycle
@@ -549,12 +550,24 @@ end
     @test m.effect.effect === S.QuerySourceEnd()
     acknowledge!(m, S.SourceEnd(true, false); submitted = false)
     sequence!(m, (S.HoldSources,))
-    @test m.lifecycle == R.Ready
+    @test m.lifecycle == R.Ready && Hsm.current(m) === :Executing
+    hold = S.current_effect(m)
+    cached = (; running = false)
+    S.observe!(m, S.Observation(nothing, cached))
+    S.submit!(m, S.Request(S.Status(); token = 6))
+    reply = only(S.take_replies!(m))
+    @test reply.token == 6 && reply.details === cached && reply.lifecycle === R.Ready
+    S.submit!(m, S.Request(S.Reset(); token = 7))
+    @test only(S.take_replies!(m)).outcome === :Failed
+    @test S.current_effect(m) === hold
     sequence!(m, (S.HoldGraphs,))
     @test m.effect === nothing && Hsm.current(m) === :Ready
     S.take_replies!(m)
     S.submit!(m, S.Request(S.Reset(); token = 4))
-    sequence!(m, (S.HoldSources, S.HoldGraphs, S.ResetSources, S.ResetGraphs))
+    for effect in (S.HoldSources, S.HoldGraphs, S.ResetSources, S.ResetGraphs)
+        @test Hsm.current(m) === :Executing
+        sequence!(m, (effect,))
+    end
     @test m.lifecycle == R.Ready && m.effect === nothing
     @test only(S.take_replies!(m)).outcome === :Lifecycle
     S.submit!(m, S.Request(S.Quit(); token = 5))
@@ -579,6 +592,22 @@ end
         @test result.lifecycle === lifecycle
         @test m.failure === nothing && m.effect === nothing
     end
+end
+
+@testset "Group control returns to Running after an unsubmitted Stop refusal" begin
+    m = running()
+    S.submit!(m, S.Request(S.Stop(); token = 1))
+    acknowledge!(m; submitted = false)
+    @test Hsm.current(m) === :Executing && m.lifecycle === R.Ready
+    S.fail!(m, S.current_effect(m), "Graph Hold refused"; submitted = false)
+    @test only(S.take_replies!(m)).error == "Graph Hold refused"
+    @test Hsm.current(m) === :Running && m.lifecycle === R.Ready
+
+    S.submit!(m, S.Request(S.StopGroup(); token = 2, payload = "science"))
+    @test S.current_effect(m).effect == S.RunGraphs("science", false)
+    acknowledge!(m, (; group = "science", running = false))
+    @test only(S.take_replies!(m)).outcome === :Group
+    @test Hsm.current(m) === :Running && m.lifecycle === R.Ready
 end
 
 @testset "All public command effects and state-dependent admission" begin
@@ -836,6 +865,54 @@ end
     @test m.lifecycle == R.Offline && only(S.take_replies!(m)).token == 10
 end
 
+@testset "Fault compensation follows each acknowledged or failed effect" begin
+    effects = (S.HoldSources, S.HoldGraphs, S.WithdrawLinks)
+    expiry_reasons = (
+        "Fault source Hold expired; outcome unknown",
+        "Fault graph Hold expired; outcome unknown",
+        "Fault cleanup expired; outcome unknown",
+    )
+    for (index, effect) in enumerate(effects), outcome in (:complete, :failure, :tick, :late)
+        clock = zero_clock()
+        m = ready(; clock)
+        S.required_lost!(m, "required Link lost")
+        sequence!(m, effects[1:(index - 1)])
+        ticket = something(m.effect)
+        @test ticket.effect isa effect && Hsm.current(m) === :Fault
+        if outcome === :complete
+            S.complete!(m, ticket)
+            failure = nothing
+        elseif outcome === :failure
+            failure = "cleanup failed"
+            S.fail!(m, ticket, failure; submitted = false)
+        elseif outcome === :tick
+            failure = "Fault cleanup expired; outcome unknown"
+            Clocks.update!(clock, ticket.deadline)
+            S.tick!(m)
+        else
+            failure = expiry_reasons[index]
+            S.complete!(m, ticket; at = ticket.deadline)
+        end
+        @test m.failure == "required Link lost" && m.cleanup_failure == failure
+        @test m.lifecycle === R.Fault && m.deadline == ticket.deadline
+        @test S.take_cancelled!(m) === (outcome in (:tick, :late) ? ticket : nothing)
+        @test S.take_cancelled!(m) === nothing
+        replacement = m.effect
+        if index == 1 && failure !== nothing
+            @test Hsm.current(m) === :EmergencyDisconnect
+            @test replacement.effect isa S.Disconnect && replacement.deadline == typemax(Int64)
+        elseif index == 3
+            @test Hsm.current(m) === :HeldFault && replacement === nothing
+        else
+            @test Hsm.current(m) === :Fault && replacement.effect isa effects[index + 1]
+            @test replacement.deadline == ticket.deadline
+        end
+        S.complete!(m, ticket)
+        S.fail!(m, ticket, "stale cleanup failure")
+        @test m.effect === replacement && m.cleanup_failure == failure
+    end
+end
+
 @testset "Pre-effect validation does not fault and outboxes are bounded" begin
     m = running()
     S.submit!(m, S.Request(S.StopGroup(); token = 11, payload = "undeclared"))
@@ -996,7 +1073,14 @@ end
         m = S.Machine(101; clock)
         S.submit!(m, S.Request(S.Quit(); token = 23))
         S.take_cancelled!(m)
-        sequence!(m, SHUTDOWN[1:(end-1)])
+        for effect in SHUTDOWN[1:(end-1)]
+            @test Hsm.current(m) === :ShuttingDown && m.effect.effect isa effect
+            retired = acknowledge!(m)
+            successor = something(m.effect)
+            S.complete!(m, retired)
+            S.fail!(m, retired, "stale Quit receipt")
+            @test m.effect === successor && m.quit_failure === nothing
+        end
         @test m.lifecycle == R.Offline && Hsm.current(m) === :PublishingQuit
         reply = only(S.take_replies!(m))
         @test reply.outcome === :Quit && reply.details === true && !reply.unknown
@@ -1220,7 +1304,7 @@ end
     @test first.ticket === first_hold && !first.submitted
     @test only(first.targets).target.instance == source.instance
     @test m.effect.effect === S.HoldSources()
-    @test Hsm.current(m) === :HoldingFaultSources
+    @test Hsm.current(m) === :Fault
     @test_throws ArgumentError S.perform!(runtime, S.Job(m.effect, false), m.effect.effect)
     S.fail!(m, m.effect, "source identity was lost"; submitted = false)
     @test m.effect.effect === S.Disconnect()

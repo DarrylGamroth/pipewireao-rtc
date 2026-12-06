@@ -528,59 +528,15 @@ end
 @statedef Machine :Offline
 @statedef Machine :Managed
 @statedef Machine :Configuring :Managed
-@statedef Machine :Preparing :Configuring
-@statedef Machine :VerifyingAdmission :Configuring
 @statedef Machine :InstalledReadiness :Managed
-@statedef Machine :AwaitingAdmission :Configuring
 @statedef Machine :Admitted :Managed
 @statedef Machine :Ready :Admitted
 @statedef Machine :Running :Admitted
 @statedef Machine :Executing :Managed
-@statedef Machine :StartingGraphs :Executing
-
-@statedef Machine :StartingSources :Executing
-
-@statedef Machine :CheckingSourceEnd :Executing
-
-@statedef Machine :StoppingSources :Executing
-
-@statedef Machine :StoppingGraphs :Executing
-
-@statedef Machine :ResettingSourcesHold :Executing
-
-@statedef Machine :ResettingGraphsHold :Executing
-
-@statedef Machine :ResettingSources :Executing
-
-@statedef Machine :ResettingGraphs :Executing
-
-@statedef Machine :ControllingGroup :Executing
-
-@statedef Machine :Querying :Executing
-
-@statedef Machine :Updating :Executing
-
 @statedef Machine :ShuttingDown :Managed
-@statedef Machine :HoldingQuitSources :ShuttingDown
-
-@statedef Machine :HoldingQuitGraphs :ShuttingDown
-
-@statedef Machine :ShuttingGraphOwners :ShuttingDown
-
-@statedef Machine :WithdrawingQuitLinks :ShuttingDown
-
-@statedef Machine :ShuttingSources :ShuttingDown
-
-@statedef Machine :ShuttingOwners :ShuttingDown
-
-@statedef Machine :RemovingControls :ShuttingDown
-
 @statedef Machine :PublishingQuit :ShuttingDown
 
 @statedef Machine :Fault :Managed
-@statedef Machine :HoldingFaultSources :Fault
-@statedef Machine :HoldingFaultGraphs :Fault
-@statedef Machine :WithdrawingFaultLinks :Fault
 @statedef Machine :HeldFault :Fault
 @statedef Machine :EmergencyDisconnect :Fault
 
@@ -791,7 +747,7 @@ end
     m.epoch = Base.Checked.checked_add(m.epoch, UInt64(1))
     m.deadline = _deadline(m, m.startup_timeout_ns)
     _issue!(m, CaptureOwners())
-    return Hsm.transition!(m, :Preparing)
+    return Hsm.transition!(m, :Configuring)
 end
 @on_event function (m::Machine, ::Root, ::TakeCancellation, _)
     m.cancellation_delivery, m.cancelled = getfield(m, :cancelled), nothing
@@ -835,7 +791,7 @@ end
     # Losing a required dependency revokes the admitted session as a whole.
     admitted = m.lifecycle == RunnerCodec.Running || m.lifecycle == RunnerCodec.Ready
     _enter_fault!(m, reason; initial_effect = HoldSources(admitted))
-    return Hsm.transition!(m, :HoldingFaultSources)
+    return Hsm.transition!(m, :Fault)
 end
 @on_event function (m::Machine, ::Fault, ::RequiredLost, _)
     return Hsm.EventHandled
@@ -855,94 +811,28 @@ _next_preparation_effect(::HoldSources) = ConnectLinks()
 _next_preparation_effect(::ConnectLinks) = HoldGraphs()
 _next_preparation_effect(::HoldGraphs) = nothing
 
-@on_event function (m::Machine, ::Preparing, ::Completion, event)
+@on_event function (m::Machine, ::Configuring, ::Completion, event)
     _accept!(m, event) || return Hsm.EventNotHandled
-    next = _next_preparation_effect(event.ticket.effect)
-    if next !== nothing
+    effect = event.ticket.effect
+    if effect isa VerifyAdmission
+        m.admission_controller = event.result::Identity
+        return Hsm.transition!(m, :InstalledReadiness)
+    end
+    next = _next_preparation_effect(effect)
+    if next === nothing
+        m.warmed = true
+        m.installed && _issue!(m, VerifyAdmission())
+    else
         _issue!(m, next)
-        return Hsm.EventHandled
     end
-    m.warmed = true
-    if m.installed
-        _issue!(m, VerifyAdmission())
-        return Hsm.transition!(m, :VerifyingAdmission)
-    end
-    return Hsm.transition!(m, :AwaitingAdmission)
+    return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::StartingGraphs, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, RunSources())
-    return Hsm.transition!(m, :StartingSources)
-end
 
-@on_event function (m::Machine, ::StoppingSources, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _lifecycle!(m, ReadyOrigin())
-    _issue!(m, HoldGraphs())
-    return Hsm.transition!(m, :StoppingGraphs)
-end
 
-@on_event function (m::Machine, ::ResettingSourcesHold, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _lifecycle!(m, ReadyOrigin())
-    _issue!(m, HoldGraphs())
-    return Hsm.transition!(m, :ResettingGraphsHold)
-end
 
-@on_event function (m::Machine, ::ResettingGraphsHold, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, ResetSources())
-    return Hsm.transition!(m, :ResettingSources)
-end
 
-@on_event function (m::Machine, ::ResettingSources, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, ResetGraphs())
-    return Hsm.transition!(m, :ResettingGraphs)
-end
 
-@on_event function (m::Machine, ::HoldingQuitSources, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, HoldGraphs())
-    return Hsm.transition!(m, :HoldingQuitGraphs)
-end
-
-@on_event function (m::Machine, ::HoldingQuitGraphs, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, ShutdownGraphOwners())
-    return Hsm.transition!(m, :ShuttingGraphOwners)
-end
-
-@on_event function (m::Machine, ::ShuttingGraphOwners, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, WithdrawLinks())
-    return Hsm.transition!(m, :WithdrawingQuitLinks)
-end
-
-@on_event function (m::Machine, ::WithdrawingQuitLinks, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, ShutdownSources())
-    return Hsm.transition!(m, :ShuttingSources)
-end
-
-@on_event function (m::Machine, ::ShuttingSources, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, ShutdownOwners())
-    return Hsm.transition!(m, :ShuttingOwners)
-end
-
-@on_event function (m::Machine, ::ShuttingOwners, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _issue!(m, RemoveControls())
-    return Hsm.transition!(m, :RemovingControls)
-end
-
-@on_event function (m::Machine, ::VerifyingAdmission, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    m.admission_controller = event.result::Identity
-    return Hsm.transition!(m, :InstalledReadiness)
-end
 
 readiness_phase(m::Machine) =
     Hsm.current(m) === :InstalledReadiness ? Hsm.current(m.readiness) : :Inactive
@@ -975,65 +865,8 @@ end
     confirming_publication(m) || return Hsm.EventNotHandled
     _now(m) < m.deadline && return Hsm.EventHandled
     _enter_fault!(m, "Installed RTC readiness confirmation expired")
-    return Hsm.transition!(m, :HoldingFaultSources)
+    return Hsm.transition!(m, :Fault)
 end
-@on_event function (m::Machine, ::StartingSources, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _lifecycle!(m, RunningOrigin())
-    _finish!(m, :Lifecycle)
-    return Hsm.transition!(m, :Running)
-end
-_source_ended(result::SourceEnd) = result.completed && !result.running
-_source_ended(result) = false
-@on_event function (m::Machine, ::CheckingSourceEnd, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    if !_source_ended(event.result)
-        _enter_fault!(m, "Source end is not confirmed")
-        return Hsm.transition!(m, :HoldingFaultSources)
-    end
-    _issue!(m, HoldSources())
-    return Hsm.transition!(m, :StoppingSources)
-end
-@on_event function (m::Machine, ::StoppingGraphs, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _lifecycle!(m, ReadyOrigin())
-    _finish!(m, :Lifecycle)
-    return Hsm.transition!(m, :Ready)
-end
-@on_event function (m::Machine, ::ResettingGraphs, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _finish!(m, :Lifecycle)
-    return Hsm.transition!(m, :Ready)
-end
-@on_event function (m::Machine, ::ControllingGroup, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _finish!(m, :Group, event.result)
-    return Hsm.transition!(m, :Running)
-end
-@on_event function (m::Machine, ::Querying, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    _finish!(m, :Observed, event.result)
-    if _ready(m.origin)
-        return Hsm.transition!(m, :Ready)
-    end
-    return Hsm.transition!(m, :Running)
-end
-
-@on_event function (m::Machine, ::Updating, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    if event.result isa ParameterRefusal &&
-            event.ticket.effect isa SubmitParameter{<:ParameterSource.NdArrayParameter}
-        m.mutated = false
-        _refuse_operation!(m, event.result.reason)
-    else
-        _finish!(m, :Updated, event.result)
-    end
-    if _ready(m.origin)
-        return Hsm.transition!(m, :Ready)
-    end
-    return Hsm.transition!(m, :Running)
-end
-
 # Quit is exclusive. A phase can advance only after a correlated in-budget
 # acknowledgement, and no Run can intervene. Once retirement or withdrawal can
 # have started, pass the outstanding work to the exact supervised cleanup path.
@@ -1047,35 +880,57 @@ function _prepare_quit_recovery!(m::Machine)
     return retry_hold
 end
 
+_next_quit_effect(::HoldSources) = HoldGraphs()
+_next_quit_effect(::HoldGraphs) = ShutdownGraphOwners()
+_next_quit_effect(::ShutdownGraphOwners) = WithdrawLinks()
+_next_quit_effect(::WithdrawLinks) = ShutdownSources()
+_next_quit_effect(::ShutdownSources) = ShutdownOwners()
+_next_quit_effect(::ShutdownOwners) = RemoveControls()
+_next_quit_effect(::RemoveControls) = PublishQuit()
+
 @on_event function (m::Machine, ::ShuttingDown, ::Failure, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
     _record_quit_failure!(m, event.reason; submitted = event.submitted)
     _receive_failure!(m, event)
     if _prepare_quit_recovery!(m)
-        return Hsm.transition!(m, :HoldingFaultSources)
+        return Hsm.transition!(m, :Fault)
     end
     return Hsm.transition!(m, :EmergencyDisconnect)
 end
 @on_event function (m::Machine, ::ShuttingDown, ::Completion, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
-    _record_quit_failure!(m, "Session effect expired")
-    if _prepare_quit_recovery!(m)
-        return Hsm.transition!(m, :HoldingFaultSources)
+    if _expired(m, event)
+        _record_quit_failure!(m, "Session effect expired")
+        if _prepare_quit_recovery!(m)
+            return Hsm.transition!(m, :Fault)
+        end
+        return Hsm.transition!(m, :EmergencyDisconnect)
     end
-    return Hsm.transition!(m, :EmergencyDisconnect)
+    m.effect = nothing
+    next = _next_quit_effect(event.ticket.effect)
+    if next isa PublishQuit
+        # Cleanup is established. Publish the successful reply before the
+        # backend fences publication and disconnects transport.
+        _lifecycle!(m, OfflineOrigin())
+        _reply!(m, something(m.request), :Quit, true)
+        _issue!(m, next)
+        return Hsm.transition!(m, :PublishingQuit)
+    end
+    _issue!(m, next)
+    return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::ShuttingDown, ::Tick, _)
     effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventHandled
     _record_quit_failure!(m, "Session effect expired")
     if _prepare_quit_recovery!(m)
-        return Hsm.transition!(m, :HoldingFaultSources)
+        return Hsm.transition!(m, :Fault)
     end
     return Hsm.transition!(m, :EmergencyDisconnect)
 end
 @on_event function (m::Machine, ::ShuttingDown, ::RequiredLost, reason)
     _record_quit_failure!(m, reason)
     if _prepare_quit_recovery!(m)
-        return Hsm.transition!(m, :HoldingFaultSources)
+        return Hsm.transition!(m, :Fault)
     end
     return Hsm.transition!(m, :EmergencyDisconnect)
 end
@@ -1089,15 +944,6 @@ end
     end
     m.effect, m.request = nothing, nothing
     return Hsm.transition!(m, :Offline)
-end
-@on_event function (m::Machine, ::RemovingControls, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    # Cleanup is established here. The successful completion must be published
-    # before the backend can fence that publication and disconnect transport.
-    _lifecycle!(m, OfflineOrigin())
-    _reply!(m, something(m.request), :Quit, true)
-    _issue!(m, PublishQuit())
-    return Hsm.transition!(m, :PublishingQuit)
 end
 @on_event function (m::Machine, ::PublishingQuit, ::Failure, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
@@ -1122,13 +968,6 @@ end
     # publication fence can fail, but cannot undo the successful shutdown.
     return Hsm.EventHandled
 end
-@on_event function (m::Machine, ::WithdrawingFaultLinks, ::Completion, event)
-    _accept!(m, event) || return Hsm.EventNotHandled
-    if _finish_fault_cleanup!(m)
-        return Hsm.transition!(m, :EmergencyDisconnect)
-    end
-    return Hsm.transition!(m, :HeldFault)
-end
 @on_event function (m::Machine, ::EmergencyDisconnect, ::Completion, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
     m.effect = nothing
@@ -1150,13 +989,87 @@ end
 @on_event function (m::Machine, ::Managed, ::Completion, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
     _enter_fault!(m, "Session effect expired; outcome unknown")
-    return Hsm.transition!(m, :HoldingFaultSources)
+    return Hsm.transition!(m, :Fault)
 end
+# Complete an ordinary effect and return the command's destination after its terminal reply.
+# Return nothing when another effect must run under the same busy policy.
+function _complete_operation!(m, ::RunGraphs, operation, result)
+    if operation == SESSION_START_OPERATION
+        return _issue!(m, RunSources())
+    end
+    _finish!(m, :Group, result)
+    return RunningOrigin()
+end
+
+function _complete_operation!(m, ::RunSources, _, _)
+    _lifecycle!(m, RunningOrigin())
+    _finish!(m, :Lifecycle)
+    return RunningOrigin()
+end
+
+_complete_operation!(m, ::QuerySourceEnd, _, _) = _issue!(m, HoldSources())
+_source_ended(result::SourceEnd) = result.completed && !result.running
+_source_ended(result) = false
+
+function _complete_operation!(m, ::HoldSources, _, _)
+    _lifecycle!(m, ReadyOrigin())
+    return _issue!(m, HoldGraphs())
+end
+
+function _complete_operation!(m, ::HoldGraphs, operation, _)
+    if operation == RESET_OPERATION
+        return _issue!(m, ResetSources())
+    end
+    _lifecycle!(m, ReadyOrigin())
+    _finish!(m, :Lifecycle)
+    return ReadyOrigin()
+end
+
+_complete_operation!(m, ::ResetSources, _, _) = _issue!(m, ResetGraphs())
+function _complete_operation!(m, ::ResetGraphs, _, _)
+    _finish!(m, :Lifecycle)
+    return ReadyOrigin()
+end
+
+function _complete_operation!(
+    m,
+    ::Union{
+        QueryGroups,QueryStatus,QueryProperties,QueryPropertyGeneration,QueryParameterGeneration,
+    },
+    _, result,
+)
+    _finish!(m, :Observed, result)
+    return m.origin
+end
+
+function _complete_operation!(m, effect::Union{UpdateProperties,SubmitParameter}, _, result)
+    if result isa ParameterRefusal && effect isa SubmitParameter{<:ParameterSource.NdArrayParameter}
+        m.mutated = false
+        _refuse_operation!(m, result.reason)
+    else
+        _finish!(m, :Updated, result)
+    end
+    return m.origin
+end
+
 @on_event function (m::Machine, ::Executing, ::Completion, event)
+    if _accept!(m, event)
+        ticket = event.ticket
+        if ticket.effect isa QuerySourceEnd && !_source_ended(event.result)
+            _enter_fault!(m, "Source end is not confirmed")
+            return Hsm.transition!(m, :Fault)
+        end
+        destination = _complete_operation!(m, ticket.effect, ticket.operation, event.result)
+        destination === nothing && return Hsm.EventHandled
+        if _ready(destination)
+            return Hsm.transition!(m, :Ready)
+        end
+        return Hsm.transition!(m, :Running)
+    end
     _matches(m, event.ticket) || return Hsm.EventHandled
     if m.mutated
         _enter_fault!(m, "Session effect expired; outcome unknown")
-        return Hsm.transition!(m, :HoldingFaultSources)
+        return Hsm.transition!(m, :Fault)
     end
     _refuse_operation!(m, "Session query expired")
     if _ready(m.origin)
@@ -1171,13 +1084,13 @@ end
 @on_event function (m::Machine, ::Managed, ::Failure, event)
     _receive_failure!(m, event) || return Hsm.EventHandled
     _enter_fault!(m, event.reason)
-    return Hsm.transition!(m, :HoldingFaultSources)
+    return Hsm.transition!(m, :Fault)
 end
 @on_event function (m::Machine, ::Executing, ::Failure, event)
     _receive_failure!(m, event) || return Hsm.EventHandled
     if m.mutated
         _enter_fault!(m, event.reason)
-        return Hsm.transition!(m, :HoldingFaultSources)
+        return Hsm.transition!(m, :Fault)
     end
     _refuse_operation!(m, event.reason)
     if _ready(m.origin)
@@ -1192,14 +1105,14 @@ end
     !effect_pending(m) && return Hsm.EventHandled
     _now(m) < m.deadline && return Hsm.EventHandled
     _enter_fault!(m, "Session effect expired; outcome unknown")
-    return Hsm.transition!(m, :HoldingFaultSources)
+    return Hsm.transition!(m, :Fault)
 end
 @on_event function (m::Machine, ::Executing, ::Tick, _)
     !effect_pending(m) && return Hsm.EventHandled
     _now(m) < m.deadline && return Hsm.EventHandled
     if m.mutated
         _enter_fault!(m, "Session effect expired; outcome unknown")
-        return Hsm.transition!(m, :HoldingFaultSources)
+        return Hsm.transition!(m, :Fault)
     end
     _refuse_operation!(m, "Session query expired")
     if _ready(m.origin)
@@ -1213,85 +1126,62 @@ end
 
 # Fault compensation has its own absolute budget. A failed source Hold cannot
 # establish safe graph teardown: disconnect invokes systemd's emergency path.
-@on_event function (m::Machine, ::HoldingFaultSources, ::Failure, event)
-    _receive_failure!(m, event) || return Hsm.EventNotHandled
-    _cleanup_failed!(m, event.reason)
-    _issue!(m, Disconnect())
-    return Hsm.transition!(m, :EmergencyDisconnect)
-end
+_next_fault_effect(::HoldSources, completed::Bool) = completed ? HoldGraphs() : Disconnect()
+_next_fault_effect(::HoldGraphs, _) = WithdrawLinks()
+_next_fault_effect(::WithdrawLinks, _) = nothing
 
-@on_event function (m::Machine, ::HoldingFaultGraphs, ::Failure, event)
-    _receive_failure!(m, event) || return Hsm.EventNotHandled
-    _cleanup_failed!(m, event.reason)
-    _issue!(m, WithdrawLinks())
-    return Hsm.transition!(m, :WithdrawingFaultLinks)
+_fault_completion_expiry(::HoldSources) = "Fault source Hold expired; outcome unknown"
+_fault_completion_expiry(::HoldGraphs) = "Fault graph Hold expired; outcome unknown"
+_fault_completion_expiry(::WithdrawLinks) = "Fault cleanup expired; outcome unknown"
+
+# Report whether an emergency disconnect must finish cleanup.
+function _advance_fault_cleanup!(m::Machine, effect::AbstractEffect, completed::Bool)
+    next = _next_fault_effect(effect, completed)
+    next === nothing && return _finish_fault_cleanup!(m)
+    _issue!(m, next)
+    return next isa Disconnect
 end
 
 @on_event function (m::Machine, ::Fault, ::Failure, event)
     _receive_failure!(m, event) || return Hsm.EventHandled
     _cleanup_failed!(m, event.reason)
-    if _finish_fault_cleanup!(m)
+    if _advance_fault_cleanup!(m, event.ticket.effect, false)
         return Hsm.transition!(m, :EmergencyDisconnect)
     end
+    effect_pending(m) && return Hsm.EventHandled
     return Hsm.transition!(m, :HeldFault)
 end
 
-@on_event function (m::Machine, ::HoldingFaultSources, ::Tick, event)
-    effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventNotHandled
-    _cleanup_failed!(m, "Fault cleanup expired; outcome unknown")
-    _issue!(m, Disconnect())
-    return Hsm.transition!(m, :EmergencyDisconnect)
-end
-
-@on_event function (m::Machine, ::HoldingFaultGraphs, ::Tick, event)
-    effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventNotHandled
-    _cleanup_failed!(m, "Fault cleanup expired; outcome unknown")
-    _issue!(m, WithdrawLinks())
-    return Hsm.transition!(m, :WithdrawingFaultLinks)
-end
-
-@on_event function (m::Machine, ::Fault, ::Tick, event)
+@on_event function (m::Machine, ::Fault, ::Tick, _)
     effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventHandled
+    effect = current_effect(m).effect
     _cleanup_failed!(m, "Fault cleanup expired; outcome unknown")
-    if _finish_fault_cleanup!(m)
+    if _advance_fault_cleanup!(m, effect, false)
         return Hsm.transition!(m, :EmergencyDisconnect)
     end
+    effect_pending(m) && return Hsm.EventHandled
     return Hsm.transition!(m, :HeldFault)
 end
 
 @on_event function (m::Machine, ::Fault, ::Completion, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
-    _cleanup_failed!(m, "Fault cleanup expired; outcome unknown")
-    if _finish_fault_cleanup!(m)
+    effect = event.ticket.effect
+    completed = !_expired(m, event)
+    if completed
+        m.effect = nothing
+    else
+        _cleanup_failed!(m, _fault_completion_expiry(effect))
+    end
+    if _advance_fault_cleanup!(m, effect, completed)
         return Hsm.transition!(m, :EmergencyDisconnect)
     end
+    effect_pending(m) && return Hsm.EventHandled
     return Hsm.transition!(m, :HeldFault)
-end
-# Completion handlers above must handle success before Fault's expiry fallback.
-@on_event function (m::Machine, ::HoldingFaultSources, ::Completion, event)
-    if _accept!(m, event)
-        _issue!(m, HoldGraphs())
-        return Hsm.transition!(m, :HoldingFaultGraphs)
-    end
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    _cleanup_failed!(m, "Fault source Hold expired; outcome unknown")
-    _issue!(m, Disconnect())
-    return Hsm.transition!(m, :EmergencyDisconnect)
-end
-@on_event function (m::Machine, ::HoldingFaultGraphs, ::Completion, event)
-    if _accept!(m, event)
-        _issue!(m, WithdrawLinks())
-        return Hsm.transition!(m, :WithdrawingFaultLinks)
-    end
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    _cleanup_failed!(m, "Fault graph Hold expired; outcome unknown")
-    _issue!(m, WithdrawLinks())
-    return Hsm.transition!(m, :WithdrawingFaultLinks)
 end
 
 @on_event function (m::Machine, ::Managed, ::QuitRequested, event)
     _begin_quit!(m, event.request, event.admitted_at)
-    return Hsm.transition!(m, :HoldingQuitSources)
+    return Hsm.transition!(m, :ShuttingDown)
 end
 @on_event function (m::Machine, ::EmergencyDisconnect, ::QuitRequested, event)
     _reply!(m, event.request, :Failed; error = "Session transport retirement is pending")
@@ -1310,7 +1200,7 @@ end
     launcher !== nothing && launcher.global_id == event.id &&
     launcher.serial == event.serial || return Hsm.EventHandled
     _begin_quit!(m, Request(Quit()), _now(m))
-    return Hsm.transition!(m, :HoldingQuitSources)
+    return Hsm.transition!(m, :ShuttingDown)
 end
 @on_event function (m::Machine, ::Root, ::AdmissionControllerRemoved, _)
     return Hsm.EventHandled
@@ -1327,7 +1217,9 @@ end
     end
     return Hsm.EventHandled
 end
-@on_event function (m::Machine, ::AwaitingAdmission, ::AdmissionRequested, r)
+@on_event function (m::Machine, ::Configuring, ::AdmissionRequested, r)
+    # The launcher can admit only after all preparation receipts have arrived.
+    (!m.installed && m.warmed && !effect_pending(m)) || return Hsm.EventNotHandled
     if m.admission_controller === nothing || r.controller != m.admission_controller
         _reply!(
             m, r, :Failed; error = "Resource admission requires prior launcher inspection"
@@ -1445,17 +1337,17 @@ end
 @on_event function (m::Machine, ::Ready, ::StartRequested, r)
     _begin!(m, r, ReadyOrigin())
     _issue!(m, RunGraphs())
-    return Hsm.transition!(m, :StartingGraphs)
+    return Hsm.transition!(m, :Executing)
 end
 @on_event function (m::Machine, ::Ready, ::ResetRequested, r)
     _begin!(m, r, ReadyOrigin())
     _issue!(m, HoldSources())
-    return Hsm.transition!(m, :ResettingSourcesHold)
+    return Hsm.transition!(m, :Executing)
 end
 @on_event function (m::Machine, ::Admitted, ::StopRequested, r)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, HoldSources())
-    return Hsm.transition!(m, :StoppingSources)
+    return Hsm.transition!(m, :Executing)
 end
 @on_event function (m::Machine, ::ControllingGroup, ::StopRequested, r)
     group = something(m.request)
@@ -1473,43 +1365,43 @@ end
     end
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, QuerySourceEnd())
-    return Hsm.transition!(m, :CheckingSourceEnd)
+    return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::GroupsRequested, r)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, QueryGroups())
-    return Hsm.transition!(m, :Querying)
+    return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::StatusRequested, r)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, QueryStatus())
-    return Hsm.transition!(m, :Querying)
+    return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::PropertiesRequested, r)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, QueryProperties(r.payload))
-    return Hsm.transition!(m, :Querying)
+    return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::PropertyGenerationRequested, r)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, QueryPropertyGeneration(r.payload))
-    return Hsm.transition!(m, :Querying)
+    return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::ParameterGenerationRequested, r)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, QueryParameterGeneration(r.payload))
-    return Hsm.transition!(m, :Querying)
+    return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::SetPropertiesRequested, r)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, UpdateProperties(r.payload))
-    return Hsm.transition!(m, :Updating)
+    return Hsm.transition!(m, :Executing)
 end
 
 parameter_request(r::Request{SetParameter}) = r.payload
@@ -1526,19 +1418,19 @@ end
     command = parameter_request(r)
     _begin!(m, r, m.lifecycle_origin)
     _issue!(m, SubmitParameter(command))
-    return Hsm.transition!(m, :Updating)
+    return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Running, ::StopGroupRequested, r)
     _begin!(m, r, RunningOrigin())
     _issue!(m, RunGraphs(r.payload, false))
-    return Hsm.transition!(m, :ControllingGroup)
+    return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Running, ::StartGroupRequested, r)
     _begin!(m, r, RunningOrigin())
     _issue!(m, RunGraphs(r.payload, true))
-    return Hsm.transition!(m, :ControllingGroup)
+    return Hsm.transition!(m, :Executing)
 end
 
 function Machine(
