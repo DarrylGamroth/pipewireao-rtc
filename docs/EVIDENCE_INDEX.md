@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Which session states change how the RTC handles outside events? | [Parent design, acknowledgement ordering and behavioral replay](validation/session-policy-20261206/README.md) |
 | Can a single Preparing state track RTC startup through the outstanding effect ticket? | [Behavioral parity and package-image comparison](validation/ticket-driven-preparing-20261206/README.md) |
 | How much startup belongs to the simulator, retained graph or RTC, and what did Classic's observation overflow show? | [GPI2 and Copper restart timings and Classic incident](validation/retained-graph-startup-20261205/README.md) |
 | Can the RTC replace either released CPU owner for the fitted CAL2 graph on one core? | [Live Julia → Rust → Julia replay](validation/cal2-live-owner-switch-20261204/README.md) |

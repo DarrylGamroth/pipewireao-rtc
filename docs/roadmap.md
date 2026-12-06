@@ -10,6 +10,13 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
+### RTC session lifecycle prototype
+
+An isolated design uses the parent to decide admission, command availability,
+shutdown and fault recovery. A single outstanding worker action sequences each
+command. The parent has 11 possible current states and two shared ancestors.
+Installed readiness remains a separately activated child. [Design and evidence](validation/session-policy-20261206/README.md)
+
 ### RTC preparation prototype
 
 An isolated experiment keeps `Preparing` active across nine acknowledged
