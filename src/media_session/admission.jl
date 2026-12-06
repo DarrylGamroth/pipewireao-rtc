@@ -1,13 +1,20 @@
-function confirm_ready(reply::SessionCodec.Completion)
-    reply.header.operation == UInt32(3) &&
+# The dedicated client's request! matches the new native token and identity.
+# Its Status can succeed during admission only after the fresh held check.
+function confirm_held_status(machine::Machine, reply, owned_links::Integer)
+    readiness_phase(machine) === :AwaitingReadyPublication &&
+    reply isa SessionCodec.Completion &&
+    reply.header.operation == STATUS_OPERATION &&
     reply.header.result == 0 &&
-    reply.result !== nothing &&
+    reply.result isa RunnerCodec.RunnerResult{:status} &&
+    reply.result.outcome === RunnerCodec.Observed &&
     reply.error === nothing &&
-    reply.lifecycle == RunnerCodec.Ready ||
-        throw(ArgumentError("fresh direct Status did not confirm Ready"))
+    reply.lifecycle === RunnerCodec.Configuring ||
+        throw(ArgumentError("fresh direct Status did not confirm installed admission"))
+    details = reply.result.details
+    !details.running && details.owned_links == owned_links ||
+        throw(ArgumentError("RTC Status did not confirm held execution and declared Links"))
     return nothing
 end
-confirm_ready(reply) = throw(ArgumentError("fresh direct Status did not confirm Ready"))
 
 # Managed activation verifies the public native endpoint from a separate PipeWire
 # connection in the RTC process. Only the session owner advances the machine.
@@ -74,10 +81,7 @@ function confirm_installed_ready!(session, admission, deadline)
             deadline = min(deadline, Base.checked_add(Clocks.time_nanos(clock), Int64(10_000_000_000))),
             check,
         )
-        confirm_ready(completion)
-        details = completion.result.details
-        !details.running && details.owned_links == length(session.declared_links) ||
-            throw(ArgumentError("RTC Status did not confirm held execution and declared Links"))
+        confirm_held_status(session.machine, completion, length(session.declared_links))
         endpoint = admission_endpoint(session)
         SessionAdmission.publish_ready!(admission.deployment, endpoint; deadline, clock) do
             check()

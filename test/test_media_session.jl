@@ -206,7 +206,6 @@ end
     sequence!(m, PREPARATION)
     @test Hsm.current(m) === :Configuring && m.warmed && m.effect === nothing
     @test m.effect === nothing && m.warmed && m.lifecycle == R.Configuring
-    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
     @test Hsm.current(m) === :Configuring && m.admission_controller === LAUNCHER
     S.submit!(m, S.Request(S.Admit(); controller = S.Identity(11, 12, 13, 15)))
     @test only(S.take_replies!(m)).outcome === :Failed
@@ -219,13 +218,11 @@ end
 
 @testset "Installed RTC admits held resources and confirms its own native Status" begin
     m = S.Machine(101; clock = zero_clock(), installed = true)
-    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
     S.submit!(m, S.Request(S.InspectWarmup(); controller = LAUNCHER))
     @test only(S.take_replies!(m)).error == "Installed RTC owns admission"
     sequence!(m, PREPARATION)
     @test Hsm.current(m) === :Configuring && m.effect.effect isa S.VerifyAdmission
     @test S.readiness_phase(m) === :VerifyingAdmission
-    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
     verification = m.effect
     @test verification.effect isa S.VerifyAdmission
     S.submit!(m, S.Request(S.InspectWarmup(); controller = LAUNCHER))
@@ -233,6 +230,24 @@ end
     S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
     @test only(S.take_replies!(m)).outcome === :Failed
     @test m.effect === verification && m.lifecycle == R.Configuring
+    controller = C.ControllerIdentity(
+        LAUNCHER.global_id, LAUNCHER.serial, Int64(LAUNCHER.instance)
+    )
+    status = R.RunnerCommand(:status)
+    cached_header = C.RequestHeader(
+        controller, Int64(101), Int64(14), S.STATUS_OPERATION, SECOND
+    )
+    cached_request = S.Ingress.Ticket(cached_header, status, UInt8[], m.deadline, LAUNCHER)
+    cached_status = S.status_details((; links = ()), running = false)
+    S.observe!(m, S.Observation(nothing, cached_status))
+    S.submit!(m, S.Request(cached_request, UInt64(18)))
+    cached = only(S.take_replies!(m))
+    @test cached.outcome === :Observed && cached.lifecycle === R.Configuring
+    cached_pod = S.reply_pod(cached_request, cached)
+    cached_wire = R.decode_completion(cached_pod)
+    @test_throws "fresh direct Status did not confirm installed admission" S.confirm_held_status(
+        m, cached_wire, 0
+    )
     acknowledge!(m, LAUNCHER; submitted = false)
     @test S.readiness_phase(m) === :AwaitingReadyStatus && m.lifecycle == R.Configuring
     @test Hsm.current(m) === :Configuring
@@ -249,38 +264,49 @@ end
     @test rejected.error == "Installed RTC admission is in progress"
     S.submit!(m, S.Request(S.Start()))
     @test only(S.take_replies!(m)).outcome === :Failed
-    controller = C.ControllerIdentity(
-        LAUNCHER.global_id, LAUNCHER.serial, Int64(LAUNCHER.instance)
-    )
     header = C.RequestHeader(
         controller, Int64(101), Int64(15), S.STATUS_OPERATION, SECOND
     )
-    request = S.Ingress.Ticket(
-        header, R.RunnerCommand(:status), UInt8[], m.deadline, LAUNCHER
-    )
+    request = S.Ingress.Ticket(header, status, UInt8[], m.deadline, LAUNCHER)
     S.submit!(m, S.Request(request, UInt64(19)))
     @test S.readiness_phase(m) === :CheckingReadyStatus
     held_check = something(m.effect)
     @test held_check.effect isa S.CheckHeldStatus
     @test (held_check.serial, held_check.operation, held_check.deadline) ==
         (verification.serial + 1, S.STATUS_OPERATION, verification.deadline)
-    @test held_check.epoch == verification.epoch && held_check.origin isa S.ReadyOrigin
+    @test held_check.epoch == verification.epoch && held_check.origin isa S.ConfiguringOrigin
     S.complete!(m, verification, foreign)
     S.fail!(m, verification, "duplicate verification receipt")
     Hsm.dispatch!(m, :ReadyPublished)
     S.submit!(m, S.Request(S.Status(); controller = LAUNCHER, token = 20))
+    duplicate = only(S.take_replies!(m))
+    @test (duplicate.token, duplicate.lifecycle, duplicate.outcome) ==
+        (20, R.Configuring, :Failed)
+    @test duplicate.error == "Installed RTC admission is in progress"
+    S.submit!(m, S.Request(S.Status(); controller = foreign, token = 21))
     unrelated = only(S.take_replies!(m))
-    @test (unrelated.token, unrelated.lifecycle, unrelated.outcome) ==
-        (20, R.Configuring, :Observed)
+    @test (unrelated.token, unrelated.lifecycle, unrelated.outcome, unrelated.details) ==
+        (21, R.Configuring, :Observed, cached_status)
     @test m.effect === held_check && m.request.token == 19
     held_status = S.status_details((; links = ()), running = false)
     acknowledge!(m, held_status; submitted = false)
     reply = only(S.take_replies!(m))
-    @test reply.token == 19 && reply.details === held_status && reply.lifecycle == R.Ready
-    wire = R.decode_completion(S.reply_pod(request, reply))
+    @test reply.token == 19 && reply.details === held_status && reply.lifecycle == R.Configuring
+    observation = S.ControlClient.Observation(S.SessionProfile.Profile(), Int64(101), LAUNCHER.pid)
+    observation.pending = header
+    S.ControlClient.observe!(observation, cached_pod; at = Int64(10))
+    @test S.ControlClient.matching_reply(observation, SECOND; now = Int64(10)) === nothing
+    S.ControlClient.observe!(observation, S.reply_pod(request, reply); at = Int64(11))
+    wire = S.ControlClient.matching_reply(observation, SECOND; now = Int64(11))
     @test wire.header.token == 15 && wire.header.operation == S.STATUS_OPERATION
-    @test wire.lifecycle == R.Ready && !wire.result.details.running
+    @test wire.lifecycle == R.Configuring && wire.result.details == cached_wire.result.details
+    @test S.confirm_held_status(m, wire, 0) === nothing
+    @test_throws "RTC Status did not confirm held execution and declared Links" S.confirm_held_status(
+        m, wire, 1
+    )
     @test S.readiness_phase(m) === :AwaitingReadyPublication && m.lifecycle == R.Configuring
+    S.submit!(m, S.Request(S.Status(); controller = LAUNCHER))
+    @test only(S.take_replies!(m)).outcome === :Failed
     S.submit!(m, S.Request(S.Status(); controller = foreign))
     @test only(S.take_replies!(m)).lifecycle == R.Configuring
     S.submit!(m, S.Request(S.Start()))
@@ -293,21 +319,18 @@ end
     @test confirmation.effect isa S.ConfirmReady
     @test (confirmation.serial, confirmation.operation, confirmation.deadline) ==
         (held_check.serial + 1, 0, verification.deadline)
+    S.submit!(m, S.Request(S.Status(); controller = LAUNCHER))
+    @test only(S.take_replies!(m)).outcome === :Failed
     Hsm.dispatch!(m, :ReadyPublished)
     @test m.effect === confirmation
     S.submit!(m, S.Request(S.Status(); controller = foreign))
     @test only(S.take_replies!(m)).lifecycle == R.Configuring
     S.submit!(m, S.Request(S.Start()))
     @test only(S.take_replies!(m)).outcome === :Failed
-    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
     @test Hsm.dispatch!(m, :Completion, S.EffectCompleted(confirmation, nothing, Int64(0))) ===
         Hsm.EventHandled
-    @test S.readiness_phase(m) === :Confirmed && Hsm.current(m) === :Configuring
-    @test m.lifecycle === R.Configuring && m.effect === nothing
-    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventHandled
-    @test Hsm.current(m) === :Ready && m.effect === nothing
+    @test Hsm.current(m) === :Ready && m.lifecycle === R.Ready && m.effect === nothing
     @test S.readiness_phase(m) === :Inactive && Hsm.current(m.readiness) === :Inactive
-    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
     Hsm.dispatch!(m, :ReadyPublished)
     S.complete!(m, confirmation)
     @test Hsm.current(m) === :Ready && m.effect === nothing
@@ -366,13 +389,13 @@ end
 @testset "Installed readiness retires on loss, Quit and timeout" begin
     phases = (
         :VerifyingAdmission, :AwaitingReadyStatus, :CheckingReadyStatus,
-        :AwaitingReadyPublication, :AnnouncingReady, :Confirmed,
+        :AwaitingReadyPublication, :AnnouncingReady,
     )
     for (index, phase) in enumerate(phases)
         @testset "$phase" begin
             interruptions = index in (1, 3, 5) ?
                 (:loss, :quit, :tick, :failure, :receipt_time, :clock_time) :
-                (phase === :Confirmed ? (:loss, :quit) : (:loss, :quit, :tick))
+                (:loss, :quit, :tick)
             for interruption in interruptions
                 clock = zero_clock()
                 m = S.Machine(101; clock, installed = true, startup_timeout_ns = 3 * SECOND)
@@ -383,15 +406,9 @@ end
                 end
                 if index >= 4
                     acknowledge!(m, :held; submitted = false)
-                    @test only(S.take_replies!(m)).lifecycle === R.Ready
+                    @test only(S.take_replies!(m)).lifecycle === R.Configuring
                 end
                 index < 5 || Hsm.dispatch!(m, :ReadyPublished)
-                if phase === :Confirmed
-                    confirmation = something(m.effect)
-                    Hsm.dispatch!(m, :Completion, S.EffectCompleted(confirmation, nothing, Int64(0)))
-                else
-                    @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
-                end
                 @test Hsm.current(m) === :Configuring && S.readiness_phase(m) === phase
                 ticket, epoch, serial = m.effect, m.epoch, m.serial
                 @test m.lifecycle === R.Configuring && m.deadline == 3 * SECOND
@@ -435,7 +452,6 @@ end
                 @test Hsm.current(m) === (quit ? :ShuttingDown : :Fault)
                 @test S.readiness_phase(m) === :Inactive
                 @test Hsm.current(m.readiness) === :Inactive
-                @test Hsm.dispatch!(m, :AdmissionConfirmed) === Hsm.EventNotHandled
                 @test_throws "RTC admission was revoked during publication" S.check_publication(
                     publication, m.deadline
                 )
@@ -570,13 +586,13 @@ end
     @test m.effect.effect === S.QuerySourceEnd()
     acknowledge!(m, S.SourceEnd(true, false); submitted = false)
     sequence!(m, (S.HoldSources,))
-    @test m.lifecycle == R.Ready && Hsm.current(m) === :Executing
+    @test m.lifecycle == R.Running && Hsm.current(m) === :Executing
     hold = S.current_effect(m)
     cached = (; running = false)
     S.observe!(m, S.Observation(nothing, cached))
     S.submit!(m, S.Request(S.Status(); token = 6))
     reply = only(S.take_replies!(m))
-    @test reply.token == 6 && reply.details === cached && reply.lifecycle === R.Ready
+    @test reply.token == 6 && reply.details === cached && reply.lifecycle === R.Running
     S.submit!(m, S.Request(S.Reset(); token = 7))
     @test only(S.take_replies!(m)).outcome === :Failed
     @test S.current_effect(m) === hold
@@ -614,26 +630,31 @@ end
     end
 end
 
-@testset "Stop confirms Ready only after both holds" begin
-    for setup in (ready, running)
+@testset "Stop and confirmed source end publish Ready only after both holds" begin
+    for setup in (ready, running), command in (S.Stop(), S.SourceEnded())
         m = setup()
         origin = m.lifecycle
-        S.submit!(m, S.Request(S.Stop(); token = 41, deadline = 2 * SECOND))
+        S.submit!(m, S.Request(command; token = 41, deadline = 2 * SECOND))
+        if command isa S.SourceEnded
+            @test S.current_effect(m).effect === S.QuerySourceEnd()
+            acknowledge!(m, S.SourceEnd(true, false); submitted = false)
+        end
         source = S.current_effect(m)
-        @test Hsm.current(m) === :Stopping && Hsm.current(m.stop) === :AwaitingSourceHold
+        @test Hsm.current(m) === :Executing && source.operation == S.operation(command)
         @test source.effect === S.HoldSources(false)
-        @test Hsm.dispatch!(m, :StopConfirmed) === Hsm.EventNotHandled
         acknowledge!(m)
         graph = S.current_effect(m)
         @test graph.effect === S.HoldGraphs() && graph.serial == source.serial + 1
         @test graph.epoch == source.epoch && m.deadline == 2 * SECOND
-        @test Hsm.current(m) === :Stopping && Hsm.current(m.stop) === :AwaitingGraphHold
+        @test Hsm.current(m) === :Executing && graph.operation == source.operation
         @test m.lifecycle === origin && isempty(S.take_replies!(m))
         S.complete!(m, source)
         S.fail!(m, source, "duplicate")
-        @test Hsm.dispatch!(m, :StopConfirmed) === Hsm.EventNotHandled
         @test S.current_effect(m) === graph
-        S.submit!(m, S.Request(S.StartGroup(); token = 42, payload = "science"))
+        competing = S.Request(S.StartGroup(); token = 42, payload = "science")
+        @test Hsm.dispatch!(m, :Unrelated, competing) === Hsm.EventNotHandled
+        @test isempty(S.take_replies!(m))
+        S.submit!(m, competing)
         refusal = only(S.take_replies!(m))
         @test refusal.token == 42 && refusal.outcome === :Failed && refusal.lifecycle === origin
         S.submit!(m, S.Request(S.Status(); token = 43))
@@ -642,11 +663,26 @@ end
         acknowledge!(m)
         reply = only(S.take_replies!(m))
         @test reply.token == 41 && reply.outcome === :Lifecycle && reply.lifecycle === R.Ready
-        @test Hsm.current(m) === :Ready && Hsm.current(m.stop) === :Inactive
+        @test Hsm.current(m) === :Ready
         S.complete!(m, graph)
-        @test Hsm.dispatch!(m, :StopConfirmed) === Hsm.EventNotHandled
         @test isempty(S.take_replies!(m)) && !S.effect_pending(m)
     end
+end
+
+@testset "Quit retires a pending source-end query" begin
+    m = running()
+    S.submit!(m, S.Request(S.SourceEnded(); token = 41))
+    query = S.current_effect(m)
+    @test query.effect === S.QuerySourceEnd()
+    S.submit!(m, S.Request(S.Quit(); token = 42))
+    @test S.take_cancelled!(m) === query
+    reply = only(S.take_replies!(m))
+    @test reply.token == 41 && reply.outcome === :Failed && !reply.unknown
+    shutdown = S.current_effect(m)
+    @test shutdown.operation == S.QUIT_OPERATION && shutdown.effect === S.HoldSources()
+    S.complete!(m, query, S.SourceEnd(true, false))
+    @test Hsm.current(m) === :ShuttingDown && S.current_effect(m) === shutdown
+    @test isempty(S.take_replies!(m))
 end
 
 @testset "Stop retirement fences late holds and preserves the absolute deadline" begin
@@ -679,11 +715,10 @@ end
             refusal = only(S.take_replies!(m))
             @test refusal.token == 41 && refusal.outcome === :Failed && !refusal.unknown
         end
-        @test Hsm.current(m.stop) === :Inactive && S.take_cancelled!(m) === outstanding
+        @test S.take_cancelled!(m) === outstanding
         replacement = m.effect
         S.complete!(m, outstanding)
         S.fail!(m, outstanding, "late")
-        @test Hsm.dispatch!(m, :StopConfirmed) === Hsm.EventNotHandled
         @test m.effect === replacement && isempty(S.take_replies!(m))
     end
 end
@@ -694,7 +729,7 @@ end
     acknowledge!(m; submitted = true)
     graph = S.current_effect(m)
     S.complete!(m, graph; at = SECOND)
-    @test Hsm.current(m) === :Fault && Hsm.current(m.stop) === :Inactive
+    @test Hsm.current(m) === :Fault
     @test S.take_cancelled!(m) === graph && isempty(S.take_replies!(m))
     sequence!(m, (S.HoldSources, S.HoldGraphs, S.WithdrawLinks))
     reply = only(S.take_replies!(m))
@@ -702,20 +737,25 @@ end
     @test reply.outcome === :Failed && reply.error == "Session effect expired; outcome unknown"
 end
 
-@testset "Group control returns to Running after an unsubmitted Stop refusal" begin
-    m = running()
-    S.submit!(m, S.Request(S.Stop(); token = 1))
-    acknowledge!(m; submitted = false)
-    @test Hsm.current(m) === :Stopping && m.lifecycle === R.Running
-    S.fail!(m, S.current_effect(m), "Graph Hold refused"; submitted = false)
-    @test only(S.take_replies!(m)).error == "Graph Hold refused"
-    @test Hsm.current(m) === :Running && m.lifecycle === R.Running
+@testset "An unsubmitted graph Hold refusal restores Running" begin
+    for command in (S.Stop(), S.SourceEnded())
+        m = running()
+        S.submit!(m, S.Request(command; token = 1))
+        command isa S.SourceEnded && acknowledge!(m, S.SourceEnd(true, false); submitted = false)
+        acknowledge!(m; submitted = false)
+        @test Hsm.current(m) === :Executing && m.lifecycle === R.Running
+        S.fail!(m, S.current_effect(m), "Graph Hold refused"; submitted = false)
+        refusal = only(S.take_replies!(m))
+        @test refusal.error == "Graph Hold refused" && refusal.operation == S.operation(command)
+        @test refusal.lifecycle === R.Running && !refusal.unknown
+        @test Hsm.current(m) === :Running && m.lifecycle === R.Running
 
-    S.submit!(m, S.Request(S.StopGroup(); token = 2, payload = "science"))
-    @test S.current_effect(m).effect == S.RunGraphs("science", false)
-    acknowledge!(m, (; group = "science", running = false))
-    @test only(S.take_replies!(m)).outcome === :Group
-    @test Hsm.current(m) === :Running && m.lifecycle === R.Running
+        S.submit!(m, S.Request(S.StopGroup(); token = 2, payload = "science"))
+        @test S.current_effect(m).effect == S.RunGraphs("science", false)
+        acknowledge!(m, (; group = "science", running = false))
+        @test only(S.take_replies!(m)).outcome === :Group
+        @test Hsm.current(m) === :Running && m.lifecycle === R.Running
+    end
 end
 
 @testset "All public command effects and state-dependent admission" begin

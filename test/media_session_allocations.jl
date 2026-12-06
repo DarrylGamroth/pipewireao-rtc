@@ -30,7 +30,7 @@ function confirm_ready!(machine, proof)
     @assert machine.lifecycle === R.Configuring && length(machine.replies) == 1
     S.foreach_reply!(machine) do reply
         @assert reply.token == 1 && reply.operation == S.STATUS_OPERATION
-        @assert reply.outcome === :Observed && reply.lifecycle === R.Ready
+        @assert reply.outcome === :Observed && reply.lifecycle === R.Configuring
         @assert reply.details === proof
     end
     Hsm.dispatch!(machine, :ReadyPublished)
@@ -104,11 +104,19 @@ function stop_success(make_machine, proof)
     stale_failure = @allocated S.fail!(machine, source, "Late source Hold failure")
     @assert S.current_effect(machine) === graph && length(machine.replies) == 0
 
+    competing = S.Request(S.StartGroup(); token = 21, payload = "science")
+    refusal = @allocated S.submit!(machine, competing)
+    @assert length(machine.replies) == 1
+    S.foreach_reply!(machine) do reply
+        @assert reply.token == competing.token && reply.outcome === :Failed
+    end
+    @assert S.current_effect(machine) === graph
+
     S.submitted!(machine, graph)
     graphs = @allocated complete_effect!(machine)
     @assert Hsm.current(machine) === :Ready && !S.effect_pending(machine)
     delivery = @allocated check_stop_reply!(machine, :Lifecycle, R.Ready, false)
-    return submission, sources, stale_completion, stale_failure, graphs, delivery
+    return submission, sources, stale_completion, stale_failure, refusal, graphs, delivery
 end
 
 function finish_stop_fault!(machine)
@@ -164,7 +172,7 @@ end
     proof = S.status_details((; links = ()), running = false)
     for make_machine in (ready_machine, running_machine)
         stop_success(make_machine, proof)
-        @test stop_success(make_machine, proof) == (0, 0, 0, 0, 0, 0)
+        @test stop_success(make_machine, proof) == (0, 0, 0, 0, 0, 0, 0)
     end
     for make_machine in (ready_machine, running_machine), graphs in (false, true),
             submitted in (false, true)

@@ -8,7 +8,6 @@ end
 @statedef ReadinessHandshake :CheckingReadyStatus
 @statedef ReadinessHandshake :AwaitingReadyPublication
 @statedef ReadinessHandshake :AnnouncingReady
-@statedef ReadinessHandshake :Confirmed
 
 admission_verified(h::ReadinessHandshake) = Hsm.current(h) ∉ (:Inactive, :VerifyingAdmission)
 confirming_publication(h::ReadinessHandshake) =
@@ -38,17 +37,24 @@ end
         _reply!(m, request, :Failed; error = "Installed RTC admission is in progress")
         return Hsm.EventHandled
     end
-    m.origin, m.request = ReadyOrigin(), PendingRequest(request)
+    m.request = PendingRequest(request)
     _issue!(m, CheckHeldStatus())
     return Hsm.transition!(h, :CheckingReadyStatus)
+end
+@on_event function (h::ReadinessHandshake, ::Root, ::StatusRequested, args)
+    m, request = args
+    # A successful reply to the proof controller must come from CheckHeldStatus.
+    admission_verified(h) && request.controller == m.admission_controller ||
+        return Hsm.EventNotHandled
+    _reply!(m, request, :Failed; error = "Installed RTC admission is in progress")
+    return Hsm.EventHandled
 end
 @on_event function (h::ReadinessHandshake, ::CheckingReadyStatus, ::Completion, args)
     m, event = args
     _accept!(m, event) || return Hsm.EventNotHandled
     request = something(m.request)
     m.request = nothing
-    # This controller's proof reply can say Ready while the public capability stays Configuring.
-    _reply!(m, request, :Observed, event.result; lifecycle = RunnerCodec.Ready)
+    _reply!(m, request, :Observed, event.result)
     return Hsm.transition!(h, :AwaitingReadyPublication)
 end
 @on_event function (h::ReadinessHandshake, ::AwaitingReadyPublication, ::ReadyPublished, m)
@@ -59,5 +65,5 @@ end
 @on_event function (h::ReadinessHandshake, ::AnnouncingReady, ::Completion, args)
     m, event = args
     _accept!(m, event) || return Hsm.EventNotHandled
-    return Hsm.transition!(h, :Confirmed)
+    return Hsm.transition!(h, :Inactive)
 end

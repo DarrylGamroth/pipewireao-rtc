@@ -485,7 +485,6 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     installed::Bool
     admission_controller::Union{Nothing,Identity}
     readiness::ReadinessHandshake
-    stop::StopProtocol
     lifecycle::RunnerCodec.Lifecycle
     lifecycle_origin::AbstractOrigin
     warmed::Bool
@@ -543,7 +542,6 @@ end
 @statedef Machine :Ready :Admitted
 @statedef Machine :Running :Admitted
 @statedef Machine :Executing :Managed
-@statedef Machine :Stopping :Executing
 @statedef Machine :ShuttingDown :Managed
 @statedef Machine :PublishingQuit :ShuttingDown
 
@@ -584,11 +582,10 @@ function _reply!(
     details = nothing;
     error = nothing,
     unknown = false,
-    lifecycle = m.lifecycle,
 )
     length(m.replies) < 2 || throw(ArgumentError("session reply outbox is full"))
     reply = ReplySlot(Reply(
-        r.token, operation(r), lifecycle, outcome, details,
+        r.token, operation(r), m.lifecycle, outcome, details,
         error === nothing ? nothing : String(error), unknown,
     ))
     m.replies = if length(m.replies) == 0
@@ -608,11 +605,11 @@ function _retire!(m::Machine)
     end
     return nothing
 end
-function _begin!(m::Machine, r::Request, origin::AbstractOrigin)
+function _begin!(m::Machine, r::Request)
     !effect_pending(m) || error("session effect already pending")
     deadline = min(r.deadline, _deadline(m, SESSION_EFFECT_TIMEOUT_NS))
     m.epoch = Base.Checked.checked_add(m.epoch, UInt64(1))
-    m.origin, m.request, m.mutated = origin, PendingRequest(r), false
+    m.origin, m.request, m.mutated = m.lifecycle_origin, PendingRequest(r), false
     m.deadline = deadline
     return nothing
 end
@@ -622,8 +619,6 @@ function _finish!(m::Machine, outcome::Symbol, details = nothing)
     r === nothing || _reply!(m, r, outcome, details)
     return nothing
 end
-_ready(::ReadyOrigin) = true
-_ready(::RunningOrigin) = false
 _wire_id(::OfflineOrigin) = RunnerCodec.Offline
 _wire_id(::ConfiguringOrigin) = RunnerCodec.Configuring
 _wire_id(::ReadyOrigin) = RunnerCodec.Ready
@@ -828,7 +823,13 @@ _next_preparation_effect(::HoldGraphs) = nothing
 
 @on_event function (m::Machine, ::Configuring, ::Completion, event)
     if Hsm.current(m.readiness) !== :Inactive
-        return Hsm.dispatch!(m.readiness, :Completion, (m, event))
+        handled = Hsm.dispatch!(m.readiness, :Completion, (m, event))
+        # Only an accepted final confirmation ends an active readiness protocol.
+        if handled === Hsm.EventHandled && Hsm.current(m.readiness) === :Inactive
+            _lifecycle!(m, ReadyOrigin())
+            return Hsm.transition!(m, :Ready)
+        end
+        return handled
     end
     _accept!(m, event) || return Hsm.EventNotHandled
     next = _next_preparation_effect(event.ticket.effect)
@@ -856,12 +857,6 @@ end
     return Hsm.dispatch!(m.readiness, :ReadyPublished, m)
 end
 
-@on_event function (m::Machine, ::Configuring, ::AdmissionConfirmed, _)
-    m.installed && m.warmed && readiness_phase(m) === :Confirmed &&
-        !effect_pending(m) || return Hsm.EventNotHandled
-    _lifecycle!(m, ReadyOrigin())
-    return Hsm.transition!(m, :Ready)
-end
 @on_event function (m::Machine, ::Configuring, ::Tick, _)
     confirming_publication(m) || return Hsm.EventNotHandled
     _now(m) < m.deadline && return Hsm.EventHandled
@@ -1010,10 +1005,7 @@ _advance_operation!(m, ::QuerySourceEnd, _) = _issue!(m, HoldSources())
 _source_ended(result::SourceEnd) = result.completed && !result.running
 _source_ended(result) = false
 
-function _advance_operation!(m, ::HoldSources, _)
-    _lifecycle!(m, ReadyOrigin())
-    return _issue!(m, HoldGraphs())
-end
+_advance_operation!(m, ::HoldSources, _) = _issue!(m, HoldGraphs())
 
 function _advance_operation!(m, ::HoldGraphs, operation)
     if operation == RESET_OPERATION
@@ -1045,18 +1037,15 @@ _advance_operation!(_, ::Union{UpdateProperties,SubmitParameter}, _) = :Updated
         end
         outcome = _advance_operation!(m, effect, ticket.operation)
         outcome === nothing && return Hsm.EventHandled
-        destination = if outcome === :Lifecycle
+        if outcome === :Lifecycle
             _finish!(m, outcome)
-            m.lifecycle_origin
         elseif result isa ParameterRefusal && effect isa SubmitParameter{<:ParameterSource.NdArrayParameter}
             m.mutated = false
             _refuse_operation!(m, result.reason)
-            m.origin
         else
             _finish!(m, outcome, result)
-            outcome === :Group ? RunningOrigin() : m.origin
         end
-        if _ready(destination)
+        if m.lifecycle === RunnerCodec.Ready
             return Hsm.transition!(m, :Ready)
         end
         return Hsm.transition!(m, :Running)
@@ -1067,7 +1056,7 @@ _advance_operation!(_, ::Union{UpdateProperties,SubmitParameter}, _) = :Updated
         return Hsm.transition!(m, :Fault)
     end
     _refuse_operation!(m, "Session query expired")
-    if _ready(m.origin)
+    if m.lifecycle === RunnerCodec.Ready
         return Hsm.transition!(m, :Ready)
     end
     return Hsm.transition!(m, :Running)
@@ -1088,7 +1077,7 @@ end
         return Hsm.transition!(m, :Fault)
     end
     _refuse_operation!(m, event.reason)
-    if _ready(m.origin)
+    if m.lifecycle === RunnerCodec.Ready
         return Hsm.transition!(m, :Ready)
     end
     return Hsm.transition!(m, :Running)
@@ -1110,7 +1099,7 @@ end
         return Hsm.transition!(m, :Fault)
     end
     _refuse_operation!(m, "Session query expired")
-    if _ready(m.origin)
+    if m.lifecycle === RunnerCodec.Ready
         return Hsm.transition!(m, :Ready)
     end
     return Hsm.transition!(m, :Running)
@@ -1243,82 +1232,22 @@ end
 _event(::InspectWarmup) = :WarmupRequested
 _event(::Admit) = :AdmissionRequested
 _event(::Groups) = :GroupsRequested
-
 _event(::Status) = :StatusRequested
-
 _event(::Properties) = :PropertiesRequested
-
-@on_event function (m::Machine, ::Root, ::PropertiesRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::PropertyGeneration) = :PropertyGenerationRequested
-
-@on_event function (m::Machine, ::Root, ::PropertyGenerationRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::ParameterGeneration) = :ParameterGenerationRequested
-
-@on_event function (m::Machine, ::Root, ::ParameterGenerationRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::StopGroup) = :StopGroupRequested
-
-@on_event function (m::Machine, ::Root, ::StopGroupRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::StartGroup) = :StartGroupRequested
-
-@on_event function (m::Machine, ::Root, ::StartGroupRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::Stop) = :StopRequested
-
-@on_event function (m::Machine, ::Root, ::StopRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::Start) = :StartRequested
-
-@on_event function (m::Machine, ::Root, ::StartRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::SourceEnded) = :SourceEndedRequested
-
-@on_event function (m::Machine, ::Root, ::SourceEndedRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::Reset) = :ResetRequested
-
-@on_event function (m::Machine, ::Root, ::ResetRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::SetProperties) = :SetPropertiesRequested
-
-@on_event function (m::Machine, ::Root, ::SetPropertiesRequested, r)
-    _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
-    return Hsm.EventHandled
-end
-
 _event(::Union{SetParameter,SetParameterNdArray}) = :SetParameterRequested
+_event(::Quit) = :QuitRequested
 
-@on_event function (m::Machine, ::Root, ::SetParameterRequested, r)
+@on_event function (m::Machine, ::Root, event::Any, r)
+    r isa Request && event === _event(r.command) || return Hsm.EventNotHandled
     _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
     return Hsm.EventHandled
 end
@@ -1332,43 +1261,31 @@ end
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Ready, ::StartRequested, r)
-    _begin!(m, r, ReadyOrigin())
+    _begin!(m, r)
     _issue!(m, RunGraphs())
     return Hsm.transition!(m, :Executing)
 end
 @on_event function (m::Machine, ::Ready, ::ResetRequested, r)
-    _begin!(m, r, ReadyOrigin())
+    _begin!(m, r)
     _issue!(m, HoldSources())
     return Hsm.transition!(m, :Executing)
 end
 @on_event function (m::Machine, ::Admitted, ::StopRequested, r)
-    _begin!(m, r, m.lifecycle_origin)
-    return Hsm.transition!(m, :Stopping) do
-        Hsm.dispatch!(m.stop, :Begin, m)
+    _begin!(m, r)
+    return Hsm.transition!(m, :Executing) do
+        _issue!(m, HoldSources())
     end
 end
 
-@on_event function (m::Machine, ::Stopping, ::Completion, event)
-    return Hsm.dispatch!(m.stop, :Completion, (m, event))
-end
-@on_event function (m::Machine, ::Stopping, ::StopConfirmed, _)
-    Hsm.current(m.stop) === :Confirmed && !effect_pending(m) || return Hsm.EventNotHandled
-    return Hsm.transition!(m, :Ready) do
-        _lifecycle!(m, ReadyOrigin())
-        _finish!(m, :Lifecycle)
-    end
-end
-@on_exit function (m::Machine, ::Stopping)
-    Hsm.dispatch!(m.stop, :Leave)
-    return nothing
-end
-@on_event function (m::Machine, ::ControllingGroup, ::StopRequested, r)
-    group = something(m.request)
+@on_event function (m::Machine, ::Executing, ::StopRequested, r)
+    group = m.request
+    group !== nothing && group.operation in (START_GROUP_OPERATION, STOP_GROUP_OPERATION) ||
+        return Hsm.EventNotHandled
     _retire!(m)
     _reply!(m, group, :Failed; error = "Cancelled by session Stop", unknown = m.mutated)
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, HoldSources())
-    return Hsm.transition!(m, :StoppingSources)
+    return Hsm.EventHandled
 end
 
 @on_event function (m::Machine, ::Admitted, ::SourceEndedRequested, r)
@@ -1376,43 +1293,43 @@ end
         _reply!(m, r, :Failed; error = "External stream has no source end protocol")
         return Hsm.EventHandled
     end
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, QuerySourceEnd())
     return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::GroupsRequested, r)
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, QueryGroups())
     return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::StatusRequested, r)
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, QueryStatus())
     return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::PropertiesRequested, r)
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, QueryProperties(r.payload))
     return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::PropertyGenerationRequested, r)
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, QueryPropertyGeneration(r.payload))
     return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::ParameterGenerationRequested, r)
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, QueryParameterGeneration(r.payload))
     return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Admitted, ::SetPropertiesRequested, r)
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, UpdateProperties(r.payload))
     return Hsm.transition!(m, :Executing)
 end
@@ -1429,19 +1346,19 @@ end
 
 @on_event function (m::Machine, ::Admitted, ::SetParameterRequested, r)
     command = parameter_request(r)
-    _begin!(m, r, m.lifecycle_origin)
+    _begin!(m, r)
     _issue!(m, SubmitParameter(command))
     return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Running, ::StopGroupRequested, r)
-    _begin!(m, r, RunningOrigin())
+    _begin!(m, r)
     _issue!(m, RunGraphs(r.payload, false))
     return Hsm.transition!(m, :Executing)
 end
 
 @on_event function (m::Machine, ::Running, ::StartGroupRequested, r)
-    _begin!(m, r, RunningOrigin())
+    _begin!(m, r)
     _issue!(m, RunGraphs(r.payload, true))
     return Hsm.transition!(m, :Executing)
 end
@@ -1465,7 +1382,6 @@ function Machine(
         installed,
         admission_controller,
         ReadinessHandshake(),
-        StopProtocol(),
         RunnerCodec.Offline,
         OfflineOrigin(),
         false,
@@ -1505,17 +1421,8 @@ submitted!(m::Machine, t::EffectTicket) =
     (Hsm.dispatch!(m, :Submitted, EffectSubmitted(t)); nothing)
 complete!(m::Machine, t::EffectTicket, result = nothing; at::Int64 = _now(m)) =
     complete!(m, EffectCompleted(t, result, at))
-function complete!(m::Machine, event::EffectCompleted)
-    Hsm.dispatch!(m, :Completion, event)
-    # A protocol result is a fresh lifecycle event, delivered by the same owner.
-    state = Hsm.current(m)
-    if state === :Configuring && Hsm.current(m.readiness) === :Confirmed
-        Hsm.dispatch!(m, :AdmissionConfirmed)
-    elseif state === :Stopping && Hsm.current(m.stop) === :Confirmed
-        Hsm.dispatch!(m, :StopConfirmed)
-    end
-    return nothing
-end
+complete!(m::Machine, event::EffectCompleted) =
+    (Hsm.dispatch!(m, :Completion, event); nothing)
 fail!(m::Machine, t::EffectTicket, reason::AbstractString; submitted::Bool = true) =
     fail!(m, EffectFailed(t, String(reason), submitted))
 fail!(m::Machine, event::EffectFailed) = (Hsm.dispatch!(m, :Failure, event); nothing)

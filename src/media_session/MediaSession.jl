@@ -42,7 +42,6 @@ allocation-free or real-time callback claim.
 abstract type AbstractEvent end
 
 include("readiness.jl")
-include("stop.jl")
 include("machine.jl")
 include("controls.jl")
 include("correction.jl")

@@ -84,9 +84,11 @@ for every instrument. Once the required PipeWire Links have negotiated and the
 graphs have acknowledged Hold, MediaSession opens a separate native connection
 to its own public control endpoint. It matches the session UUID, node, PID,
 control instance and PipeWire object incarnation to the prepared invocation.
-A fresh Status request from that connection checks the held graph. Each managed
-source must acknowledge that it is held. An independent provider keeps
-publishing while its RTC graph is held.
+A fresh Status request from that connection checks the held graph. Its reply
+reports Configuring and includes the held execution and Link details. Status
+requests from other controllers may still report the RTC's latest observation.
+Each managed source must acknowledge that it is held. An independent provider
+keeps publishing while its RTC graph is held.
 
 MediaSession verifies the current systemd invocation, process arguments, owner
 identities and CPU placement before it publishes the discovery record and
