@@ -24,7 +24,7 @@ end
         _reply!(m, request, :Failed; error = "Installed RTC admission is in progress")
         return Hsm.EventHandled
     end
-    m.origin, m.request = ReadyOrigin(), request
+    m.origin, m.request = ReadyOrigin(), PendingRequest(request)
     _issue!(m, CheckHeldStatus())
     return Hsm.transition!(h, :CheckingReadyStatus)
 end

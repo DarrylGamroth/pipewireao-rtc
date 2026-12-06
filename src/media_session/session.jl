@@ -284,9 +284,9 @@ function drain_machine!(session::Session)
     cancellation === nothing || after_retirement!(session, cancellation.effect)
     session.ingress.lifecycle == session.machine.lifecycle ||
         Ingress.state!(session.ingress, session.machine.lifecycle)
-    for reply in take_replies!(session.machine)
+    foreach_reply!(session.machine) do reply
         ticket = pop!(session.requests, reply.token, nothing)
-        ticket === nothing && continue
+        ticket === nothing && return nothing
         Ingress.complete!(
             session.ingress,
             ticket,
@@ -294,6 +294,7 @@ function drain_machine!(session::Session)
             unknown = reply.unknown,
             terminal = reply.outcome === :Quit,
         )
+        return nothing
     end
     return nothing
 end
@@ -302,8 +303,8 @@ function start_effect!(session::Session)
     session.done && return 0
     task = session.active_task
     task !== nothing && !istaskdone(task) && return 0
-    ticket = session.machine.effect
-    ticket === nothing && return 0
+    effect_pending(session.machine) || return 0
+    ticket = current_effect(session.machine)
     session.active_job !== nothing &&
         session.active_job.ticket.serial == ticket.serial &&
         return 0
@@ -858,8 +859,8 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
         take_cancelled!(machine)
         target = QuitTarget(:controller, "controller", nothing, nothing, nothing, nothing)
         for _ in 1:MAX_DISPATCH_PREPARATION_EFFECTS
-            ticket = machine.effect
-            ticket === nothing && break
+            effect_pending(machine) || break
+            ticket = current_effect(machine)
             Base.precompile(perform!, (T, Job, typeof(ticket.effect)))
             Hsm.dispatch!(machine, :QuitTargetStarted, (; ticket, target))
             submitted!(machine, ticket)
@@ -867,7 +868,7 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
             complete!(machine, ticket)
             take_replies!(machine)
         end
-        machine.effect === nothing ||
+        !effect_pending(machine) ||
             error("cleanup dispatch preparation exceeded its bound")
     end
     return nothing
@@ -1284,8 +1285,8 @@ end
     machine = Machine(101; clock = Clocks.CachedNanoClock(Int64(0)),
                       installed = true, source_end_supported = true)
     for _ in 1:9
-        ticket = something(machine.effect)
+        ticket = current_effect(machine)
         complete!(machine, EffectCompleted(ticket, nothing, Int64(0)))
     end
-    @assert machine.warmed && something(machine.effect).effect isa VerifyAdmission
+    @assert machine.warmed && current_effect(machine).effect isa VerifyAdmission
 end

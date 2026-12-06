@@ -191,6 +191,17 @@ end
 _command(::Val) = throw(ArgumentError("unsupported session operation"))
 operation(r::Request) = operation(r.command)
 
+# After accepting a request the machine needs only its reply correlation.
+struct PendingRequest
+    token::UInt64
+    operation::UInt32
+    controller::Union{Nothing,Identity}
+end
+PendingRequest(r::Request) = PendingRequest(r.token, operation(r), r.controller)
+operation(r::PendingRequest) = r.operation
+_is_quit(::Nothing) = false
+_is_quit(r::PendingRequest) = r.operation == QUIT_OPERATION
+
 """Work requested by a handler and executed once by the session task.
 
 The backend implements `perform!(session, job, effect)` for each concrete effect
@@ -293,13 +304,14 @@ struct ParameterRefusal
     reason::String
 end
 
-"""One effect, issued once by the owner outside Hsm dispatch.
+"""Immutable record of the effect requested from the session owner.
 
-The adapter validates native identity, payload and acknowledgement semantics
-before completion. `submitted!` must precede each native mutation, including a
-send that can fail. Cancellation fences delivery; it does not imply rollback.
-The target may be absent for a bounded cohort effect, whose adapter retains the
-exact identities of all its component transactions.
+The owner runs the effect outside the Hsm and returns this record with its
+result. Session, epoch and serial correlate the result to its active request.
+The adapter validates native identity, payload and acknowledgement semantics.
+`submitted!` must precede each native mutation, including a send that can fail.
+Cancellation fences delivery. The target may be absent for a cohort effect
+whose adapter tracks the exact identities of its component transactions.
 """
 struct EffectTicket
     session::UInt64
@@ -310,7 +322,13 @@ struct EffectTicket
     deadline::Int64
     effect::AbstractEffect
     target::Union{Nothing,Identity}
+
+    @inline function EffectTicket(session, epoch, serial, operation, origin, deadline, effect, target)
+        return new(session, epoch, serial, operation, origin, deadline, effect, target)
+    end
 end
+
+const EMPTY_EFFECT_TICKET = EffectTicket(0, 0, 0, 0, OfflineOrigin(), 0, CaptureOwners(), nothing)
 
 """A correlated completion shared by the effect task and Hsm dispatcher.
 
@@ -373,6 +391,54 @@ struct Reply{D}
     unknown::Bool
 end
 
+const EMPTY_NATIVE_REPLY_DETAILS = PipeWireAO.SPA.Struct(PipeWireAO.Pod[])
+const EMPTY_REPLY = Reply(
+    UInt64(0), UInt32(0), RunnerCodec.Offline, :none, nothing, nothing, false,
+)
+
+# Keep the existing native payload inline while preserving arbitrary reply details.
+struct ReplySlot
+    header::Reply{Nothing}
+    native::PipeWireAO.SPA.Struct
+    fallback::Union{Nothing,Reply}
+    has_native::Bool
+end
+
+@inline ReplySlot(reply::Reply{Nothing}) =
+    ReplySlot(reply, EMPTY_NATIVE_REPLY_DETAILS, nothing, false)
+@inline function ReplySlot(reply::Reply{PipeWireAO.SPA.Struct})
+    header = Reply(
+        reply.token, reply.operation, reply.lifecycle, reply.outcome, nothing, reply.error,
+        reply.unknown,
+    )
+    return ReplySlot(header, reply.details, nothing, true)
+end
+@inline ReplySlot(reply::Reply) = ReplySlot(EMPTY_REPLY, EMPTY_NATIVE_REPLY_DETAILS, reply, false)
+const EMPTY_REPLY_SLOT = ReplySlot(EMPTY_REPLY)
+
+struct Replies
+    first::ReplySlot
+    second::ReplySlot
+    count::Int
+end
+Replies() = Replies(EMPTY_REPLY_SLOT, EMPTY_REPLY_SLOT, 0)
+Base.length(replies::Replies) = replies.count
+
+@inline function _visit_reply(visit, slot::ReplySlot)
+    header = slot.header
+    if slot.has_native
+        visit(Reply(
+            header.token, header.operation, header.lifecycle, header.outcome, slot.native,
+            header.error, header.unknown,
+        ))
+    elseif slot.fallback === nothing
+        visit(header)
+    else
+        visit(slot.fallback)
+    end
+    return nothing
+end
+
 """Fresh primary-source completion evidence, normalized by the adapter."""
 struct SourceEnd
     completed::Bool
@@ -415,13 +481,13 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     epoch::UInt64
     serial::UInt64
     origin::AbstractOrigin
-    request::Union{Nothing,Request}
-    fault_request::Union{Nothing,Request}
-    effect::Union{Nothing,EffectTicket}
-    cancelled::Union{Nothing,EffectTicket}
-    cancellation_delivery::Union{Nothing,EffectTicket}
-    replies::Vector{Reply}
-    reply_delivery::Vector{Reply}
+    request::Union{Nothing,PendingRequest}
+    fault_request::Union{Nothing,PendingRequest}
+    effect::EffectTicket
+    cancelled::EffectTicket
+    cancellation_delivery::EffectTicket
+    replies::Replies
+    reply_delivery::Replies
     deadline::Int64
     mutated::Bool
     failure::Union{Nothing,String}
@@ -433,6 +499,30 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     quit_targets::Vector{QuitTargetAttempt}
     fault_unknown::Bool
     observation::Observation
+end
+
+# Serial zero denotes an empty slot. Issued tickets remain immutable.
+@inline function Base.getproperty(m::Machine, name::Symbol)
+    value = getfield(m, name)
+    if name === :effect || name === :cancelled || name === :cancellation_delivery
+        return value.serial == 0 ? nothing : value
+    end
+    return value
+end
+
+@inline function Base.setproperty!(m::Machine, name::Symbol, value)
+    if name === :effect || name === :cancelled || name === :cancellation_delivery
+        return setfield!(m, name, value === nothing ? EMPTY_EFFECT_TICKET : value)
+    end
+    return setfield!(m, name, convert(fieldtype(typeof(m), name), value))
+end
+
+@inline effect_pending(m::Machine) = getfield(m, :effect).serial != 0
+
+@inline function current_effect(m::Machine)
+    ticket = getfield(m, :effect)
+    ticket.serial != 0 || throw(ArgumentError("no session effect pending"))
+    return ticket
 end
 
 @statedef Machine :Offline
@@ -500,10 +590,11 @@ end
 
 _now(m::Machine)::Int64 = Clocks.time_nanos(m.clock)
 _deadline(m::Machine, duration_ns::Int64) = Base.Checked.checked_add(_now(m), duration_ns)
-function _issue!(m::Machine, effect::AbstractEffect; target = nothing)
-    m.effect === nothing || error("session effect already pending")
+# Keep the concrete ticket inline and its effect behind the common interface.
+@noinline function _issue!(m::Machine, @nospecialize(effect::AbstractEffect); target = nothing)
+    !effect_pending(m) || error("session effect already pending")
     m.serial = Base.Checked.checked_add(m.serial, UInt64(1))
-    if m.request isa Request{Quit}
+    if _is_quit(m.request)
         m.quit_submitted = false
         empty!(m.quit_targets)
     end
@@ -521,7 +612,7 @@ function _issue!(m::Machine, effect::AbstractEffect; target = nothing)
 end
 function _reply!(
     m::Machine,
-    r::Request,
+    r::Union{Request,PendingRequest},
     outcome::Symbol,
     details = nothing;
     error = nothing,
@@ -529,35 +620,32 @@ function _reply!(
     lifecycle = m.lifecycle,
 )
     length(m.replies) < 2 || throw(ArgumentError("session reply outbox is full"))
-    push!(
-        m.replies,
-        Reply(
-            r.token,
-            operation(r),
-            lifecycle,
-            outcome,
-            details,
-            error === nothing ? nothing : String(error),
-            unknown,
-        ),
-    )
+    reply = ReplySlot(Reply(
+        r.token, operation(r), lifecycle, outcome, details,
+        error === nothing ? nothing : String(error), unknown,
+    ))
+    m.replies = if length(m.replies) == 0
+        Replies(reply, EMPTY_REPLY_SLOT, 1)
+    else
+        Replies(m.replies.first, reply, 2)
+    end
     return nothing
 end
 function _retire!(m::Machine)
     # Fence before exposing cancellation, which may synchronously deliver I/O.
     m.epoch = Base.Checked.checked_add(m.epoch, UInt64(1))
-    if m.effect !== nothing
-        m.cancelled === nothing || error("session cancellation outbox is full")
-        m.cancelled = m.effect
+    if effect_pending(m)
+        getfield(m, :cancelled).serial == 0 || error("session cancellation outbox is full")
+        m.cancelled = current_effect(m)
         m.effect = nothing
     end
     return nothing
 end
 function _begin!(m::Machine, r::Request, origin::AbstractOrigin)
-    m.effect === nothing || error("session effect already pending")
+    !effect_pending(m) || error("session effect already pending")
     deadline = min(r.deadline, _deadline(m, SESSION_EFFECT_TIMEOUT_NS))
     m.epoch = Base.Checked.checked_add(m.epoch, UInt64(1))
-    m.origin, m.request, m.mutated = origin, r, false
+    m.origin, m.request, m.mutated = origin, PendingRequest(r), false
     m.deadline = deadline
     return nothing
 end
@@ -580,8 +668,8 @@ function _lifecycle!(m::Machine, origin::AbstractOrigin)
 end
 
 function _matches(m::Machine, t::EffectTicket)
-    current = m.effect
-    return current !== nothing &&
+    current = getfield(m, :effect)
+    return current.serial != 0 &&
            t.session == m.session &&
            t.epoch == m.epoch &&
            t.serial == current.serial &&
@@ -618,7 +706,7 @@ function _fault_reply!(m::Machine)
     r = m.fault_request
     m.fault_request = nothing
     r === nothing && return nothing
-    diagnostic = r isa Request{Quit} ? quit_failure_message(m.quit_failure) : m.failure
+    diagnostic = _is_quit(r) ? quit_failure_message(m.quit_failure) : m.failure
     _reply!(m, r, :Failed; error = diagnostic, unknown = m.fault_unknown)
     return nothing
 end
@@ -642,14 +730,14 @@ end
 function _record_quit_failure!(m::Machine, reason; submitted = false)
     m.quit_failure === nothing || return nothing
     m.quit_failure = QuitFailure(
-        something(m.effect), m.quit_admitted_at, _now(m), String(reason),
+        current_effect(m), m.quit_admitted_at, _now(m), String(reason),
         m.quit_submitted || submitted, copy(m.quit_targets),
     )
     return nothing
 end
 
-_local_quit(::Union{Nothing,Request}) = false
-_local_quit(r::Request{Quit}) = r.token == 0 && r.controller === nothing
+_local_quit(::Nothing) = false
+_local_quit(r::PendingRequest) = _is_quit(r) && r.token == 0 && r.controller === nothing
 
 function _finish_fault_cleanup!(m::Machine)
     # A local Quit ends the process even when cleanup cannot be confirmed.
@@ -675,7 +763,7 @@ function _begin_quit!(m::Machine, r::Request{Quit}, admitted_at::Int64)
     old === nothing ||
         _reply!(m, old, :Failed; error = "Cancelled by shutdown", unknown = m.mutated)
     _fault_reply!(m)
-    m.request, m.origin = r, m.lifecycle_origin
+    m.request, m.origin = PendingRequest(r), m.lifecycle_origin
     m.quit_failure = nothing
     m.quit_cleanup_failure = nothing
     m.quit_admitted_at = admitted_at
@@ -686,7 +774,7 @@ function _begin_quit!(m::Machine, r::Request{Quit}, admitted_at::Int64)
 end
 function _record_cleanup_failure!(m::Machine, reason)
     m.cleanup_failure = String(reason)
-    if m.fault_request isa Request{Quit} && m.quit_cleanup_failure === nothing
+    if _is_quit(m.fault_request) && m.quit_cleanup_failure === nothing
         m.quit_cleanup_failure = m.cleanup_failure
     end
     return nothing
@@ -706,12 +794,12 @@ end
     return Hsm.transition!(m, :Preparing)
 end
 @on_event function (m::Machine, ::Root, ::TakeCancellation, _)
-    m.cancellation_delivery, m.cancelled = m.cancelled, nothing
+    m.cancellation_delivery, m.cancelled = getfield(m, :cancelled), nothing
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Root, ::TakeReplies, _)
-    m.reply_delivery = copy(m.replies)
-    empty!(m.replies)
+    m.reply_delivery = m.replies
+    m.replies = Replies()
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Root, ::Submitted, event)
@@ -760,7 +848,9 @@ _next_preparation_effect(::ConnectOwners) = CaptureParameters()
 _next_preparation_effect(::CaptureParameters) = CaptureSources()
 _next_preparation_effect(::CaptureSources) = PrepareSources()
 _next_preparation_effect(::PrepareSources) = DiscoverGraphs()
-_next_preparation_effect(::DiscoverGraphs) = HoldSources()
+# Reuse the immutable HoldSources value across the abstract return boundary.
+const HOLD_PREPARATION_SOURCES = HoldSources()
+@noinline _next_preparation_effect(::DiscoverGraphs)::AbstractEffect = HOLD_PREPARATION_SOURCES
 _next_preparation_effect(::HoldSources) = ConnectLinks()
 _next_preparation_effect(::ConnectLinks) = HoldGraphs()
 _next_preparation_effect(::HoldGraphs) = nothing
@@ -975,7 +1065,7 @@ end
     return Hsm.transition!(m, :EmergencyDisconnect)
 end
 @on_event function (m::Machine, ::ShuttingDown, ::Tick, _)
-    m.effect !== nothing && _now(m) >= m.deadline || return Hsm.EventHandled
+    effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventHandled
     _record_quit_failure!(m, "Session effect expired")
     if _prepare_quit_recovery!(m)
         return Hsm.transition!(m, :HoldingFaultSources)
@@ -1018,7 +1108,7 @@ end
     return Hsm.transition!(m, :Offline)
 end
 @on_event function (m::Machine, ::PublishingQuit, ::Tick, _)
-    m.effect === nothing && return Hsm.EventHandled
+    !effect_pending(m) && return Hsm.EventHandled
     _now(m) < m.deadline && return Hsm.EventHandled
     reason = "Quit completion publication fence expired"
     _record_quit_failure!(m, reason)
@@ -1099,13 +1189,13 @@ end
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Managed, ::Tick, _)
-    m.effect === nothing && return Hsm.EventHandled
+    !effect_pending(m) && return Hsm.EventHandled
     _now(m) < m.deadline && return Hsm.EventHandled
     _enter_fault!(m, "Session effect expired; outcome unknown")
     return Hsm.transition!(m, :HoldingFaultSources)
 end
 @on_event function (m::Machine, ::Executing, ::Tick, _)
-    m.effect === nothing && return Hsm.EventHandled
+    !effect_pending(m) && return Hsm.EventHandled
     _now(m) < m.deadline && return Hsm.EventHandled
     if m.mutated
         _enter_fault!(m, "Session effect expired; outcome unknown")
@@ -1147,21 +1237,21 @@ end
 end
 
 @on_event function (m::Machine, ::HoldingFaultSources, ::Tick, event)
-    m.effect !== nothing && _now(m) >= m.deadline || return Hsm.EventNotHandled
+    effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventNotHandled
     _cleanup_failed!(m, "Fault cleanup expired; outcome unknown")
     _issue!(m, Disconnect())
     return Hsm.transition!(m, :EmergencyDisconnect)
 end
 
 @on_event function (m::Machine, ::HoldingFaultGraphs, ::Tick, event)
-    m.effect !== nothing && _now(m) >= m.deadline || return Hsm.EventNotHandled
+    effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventNotHandled
     _cleanup_failed!(m, "Fault cleanup expired; outcome unknown")
     _issue!(m, WithdrawLinks())
     return Hsm.transition!(m, :WithdrawingFaultLinks)
 end
 
 @on_event function (m::Machine, ::Fault, ::Tick, event)
-    m.effect !== nothing && _now(m) >= m.deadline || return Hsm.EventHandled
+    effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventHandled
     _cleanup_failed!(m, "Fault cleanup expired; outcome unknown")
     if _finish_fault_cleanup!(m)
         return Hsm.transition!(m, :EmergencyDisconnect)
@@ -1478,11 +1568,11 @@ function Machine(
         ConfiguringOrigin(),
         nothing,
         nothing,
-        nothing,
-        nothing,
-        nothing,
-        Reply[],
-        Reply[],
+        EMPTY_EFFECT_TICKET,
+        EMPTY_EFFECT_TICKET,
+        EMPTY_EFFECT_TICKET,
+        Replies(),
+        Replies(),
         typemax(Int64),
         false,
         nothing,
@@ -1518,5 +1608,16 @@ tick!(m::Machine) = (Hsm.dispatch!(m, :Tick); nothing)
 required_lost!(m::Machine, reason::AbstractString) =
     (Hsm.dispatch!(m, :RequiredLost, String(reason)); nothing)
 take_cancelled!(m::Machine) = (Hsm.dispatch!(m, :TakeCancellation); m.cancellation_delivery)
-take_replies!(m::Machine) = (Hsm.dispatch!(m, :TakeReplies); m.reply_delivery)
+function foreach_reply!(visit::F, m::Machine) where {F}
+    Hsm.dispatch!(m, :TakeReplies)
+    replies = m.reply_delivery
+    replies.count >= 1 && _visit_reply(visit, replies.first)
+    replies.count == 2 && _visit_reply(visit, replies.second)
+    return nothing
+end
+function take_replies!(m::Machine)
+    replies = Reply[]
+    foreach_reply!(reply -> push!(replies, reply), m)
+    return replies
+end
 observe!(m::Machine, o::Observation) = (Hsm.dispatch!(m, :Observed, o); nothing)

@@ -8,6 +8,7 @@ end
 include("test_aqua.jl")
 
 Base.include(Module(:MediaSessionMachineTests), joinpath(@__DIR__, "test_media_session.jl"))
+include("media_session_allocations.jl")
 Base.include(
     Module(:MediaSessionControlTests), joinpath(@__DIR__, "media_session_controls.jl")
 )
