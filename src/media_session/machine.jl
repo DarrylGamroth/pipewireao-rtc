@@ -404,7 +404,6 @@ struct ReplyDetails
 end
 ReplyDetails(value::PipeWireAO.SPA.Struct) = ReplyDetails(value, nothing, true)
 ReplyDetails(value) = ReplyDetails(EMPTY_NATIVE_REPLY_DETAILS, value, false)
-ReplyDetails(details::ReplyDetails) = details
 
 struct ReplySlot
     header::Reply{Nothing}
@@ -586,12 +585,17 @@ function _reply!(
     error = nothing,
     unknown = false,
 )
+    return _queue_reply!(m, r, outcome, ReplyDetails(details), error, unknown)
+end
+function _queue_reply!(
+    m::Machine, r, outcome::Symbol, details::ReplyDetails, error = nothing, unknown = false,
+)
     length(m.replies) < 2 || throw(ArgumentError("session reply outbox is full"))
     header = Reply(
         r.token, operation(r), m.lifecycle, outcome, nothing,
         error === nothing ? nothing : String(error), unknown,
     )
-    reply = ReplySlot(header, ReplyDetails(details))
+    reply = ReplySlot(header, details)
     m.replies = if length(m.replies) == 0
         Replies(reply, EMPTY_REPLY_SLOT, 1)
     else
@@ -1257,11 +1261,11 @@ _event(::Quit) = :QuitRequested
 end
 
 @on_event function (m::Machine, ::Root, ::GroupsRequested, r)
-    _reply!(m, r, :Observed, m.observation.groups)
+    _queue_reply!(m, r, :Observed, m.observation.groups)
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Root, ::StatusRequested, r)
-    _reply!(m, r, :Observed, m.observation.status)
+    _queue_reply!(m, r, :Observed, m.observation.status)
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Ready, ::StartRequested, r)

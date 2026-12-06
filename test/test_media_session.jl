@@ -514,6 +514,19 @@ end
     @test length(delivered) == 2
 end
 
+@testset "A payload can itself contain stored reply details" begin
+    payload = S.ReplyDetails(:opaque)
+    m = S.Machine(101; clock = zero_clock())
+    S.observe!(m, S.Observation(nothing, payload))
+    S.submit!(m, S.Request(S.Status()))
+    @test only(S.take_replies!(m)).details === payload
+
+    m = ready()
+    S.submit!(m, S.Request(S.Status()))
+    acknowledge!(m, payload; submitted = false)
+    @test only(S.take_replies!(m)).details === payload
+end
+
 @testset "Preparation fences the current ticket on failure, loss, expiry and Quit" begin
     for installed in (false, true), index in eachindex(PREPARATION)
         @testset "$(installed ? "installed" : "launcher") $(PREPARATION[index])" begin
