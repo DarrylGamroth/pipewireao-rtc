@@ -3,7 +3,7 @@ using Test, PipeWireAO, PipeWireAORTC
 module MediaSessionObjectsTests
 using Test, PipeWireAO
 import Clocks
-import PipeWireAORTC.MediaSession: Job, Owner, QUIT_OPERATION, submitted!
+import PipeWireAORTC.MediaSession: Job, Owner, QUIT_OPERATION, WithdrawLinks, submitted!
 using PipeWireAORTC.SessionConfiguration: link_order as _link_order, link_prerequisites
 import PipeWireAORTC:
     OwnerBootstrapCodec, ControlClient, AcquisitionLifecycleCodec, DeploymentConfiguration,
@@ -585,6 +585,8 @@ function pump!(runtime::TestRuntime{Nothing,Nothing,Nothing})
     return nothing
 end
 job_time(runtime, job) = haskey(job, :clock) ? job.clock() : now(runtime)
+effect_request!(runtime::TestRuntime, job, request::WithdrawLinks) =
+    apply_effect_request!(runtime, job, request)
 function check_job(runtime::TestRuntime, job)
     job_time(runtime, job) < job.ticket.deadline || error("private object gate expired")
     return nothing
