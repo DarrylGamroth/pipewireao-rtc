@@ -158,13 +158,13 @@ function perform!(session::Session, job, ::ConfirmReady)
 end
 
 function after_completion!(session::Session, ::Type{ConfirmReady})
-    Hsm.current(session.machine) === :Ready || return nothing
+    Hsm.current(session.machine) === :Ready && !effect_pending(session.machine) || return nothing
     try
         SessionAdmission.units_changed(session.admission.deployment;
             deadline = session.machine.deadline, clock = session.source_clock) &&
             throw(ArgumentError("systemd service changed after the final held Link check"))
         drain!(session)
-        Hsm.current(session.machine) === :Ready || return nothing
+        Hsm.current(session.machine) === :Ready && !effect_pending(session.machine) || return nothing
         SystemdOwners.notify_ready!()
         session.admission.notified = true
         manager = session.admission.deployment.manager

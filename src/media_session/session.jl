@@ -374,11 +374,11 @@ function Agent.do_work(session::Session)
     drain!(session)
     work += start_effect!(session)
     work += finish_publication!(session)
-    if session.done || Hsm.current(session.machine) === :HeldFault
+    if session.done || fault_settled(session.machine)
         report_quit_failure!(session)
     end
-    # HeldFault has finished compensation. Emergency Disconnect already logs.
-    if !session.done && !session.fault_reported && Hsm.current(session.machine) === :HeldFault
+    # Report the fault once its compensation has finished.
+    if !session.done && !session.fault_reported && fault_settled(session.machine)
         session.fault_reported = true
         if session.admission !== nothing && !session.admission.notified
             session.done = true

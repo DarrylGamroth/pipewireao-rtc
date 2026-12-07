@@ -302,7 +302,8 @@ function payload_command!(
     serial, epoch = machine.serial + 1, machine.epoch + 1
     request = payload_request(command, payload)
     S.submit!(machine, request)
-    @assert Hsm.current(machine) === :Executing && !machine.mutated
+    @assert Hsm.current(machine) === :Running && machine.lifecycle === R.Running
+    @assert S.effect_pending(machine) && !machine.mutated
     @assert length(machine.replies) == 0
     ticket = S.current_effect(machine)
     check_payload_ticket(ticket, request, serial, epoch, machine.session)

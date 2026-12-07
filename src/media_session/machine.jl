@@ -11,7 +11,7 @@ struct Identity
     pid::UInt32
 end
 
-"Lifecycle evidence retained when an operation temporarily leaves its admitted state."
+"Confirmed lifecycle at the start of the work identified by an effect ticket."
 abstract type AbstractOrigin end
 struct OfflineOrigin <: AbstractOrigin end
 struct ConfiguringOrigin <: AbstractOrigin end
@@ -573,13 +573,15 @@ end
 
 _cached_observation(o::Observation) = Observation(ReplyDetails(o.groups), ReplyDetails(o.status))
 
+include("retirement.jl")
+
 """Pure session authority. One owner task dispatches events and executes effects.
 
 `effect` is a bounded single-slot outbox and remains the current ticket until a
 correlated terminal event. The owner drains cancellation before starting the
 replacement effect. Replies have capacity two, including a cancelled request.
 No method in this machine performs native I/O, polls an owner or runs science.
-Wire lifecycle uses RunnerCodec.Lifecycle; transient Hsm states are private.
+The active parent state determines the RunnerCodec lifecycle in every reply.
 The clock must implement `Clocks.AbstractNanoClock`. Its signed nanosecond
 values are used directly, including negative injected clock origins. Deadline
 addition is checked; an unrepresentable deadline raises `OverflowError`.
@@ -592,8 +594,7 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     installed::Bool
     admission_controller::Union{Nothing,Identity}
     readiness::ReadinessHandshake
-    lifecycle::RunnerCodec.Lifecycle
-    lifecycle_origin::AbstractOrigin
+    retirement::Retirement
     warmed::Bool
     epoch::UInt64
     serial::UInt64
@@ -620,12 +621,17 @@ end
 
 # Serial zero denotes an empty slot. Issued tickets remain immutable.
 @inline function Base.getproperty(m::Machine, name::Symbol)
+    name === :lifecycle_origin && return _mode_origin(Hsm.current(m))
+    name === :lifecycle && return _wire_id(_mode_origin(Hsm.current(m)))
     value = getfield(m, name)
     if name === :effect || name === :cancelled || name === :cancellation_delivery
         return value.serial == 0 ? nothing : value
     end
     return value
 end
+
+Base.propertynames(m::Machine, private::Bool = false) =
+    (fieldnames(typeof(m))..., :lifecycle, :lifecycle_origin)
 
 @inline function Base.setproperty!(m::Machine, name::Symbol, value)
     if name === :effect || name === :cancelled || name === :cancellation_delivery
@@ -645,18 +651,10 @@ end
 _effect_work(m::Machine) = _effect_work(current_effect(m))
 
 @statedef Machine :Offline
-@statedef Machine :Managed
-@statedef Machine :Configuring :Managed
-@statedef Machine :Admitted :Managed
-@statedef Machine :Ready :Admitted
-@statedef Machine :Running :Admitted
-@statedef Machine :Executing :Managed
-@statedef Machine :ShuttingDown :Managed
-@statedef Machine :PublishingQuit :ShuttingDown
-
-@statedef Machine :Fault :Managed
-@statedef Machine :HeldFault :Fault
-@statedef Machine :EmergencyDisconnect :Fault
+@statedef Machine :Configuring
+@statedef Machine :Ready
+@statedef Machine :Running
+@statedef Machine :Fault
 
 @on_initial function (m::Machine, ::Root)
     return Hsm.transition!(m, :Offline)
@@ -693,15 +691,17 @@ function _reply!(
     details = nothing;
     error = nothing,
     unknown = false,
+    lifecycle = m.lifecycle,
 )
-    return _queue_reply!(m, r, outcome, ReplyDetails(details), error, unknown)
+    return _queue_reply!(m, r, outcome, ReplyDetails(details), error, unknown, lifecycle)
 end
 function _queue_reply!(
     m::Machine, r, outcome::Symbol, details::ReplyDetails, error = nothing, unknown = false,
+    lifecycle = m.lifecycle,
 )
     length(m.replies) < 2 || throw(ArgumentError("session reply outbox is full"))
     header = Reply(
-        r.token, operation(r), m.lifecycle, outcome, nothing,
+        r.token, operation(r), lifecycle, outcome, nothing,
         error === nothing ? nothing : String(error), unknown,
     )
     reply = ReplySlot(header, details)
@@ -730,10 +730,10 @@ function _begin!(m::Machine, r::Request)
     m.deadline = deadline
     return nothing
 end
-function _finish!(m::Machine, outcome::Symbol, details = nothing)
+function _finish!(m::Machine, outcome::Symbol, details = nothing; lifecycle = m.lifecycle)
     r = m.request
     m.request = nothing
-    r === nothing || _reply!(m, r, outcome, details)
+    r === nothing || _reply!(m, r, outcome, details; lifecycle)
     return nothing
 end
 _wire_id(::OfflineOrigin) = RunnerCodec.Offline
@@ -741,10 +741,19 @@ _wire_id(::ConfiguringOrigin) = RunnerCodec.Configuring
 _wire_id(::ReadyOrigin) = RunnerCodec.Ready
 _wire_id(::RunningOrigin) = RunnerCodec.Running
 _wire_id(::FaultOrigin) = RunnerCodec.Fault
-function _lifecycle!(m::Machine, origin::AbstractOrigin)
-    m.lifecycle_origin, m.lifecycle = origin, _wire_id(origin)
-    return nothing
+function _mode_origin(mode::Symbol)
+    mode === :Ready && return ReadyOrigin()
+    mode === :Running && return RunningOrigin()
+    mode === :Configuring && return ConfiguringOrigin()
+    mode === :Fault && return FaultOrigin()
+    mode === :Offline && return OfflineOrigin()
+    error("Unknown RTC lifecycle mode: $mode")
 end
+
+_retiring(m) = Hsm.current(m.retirement) !== :Inactive
+fault_settled(m) = Hsm.current(m) === :Fault && !_retiring(m)
+_admitted(m) = Hsm.current(m) in (:Ready, :Running)
+_available(m) = _admitted(m) && !effect_pending(m)
 
 function _matches(m::Machine, t::EffectTicket)
     current = getfield(m, :effect)
@@ -775,7 +784,6 @@ function _enter_fault!(m::Machine, reason; initial_effect::AbstractEffect = Hold
     m.failure === nothing && (m.failure = String(reason))
     m.fault_request, m.request = m.request, nothing
     m.fault_unknown = m.mutated
-    _lifecycle!(m, FaultOrigin())
     m.origin = FaultOrigin()
     m.deadline = deadline
     _issue!(m, initial_effect)
@@ -845,6 +853,7 @@ function _begin_quit!(m::Machine, r::Request{Quit}, admitted_at::Int64)
     m.request, m.origin = PendingRequest(r), m.lifecycle_origin
     m.quit_failure = nothing
     m.quit_cleanup_failure = nothing
+    _leave_readiness!(m)
     m.quit_admitted_at = admitted_at
     m.deadline = deadline
     m.mutated = false
@@ -865,7 +874,7 @@ function _cleanup_failed!(m::Machine, reason)
 end
 
 @on_event function (m::Machine, ::Offline, ::Boot, _)
-    _lifecycle!(m, ConfiguringOrigin())
+    _retiring(m) && return Hsm.EventNotHandled
     m.origin = ConfiguringOrigin()
     m.epoch = Base.Checked.checked_add(m.epoch, UInt64(1))
     m.deadline = _deadline(m, m.startup_timeout_ns)
@@ -910,18 +919,33 @@ end
     m.observation = _cached_observation(observation)
     return Hsm.EventHandled
 end
-@on_event function (m::Machine, ::Managed, ::RequiredLost, reason)
-    # Losing a required dependency revokes the admitted session as a whole.
-    admitted = m.lifecycle == RunnerCodec.Running || m.lifecycle == RunnerCodec.Ready
-    if admitted
-        _enter_fault!(m, reason; initial_effect = HoldSources(true))
-    else
-        _enter_fault!(m, reason)
-    end
-    return Hsm.transition!(m, :Fault)
+function _start_recovery!(m, reason; initial_effect = HoldSources())
+    _enter_fault!(m, reason; initial_effect)
+    Hsm.dispatch!(m.retirement, :Recover)
+    return nothing
 end
-@on_event function (m::Machine, ::Fault, ::RequiredLost, _)
-    return Hsm.EventHandled
+
+_fault_mode_required(m, phase) =
+    Hsm.current(m) !== :Fault && phase in (:Recovering, :EmergencyDisconnect)
+
+# The protocol consumes its receipt before the parent commits any mode change.
+function _retirement_event!(m, event, arg)
+    Hsm.dispatch!(m.retirement, event, (m, arg))
+    return Hsm.current(m.retirement)
+end
+
+@on_event function (m::Machine, ::Root, ::RequiredLost, reason)
+    if _retiring(m)
+        phase = _retirement_event!(m, :RequiredLost, reason)
+        if _fault_mode_required(m, phase)
+            return Hsm.transition!(m, :Fault)
+        end
+        return Hsm.EventHandled
+    end
+    Hsm.current(m) === :Offline && return Hsm.EventNotHandled
+    Hsm.current(m) === :Fault && return Hsm.EventHandled
+    _start_recovery!(m, reason; initial_effect = HoldSources(_admitted(m)))
+    return Hsm.transition!(m, :Fault)
 end
 
 # During preparation the outstanding ticket identifies the step within the
@@ -939,11 +963,11 @@ _next_preparation_effect(::ConnectLinks) = HoldGraphs()
 _next_preparation_effect(::HoldGraphs) = nothing
 
 @on_event function (m::Machine, ::Configuring, ::Completion, event)
+    _retiring(m) && return Hsm.EventNotHandled
     if Hsm.current(m.readiness) !== :Inactive
         handled = Hsm.dispatch!(m.readiness, :Completion, (m, event))
         # Only an accepted final confirmation ends an active readiness protocol.
         if handled === Hsm.EventHandled && Hsm.current(m.readiness) === :Inactive
-            _lifecycle!(m, ReadyOrigin())
             return Hsm.transition!(m, :Ready)
         end
         return handled
@@ -962,8 +986,13 @@ end
 readiness_phase(m::Machine) = Hsm.current(m.readiness)
 confirming_publication(m::Machine) = confirming_publication(m.readiness)
 
-@on_exit function (m::Machine, ::Configuring)
+function _leave_readiness!(m)
     Hsm.current(m.readiness) === :Inactive || Hsm.dispatch!(m.readiness, :Leave)
+    return nothing
+end
+
+@on_exit function (m::Machine, ::Configuring)
+    _leave_readiness!(m)
     return nothing
 end
 
@@ -977,135 +1006,10 @@ end
 @on_event function (m::Machine, ::Configuring, ::Tick, _)
     confirming_publication(m) || return Hsm.EventNotHandled
     _now(m) < m.deadline && return Hsm.EventHandled
-    _enter_fault!(m, "Installed RTC readiness confirmation expired")
+    _start_recovery!(m, "Installed RTC readiness confirmation expired")
     return Hsm.transition!(m, :Fault)
 end
-# Quit is exclusive. A phase can advance only after a correlated in-budget
-# acknowledgement, and no Run can intervene. Once retirement or withdrawal can
-# have started, pass the outstanding work to the exact supervised cleanup path.
-# Re-entering ordinary Hold would address endpoints that Quit can have fenced.
-function _prepare_quit_recovery!(m::Machine)
-    failure = something(m.quit_failure)
-    # An unsubmitted first Hold can still establish ingress revocation with
-    # the separate fault budget. Once submitted, its outcome may be unknown.
-    retry_hold = failure.ticket.effect isa HoldSources && !failure.submitted
-    _enter_fault!(m, failure.reason; initial_effect = retry_hold ? HoldSources() : Disconnect())
-    return retry_hold
-end
-
-_next_quit_effect(::HoldSources) = HoldGraphs()
-_next_quit_effect(::HoldGraphs) = ShutdownGraphOwners()
-_next_quit_effect(::ShutdownGraphOwners) = WithdrawLinks()
-_next_quit_effect(::WithdrawLinks) = ShutdownSources()
-_next_quit_effect(::ShutdownSources) = ShutdownOwners()
-_next_quit_effect(::ShutdownOwners) = RemoveControls()
-_next_quit_effect(::RemoveControls) = PublishQuit()
-
-@on_event function (m::Machine, ::ShuttingDown, ::Failure, event)
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    _record_quit_failure!(m, event.reason; submitted = event.submitted)
-    _receive_failure!(m, event)
-    if _prepare_quit_recovery!(m)
-        return Hsm.transition!(m, :Fault)
-    end
-    return Hsm.transition!(m, :EmergencyDisconnect)
-end
-@on_event function (m::Machine, ::ShuttingDown, ::Completion, event)
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    if _expired(m, event)
-        _record_quit_failure!(m, "Session effect expired")
-        if _prepare_quit_recovery!(m)
-            return Hsm.transition!(m, :Fault)
-        end
-        return Hsm.transition!(m, :EmergencyDisconnect)
-    end
-    m.effect = nothing
-    next = _next_quit_effect(event.ticket.effect)
-    if next isa PublishQuit
-        # Cleanup is established. Publish the successful reply before the
-        # backend fences publication and disconnects transport.
-        _lifecycle!(m, OfflineOrigin())
-        _reply!(m, something(m.request), :Quit, true)
-        _issue!(m, next)
-        return Hsm.transition!(m, :PublishingQuit)
-    end
-    _issue!(m, next)
-    return Hsm.EventHandled
-end
-@on_event function (m::Machine, ::ShuttingDown, ::Tick, _)
-    effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventHandled
-    _record_quit_failure!(m, "Session effect expired")
-    if _prepare_quit_recovery!(m)
-        return Hsm.transition!(m, :Fault)
-    end
-    return Hsm.transition!(m, :EmergencyDisconnect)
-end
-@on_event function (m::Machine, ::ShuttingDown, ::RequiredLost, reason)
-    _record_quit_failure!(m, reason)
-    if _prepare_quit_recovery!(m)
-        return Hsm.transition!(m, :Fault)
-    end
-    return Hsm.transition!(m, :EmergencyDisconnect)
-end
-
-@on_event function (m::Machine, ::PublishingQuit, ::Completion, event)
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    if _expired(m, event)
-        reason = "Quit completion publication fence expired"
-        _record_quit_failure!(m, reason)
-        m.cleanup_failure = reason
-    end
-    m.effect, m.request = nothing, nothing
-    return Hsm.transition!(m, :Offline)
-end
-@on_event function (m::Machine, ::PublishingQuit, ::Failure, event)
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    _record_quit_failure!(m, event.reason; submitted = event.submitted)
-    _receive_failure!(m, event)
-    m.cleanup_failure = event.reason
-    m.request = nothing
-    return Hsm.transition!(m, :Offline)
-end
-@on_event function (m::Machine, ::PublishingQuit, ::Tick, _)
-    !effect_pending(m) && return Hsm.EventHandled
-    _now(m) < m.deadline && return Hsm.EventHandled
-    reason = "Quit completion publication fence expired"
-    _record_quit_failure!(m, reason)
-    m.cleanup_failure = reason
-    _retire!(m)
-    m.request = nothing
-    return Hsm.transition!(m, :Offline)
-end
-@on_event function (m::Machine, ::PublishingQuit, ::RequiredLost, _)
-    # Owner disappearance is expected after acknowledged cleanup. The final
-    # publication fence can fail, but cannot undo the successful shutdown.
-    return Hsm.EventHandled
-end
-@on_event function (m::Machine, ::EmergencyDisconnect, ::Completion, event)
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    m.effect = nothing
-    _fault_reply!(m)
-    return Hsm.transition!(m, :HeldFault)
-end
-@on_event function (m::Machine, ::EmergencyDisconnect, ::Failure, event)
-    _receive_failure!(m, event) || return Hsm.EventHandled
-    _record_cleanup_failure!(m, event.reason)
-    _fault_reply!(m)
-    return Hsm.transition!(m, :HeldFault)
-end
-@on_event function (m::Machine, ::EmergencyDisconnect, ::Tick, _)
-    return Hsm.EventHandled
-end
-@on_event function (m::Machine, ::EmergencyDisconnect, ::RequiredLost, _)
-    return Hsm.EventHandled
-end
-@on_event function (m::Machine, ::Managed, ::Completion, event)
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    _enter_fault!(m, "Session effect expired; outcome unknown")
-    return Hsm.transition!(m, :Fault)
-end
-# Return the terminal reply outcome, or issue another effect in the same busy state.
-# Keep completion results with the typed receipt that carries them.
+# An ordinary command retains its confirmed mode until its final receipt.
 function _advance_operation!(m, ::Type{<:RunGraphs}, operation)
     if operation == SESSION_START_OPERATION
         return _issue!(m, RunSources())
@@ -1113,10 +1017,7 @@ function _advance_operation!(m, ::Type{<:RunGraphs}, operation)
     return :Group
 end
 
-function _advance_operation!(m, ::Type{RunSources}, _)
-    _lifecycle!(m, RunningOrigin())
-    return :Lifecycle
-end
+_advance_operation!(m, ::Type{RunSources}, _) = RunnerCodec.Running
 
 _advance_operation!(m, ::Type{QuerySourceEnd}, _) = _issue!(m, HoldSources())
 _source_ended(result::SourceEnd) = result.completed && !result.running
@@ -1128,8 +1029,7 @@ function _advance_operation!(m, ::Type{HoldGraphs}, operation)
     if operation == RESET_OPERATION
         return _issue!(m, ResetSources())
     end
-    _lifecycle!(m, ReadyOrigin())
-    return :Lifecycle
+    return RunnerCodec.Ready
 end
 
 _advance_operation!(m, ::Type{ResetSources}, _) = _issue!(m, ResetGraphs())
@@ -1142,170 +1042,114 @@ _advance_operation!(
 ) = :Observed
 _advance_operation!(_, ::Type{<:Union{UpdateProperties,SubmitParameter}}, _) = :Updated
 
-@on_event function (m::Machine, ::Executing, ::Completion, event)
-    if _accept!(m, event)
-        ticket = event.ticket
-        kind, result = _effect_type(ticket), event.result
-        if kind === QuerySourceEnd && !_source_ended(result)
-            _enter_fault!(m, "Source end is not confirmed")
+# A failed read-only operation returns to its caller. Startup failures and
+# uncertain mutations require compensation before the failure can be delivered.
+function _operation_failed!(m, reason)
+    if Hsm.current(m) === :Configuring || m.mutated
+        _start_recovery!(m, reason)
+        return true
+    end
+    _refuse_operation!(m, reason)
+    return false
+end
+
+_expiry_reason(m) = Hsm.current(m) === :Configuring || m.mutated ?
+    "Session effect expired; outcome unknown" : "Session query expired"
+
+@on_event function (m::Machine, ::Root, ::Completion, event)
+    if _retiring(m)
+        phase = _retirement_event!(m, :Completion, event)
+        if phase === :PublishingQuit && Hsm.current(m) !== :Offline
+            return Hsm.transition!(m, :Offline)
+        elseif _fault_mode_required(m, phase)
             return Hsm.transition!(m, :Fault)
         end
-        outcome = _advance_operation!(m, kind, ticket.operation)
-        outcome === nothing && return Hsm.EventHandled
-        if outcome === :Lifecycle
-            _finish!(m, outcome)
-        elseif result isa ParameterRefusal && kind <: NdArraySubmission
-            m.mutated = false
-            _refuse_operation!(m, result.reason)
-        else
-            _finish!(m, outcome, result)
+        return Hsm.EventHandled
+    end
+    _matches(m, event.ticket) || return Hsm.EventHandled
+    if _expired(m, event)
+        if _operation_failed!(m, _expiry_reason(m))
+            return Hsm.transition!(m, :Fault)
         end
-        if m.lifecycle === RunnerCodec.Ready
-            return Hsm.transition!(m, :Ready)
-        end
+        return Hsm.EventHandled
+    end
+    m.effect = nothing
+    ticket, result = event.ticket, event.result
+    kind = _effect_type(ticket)
+    if kind === QuerySourceEnd && !_source_ended(result)
+        _start_recovery!(m, "Source end is not confirmed")
+        return Hsm.transition!(m, :Fault)
+    end
+    outcome = _advance_operation!(m, kind, ticket.operation)
+    if outcome === RunnerCodec.Running
+        _finish!(m, :Lifecycle; lifecycle = outcome)
         return Hsm.transition!(m, :Running)
-    end
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    if m.mutated
-        _enter_fault!(m, "Session effect expired; outcome unknown")
-        return Hsm.transition!(m, :Fault)
-    end
-    _refuse_operation!(m, "Session query expired")
-    if m.lifecycle === RunnerCodec.Ready
+    elseif outcome === RunnerCodec.Ready
+        _finish!(m, :Lifecycle; lifecycle = outcome)
+        Hsm.current(m) === :Ready && return Hsm.EventHandled
         return Hsm.transition!(m, :Ready)
+    elseif outcome === :Lifecycle
+        _finish!(m, outcome)
+    elseif result isa ParameterRefusal && kind <: NdArraySubmission
+        m.mutated = false
+        _refuse_operation!(m, result.reason)
+    elseif outcome !== nothing
+        _finish!(m, outcome, result)
     end
-    return Hsm.transition!(m, :Running)
-end
-@on_event function (m::Machine, ::Root, ::Completion, _)
     return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Managed, ::Failure, event)
+@on_event function (m::Machine, ::Root, ::Failure, event)
+    if _retiring(m)
+        phase = _retirement_event!(m, :Failure, event)
+        if _fault_mode_required(m, phase)
+            return Hsm.transition!(m, :Fault)
+        end
+        return Hsm.EventHandled
+    end
     _receive_failure!(m, event) || return Hsm.EventHandled
-    _enter_fault!(m, event.reason)
-    return Hsm.transition!(m, :Fault)
-end
-@on_event function (m::Machine, ::Executing, ::Failure, event)
-    _receive_failure!(m, event) || return Hsm.EventHandled
-    if m.mutated
-        _enter_fault!(m, event.reason)
+    if _operation_failed!(m, event.reason)
         return Hsm.transition!(m, :Fault)
     end
-    _refuse_operation!(m, event.reason)
-    if m.lifecycle === RunnerCodec.Ready
-        return Hsm.transition!(m, :Ready)
-    end
-    return Hsm.transition!(m, :Running)
-end
-@on_event function (m::Machine, ::Root, ::Failure, _)
     return Hsm.EventHandled
 end
-@on_event function (m::Machine, ::Managed, ::Tick, _)
-    !effect_pending(m) && return Hsm.EventHandled
-    _now(m) < m.deadline && return Hsm.EventHandled
-    _enter_fault!(m, "Session effect expired; outcome unknown")
-    return Hsm.transition!(m, :Fault)
-end
-@on_event function (m::Machine, ::Executing, ::Tick, _)
-    !effect_pending(m) && return Hsm.EventHandled
-    _now(m) < m.deadline && return Hsm.EventHandled
-    if m.mutated
-        _enter_fault!(m, "Session effect expired; outcome unknown")
-        return Hsm.transition!(m, :Fault)
-    end
-    _refuse_operation!(m, "Session query expired")
-    if m.lifecycle === RunnerCodec.Ready
-        return Hsm.transition!(m, :Ready)
-    end
-    return Hsm.transition!(m, :Running)
-end
+
 @on_event function (m::Machine, ::Root, ::Tick, _)
-    return Hsm.EventHandled
-end
-
-# Fault compensation has its own absolute budget. A failed source Hold cannot
-# establish safe graph teardown: disconnect invokes systemd's emergency path.
-_next_fault_effect(::HoldSources, completed::Bool) = completed ? HoldGraphs() : Disconnect()
-_next_fault_effect(::HoldGraphs, _) = WithdrawLinks()
-_next_fault_effect(::WithdrawLinks, _) = nothing
-
-_fault_completion_expiry(::HoldSources) = "Fault source Hold expired; outcome unknown"
-_fault_completion_expiry(::HoldGraphs) = "Fault graph Hold expired; outcome unknown"
-_fault_completion_expiry(::WithdrawLinks) = "Fault cleanup expired; outcome unknown"
-
-# Report whether an emergency disconnect must finish cleanup.
-function _advance_fault_cleanup!(m::Machine, effect::AbstractEffect, completed::Bool)
-    next = _next_fault_effect(effect, completed)
-    next === nothing && return _finish_fault_cleanup!(m)
-    _issue!(m, next)
-    return next isa Disconnect
-end
-
-@on_event function (m::Machine, ::Fault, ::Failure, event)
-    _receive_failure!(m, event) || return Hsm.EventHandled
-    _cleanup_failed!(m, event.reason)
-    if _advance_fault_cleanup!(m, event.ticket.effect, false)
-        return Hsm.transition!(m, :EmergencyDisconnect)
+    if _retiring(m)
+        phase = _retirement_event!(m, :Tick, nothing)
+        if _fault_mode_required(m, phase)
+            return Hsm.transition!(m, :Fault)
+        end
+        return Hsm.EventHandled
     end
-    effect_pending(m) && return Hsm.EventHandled
-    return Hsm.transition!(m, :HeldFault)
-end
-
-@on_event function (m::Machine, ::Fault, ::Tick, _)
     effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventHandled
-    effect = current_effect(m).effect
-    _cleanup_failed!(m, "Fault cleanup expired; outcome unknown")
-    if _advance_fault_cleanup!(m, effect, false)
-        return Hsm.transition!(m, :EmergencyDisconnect)
+    if _operation_failed!(m, _expiry_reason(m))
+        return Hsm.transition!(m, :Fault)
     end
-    effect_pending(m) && return Hsm.EventHandled
-    return Hsm.transition!(m, :HeldFault)
-end
-
-@on_event function (m::Machine, ::Fault, ::Completion, event)
-    _matches(m, event.ticket) || return Hsm.EventHandled
-    effect = event.ticket.effect
-    completed = !_expired(m, event)
-    if completed
-        m.effect = nothing
-    else
-        _cleanup_failed!(m, _fault_completion_expiry(effect))
-    end
-    if _advance_fault_cleanup!(m, effect, completed)
-        return Hsm.transition!(m, :EmergencyDisconnect)
-    end
-    effect_pending(m) && return Hsm.EventHandled
-    return Hsm.transition!(m, :HeldFault)
-end
-
-@on_event function (m::Machine, ::Managed, ::QuitRequested, event)
-    _begin_quit!(m, event.request, event.admitted_at)
-    return Hsm.transition!(m, :ShuttingDown)
-end
-@on_event function (m::Machine, ::EmergencyDisconnect, ::QuitRequested, event)
-    _reply!(m, event.request, :Failed; error = "Session transport retirement is pending")
     return Hsm.EventHandled
 end
-@on_event function (m::Machine, ::ShuttingDown, ::QuitRequested, event)
-    _reply!(m, event.request, :Failed; error = "Session shutdown already pending")
-    return Hsm.EventHandled
-end
+
 @on_event function (m::Machine, ::Root, ::QuitRequested, event)
-    _reply!(m, event.request, :Failed; error = "Session is offline")
-    return Hsm.EventHandled
+    if Hsm.current(m) === :Offline && !_retiring(m)
+        _reply!(m, event.request, :Failed; error = "Session is offline")
+        return Hsm.EventHandled
+    end
+    return Hsm.dispatch!(m.retirement, :QuitRequested, (m, event))
 end
 @on_event function (m::Machine, ::Configuring, ::AdmissionControllerRemoved, event)
+    _retiring(m) && return Hsm.EventNotHandled
     admission_verified(m.readiness) && return Hsm.EventNotHandled
     launcher = m.admission_controller
     launcher !== nothing && launcher.global_id == event.id &&
     launcher.serial == event.serial || return Hsm.EventHandled
-    _begin_quit!(m, Request(Quit()), _now(m))
-    return Hsm.transition!(m, :ShuttingDown)
+    quit = (; request = Request(Quit()), admitted_at = _now(m))
+    return Hsm.dispatch!(m.retirement, :QuitRequested, (m, quit))
 end
 @on_event function (m::Machine, ::Root, ::AdmissionControllerRemoved, _)
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Configuring, ::WarmupRequested, r)
+    _retiring(m) && return Hsm.EventNotHandled
     admission_verified(m.readiness) && return Hsm.EventNotHandled
     if m.installed
         _reply!(m, r, :Failed; error = "Installed RTC owns admission")
@@ -1327,8 +1171,7 @@ end
         )
         return Hsm.EventHandled
     end
-    _lifecycle!(m, ReadyOrigin())
-    _reply!(m, r, :Warmup, true)
+    _reply!(m, r, :Warmup, true; lifecycle = RunnerCodec.Ready)
     return Hsm.transition!(m, :Ready)
 end
 @on_event function (m::Machine, ::Root, ::WarmupRequested, r)
@@ -1361,92 +1204,99 @@ _event(::SetProperties) = :SetPropertiesRequested
 _event(::Union{SetParameter,SetParameterNdArray}) = :SetParameterRequested
 _event(::Quit) = :QuitRequested
 
-@on_event function (m::Machine, ::Root, event::Any, r)
+function _not_admitted!(m, event, r)
     r isa Request && event === _event(r.command) || return Hsm.EventNotHandled
     _reply!(m, r, :Failed; error = "Operation is not admitted in this state")
     return Hsm.EventHandled
 end
+@on_event function (m::Machine, ::Root, event::Any, r)
+    return _not_admitted!(m, event, r)
+end
 
-@on_event function (m::Machine, ::Root, ::GroupsRequested, r)
-    _queue_reply!(m, r, :Observed, m.observation.groups)
-    return Hsm.EventHandled
-end
-@on_event function (m::Machine, ::Root, ::StatusRequested, r)
-    _queue_reply!(m, r, :Observed, m.observation.status)
-    return Hsm.EventHandled
-end
 @on_event function (m::Machine, ::Ready, ::StartRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, RunGraphs())
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Ready, ::ResetRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, HoldSources())
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
-@on_event function (m::Machine, ::Admitted, ::StopRequested, r)
-    _begin!(m, r)
-    return Hsm.transition!(m, :Executing) do
-        _issue!(m, HoldSources())
+@on_event function (m::Machine, ::Root, ::StopRequested, r)
+    if !_available(m)
+        group = m.request
+        if !_admitted(m) || _retiring(m) || group === nothing ||
+           !(group.operation in (START_GROUP_OPERATION, STOP_GROUP_OPERATION))
+            return _not_admitted!(m, :StopRequested, r)
+        end
+        _retire!(m)
+        _reply!(m, group, :Failed; error = "Cancelled by session Stop", unknown = m.mutated)
     end
-end
-
-@on_event function (m::Machine, ::Executing, ::StopRequested, r)
-    group = m.request
-    group !== nothing && group.operation in (START_GROUP_OPERATION, STOP_GROUP_OPERATION) ||
-        return Hsm.EventNotHandled
-    _retire!(m)
-    _reply!(m, group, :Failed; error = "Cancelled by session Stop", unknown = m.mutated)
     _begin!(m, r)
     _issue!(m, HoldSources())
     return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Admitted, ::SourceEndedRequested, r)
+@on_event function (m::Machine, ::Root, ::SourceEndedRequested, r)
+    _available(m) || return _not_admitted!(m, :SourceEndedRequested, r)
     if !m.source_end_supported
         _reply!(m, r, :Failed; error = "External stream has no source end protocol")
         return Hsm.EventHandled
     end
     _begin!(m, r)
     _issue!(m, QuerySourceEnd())
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Admitted, ::GroupsRequested, r)
+@on_event function (m::Machine, ::Root, ::GroupsRequested, r)
+    if !_available(m)
+        _queue_reply!(m, r, :Observed, m.observation.groups)
+        return Hsm.EventHandled
+    end
     _begin!(m, r)
     _issue!(m, QueryGroups())
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Admitted, ::StatusRequested, r)
+@on_event function (m::Machine, ::Root, ::StatusRequested, r)
+    if !_available(m)
+        _queue_reply!(m, r, :Observed, m.observation.status)
+        return Hsm.EventHandled
+    end
     _begin!(m, r)
     _issue!(m, QueryStatus())
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Admitted, ::PropertiesRequested, r)
+@on_event function (m::Machine, ::Root, ::PropertiesRequested, r)
+    _available(m) || return _not_admitted!(m, :PropertiesRequested, r)
     _begin!(m, r)
     _issue!(m, QueryProperties(r.payload))
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Admitted, ::PropertyGenerationRequested, r)
+@on_event function (m::Machine, ::Root, ::PropertyGenerationRequested, r)
+    _available(m) || return _not_admitted!(m, :PropertyGenerationRequested, r)
     _begin!(m, r)
     _issue!(m, QueryPropertyGeneration(r.payload))
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Admitted, ::ParameterGenerationRequested, r)
+@on_event function (m::Machine, ::Root, ::ParameterGenerationRequested, r)
+    _available(m) || return _not_admitted!(m, :ParameterGenerationRequested, r)
     _begin!(m, r)
     _issue!(m, QueryParameterGeneration(r.payload))
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Admitted, ::SetPropertiesRequested, r)
+@on_event function (m::Machine, ::Root, ::SetPropertiesRequested, r)
+    _available(m) || return _not_admitted!(m, :SetPropertiesRequested, r)
     _begin!(m, r)
     _issue!(m, UpdateProperties(r.payload))
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
 parameter_request(r::Request{SetParameter}) = r.payload
@@ -1459,23 +1309,26 @@ function parameter_request(r::Request{SetParameterNdArray})
     return ParameterSource.NdArrayParameter(r.payload..., origin)
 end
 
-@on_event function (m::Machine, ::Admitted, ::SetParameterRequested, r)
+@on_event function (m::Machine, ::Root, ::SetParameterRequested, r)
+    _available(m) || return _not_admitted!(m, :SetParameterRequested, r)
     command = parameter_request(r)
     _begin!(m, r)
     _issue!(m, SubmitParameter(command))
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
 @on_event function (m::Machine, ::Running, ::StopGroupRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, RunGraphs(r.payload, false))
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
 @on_event function (m::Machine, ::Running, ::StartGroupRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, RunGraphs(r.payload, true))
-    return Hsm.transition!(m, :Executing)
+    return Hsm.EventHandled
 end
 
 function Machine(
@@ -1497,8 +1350,7 @@ function Machine(
         installed,
         admission_controller,
         ReadinessHandshake(),
-        RunnerCodec.Offline,
-        OfflineOrigin(),
+        Retirement(),
         false,
         UInt64(0),
         UInt64(0),
