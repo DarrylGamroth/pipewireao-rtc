@@ -12,8 +12,12 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### RTC lifecycle and protocols
 
-The installed-admission prototype removes the readiness Hsm. The installed
-service checks its native Status reply and sends the final receipt to the
+The direct-admission prototype keeps the admission decision in Configuring.
+One installed effect verifies held resources and publishes discovery. Both
+startup paths use the same transition to Ready. [Protocol and verification](validation/lifecycle-protocols-20261206/direct-admission.md)
+
+The preceding installed-admission prototype removed the readiness Hsm. The installed
+service checked its native Status reply and sent the final receipt to the
 same admission handler used by launcher startup. [Behavior and allocation comparison](validation/lifecycle-protocols-20261206/installed-admission.md)
 
 The five-mode prototype keeps the RTC in its confirmed lifecycle throughout

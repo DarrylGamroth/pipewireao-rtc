@@ -29,7 +29,9 @@ function start_session(installed)
     for _ in 1:9
         complete(m)
     end
-    if installed
+    if installed && !isdefined(S, :CheckHeldStatus)
+        complete(m; submitted = false)
+    elseif installed
         proof = new_proof()
         complete(m, CONTROLLER; submitted = false, proof)
         proof_status!(m, proof, S.Request(S.Status(); controller = CONTROLLER, token = 20))

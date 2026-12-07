@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Which installed admission checks belong in the lifecycle HSM? | [Direct admission, cancellation and warmed allocation checks](validation/lifecycle-protocols-20261206/direct-admission.md) |
 | Can installed and launcher startup share one Ready transition? | [Service-owned native Status and allocation checks](validation/lifecycle-protocols-20261206/installed-admission.md) |
 | Can the parent contain exactly the five modes its clients see? | [Five lifecycle modes, protocol diagrams and comparison](validation/lifecycle-protocols-20261206/five-mode-parent.md) |
 | What allocated in native payload commands, and what do the twelve lifecycle declarations represent? | [Command allocations and lifecycle states](validation/lifecycle-protocols-20261206/command-allocations.md) |
