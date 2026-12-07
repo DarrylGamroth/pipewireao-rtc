@@ -50,7 +50,7 @@ operation. The parent derives the wire lifecycle from its active Hsm state.
 Installed readiness occupies part of Configuring. Each waiting point admits
 a different event or sender. The owner drains pending events before it sends
 the final systemd readiness notification.
-[Installed readiness](../../../src/media_session/readiness.jl) · [Host admission](../../../src/media_session/admission.jl)
+Historical handlers in `src/media_session/readiness.jl` at `dad6329` · [Host admission](../../../src/media_session/admission.jl)
 
 ```mermaid
 stateDiagram-v2

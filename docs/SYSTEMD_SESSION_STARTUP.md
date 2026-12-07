@@ -92,7 +92,10 @@ keeps publishing while its RTC graph is held.
 
 MediaSession verifies the current systemd invocation, process arguments, owner
 identities and CPU placement before it publishes the discovery record and
-signals Ready to systemd. A missing Link, placement mismatch, expired deadline
+signals Ready to systemd. The installed service owns this public Status check
+and its publication. The RTC lifecycle accepts the installed service’s final
+receipt or the admitting launcher’s request through the same transition from
+Configuring to Ready. A missing Link, placement mismatch, expired deadline
 or lost owner prevents successful startup. The installed service has no
 post-start admission process. Direct private-core sessions may still use the
 native inspection and admission commands.

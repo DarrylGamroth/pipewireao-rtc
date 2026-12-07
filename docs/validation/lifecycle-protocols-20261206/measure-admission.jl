@@ -6,6 +6,7 @@ const S = PipeWireAORTC.MediaSession
 const R = PipeWireAORTC.RunnerCodec
 const H = S.Hsm
 const C = S.Clocks
+include("installed-probe.jl")
 const CONTROLLER = S.Identity(11, 12, 13, 14)
 const FOREIGN = S.Identity(21, 22, 23, 24)
 const SOURCE_END = S.SourceEnd(true, false)
@@ -99,18 +100,19 @@ snapshot(m) = (m.epoch, m.serial, m.deadline, m.request, m.mutated)
 
 function proof_status(phase, requested, log)
     m = prepare(true)
+    proof = new_proof()
     S.observe!(m, S.Observation(nothing, CACHED))
     verify = S.current_effect(m)
     @assert verify.effect isa S.VerifyAdmission
     if phase !== :verify
-        finish!(m, CONTROLLER)
-        S.submit!(m, PROOF)
+        proof_receipt!(m, proof, verify, CONTROLLER)
+        proof_status!(m, proof, PROOF)
         @assert S.current_effect(m).effect isa S.CheckHeldStatus
         if phase !== :checking
-            finish!(m, HELD)
+            proof_receipt!(m, proof, S.current_effect(m), HELD)
             verify_reply!(m, PROOF, SIMPLIFIED ? R.Configuring : R.Ready, :Observed, HELD, nothing)
             if phase === :announcement
-                H.dispatch!(m, :ReadyPublished)
+                proof_publication!(m, proof)
                 @assert S.current_effect(m).effect isa S.ConfirmReady
             end
         end
@@ -121,7 +123,7 @@ function proof_status(phase, requested, log)
     pending = m.effect
     outcome = SIMPLIFIED && phase !== :verify && requested.controller == CONTROLLER ? :Failed : :Observed
     case = string(phase, requested.controller == CONTROLLER ? "_proof" : "_foreign")
-    emit(log, case, :status, m.lifecycle, outcome, sample(S.submit!, m, requested))
+    emit(log, case, :status, m.lifecycle, outcome, sample(proof_status!, m, proof, requested))
     @assert m.lifecycle === R.Configuring && snapshot(m) === before && m.effect === pending
     details, error_msg = outcome === :Failed ?
         (nothing, "Installed RTC admission is in progress") : (CACHED, nothing)

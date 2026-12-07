@@ -59,7 +59,7 @@ behavior. The native client matches its new request token, endpoint, controller
 and operation. The admission code then checks the protocol phase, the held
 result and the declared Link count. An old reply with identical Status
 details cannot satisfy the fresh request.
-[Readiness handlers](../../../src/media_session/readiness.jl) · [Native proof](../../../src/media_session/admission.jl)
+Historical handlers in `src/media_session/readiness.jl` at `c483eaa` · [Native proof](../../../src/media_session/admission.jl)
 
 ## Comparison
 

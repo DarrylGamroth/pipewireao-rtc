@@ -25,7 +25,7 @@ continue to see Configuring. Only a matching, in-budget `ConfirmReady`
 completion lets the owner deliver `AdmissionConfirmed` and the lifecycle
 enter Ready. Leaving Configuring resets the readiness machine. A late
 publication or a duplicate receipt cannot admit the session.
-[Readiness handlers](../../../src/media_session/readiness.jl)
+Historical handlers in `src/media_session/readiness.jl` at `16444bc`
 
 ## Stop
 

@@ -2,6 +2,7 @@
 using PipeWireAORTC
 const S = PipeWireAORTC.MediaSession
 const C = S.Clocks
+Base.include(@__MODULE__, joinpath(@__DIR__, "../lifecycle-protocols-20261206/installed-probe.jl"))
 const CONTROLLER = S.Identity(11, 12, 13, 14)
 
 ticket(t) = (t.session, t.epoch, t.serial, t.operation, t.origin, t.deadline, t.effect, t.target)
@@ -14,10 +15,10 @@ function record(m, step)
                   ticket(m.effect), ticket(S.take_cancelled!(m)), replies)))
 end
 
-function complete(m, result = nothing; submitted = true)
+function complete(m, result = nothing; submitted = true, proof = nothing)
     pending = something(m.effect)
     submitted && S.submitted!(m, pending)
-    S.complete!(m, pending, result)
+    proof_receipt!(m, proof, pending, result)
     record(m, ("completed", typeof(pending.effect)))
     return pending
 end
@@ -29,13 +30,14 @@ function start_session(installed)
         complete(m)
     end
     if installed
-        complete(m, CONTROLLER; submitted = false)
-        S.submit!(m, S.Request(S.Status(); controller = CONTROLLER, token = 20))
+        proof = new_proof()
+        complete(m, CONTROLLER; submitted = false, proof)
+        proof_status!(m, proof, S.Request(S.Status(); controller = CONTROLLER, token = 20))
         record(m, "held status")
-        complete(m, :held; submitted = false)
-        S.Hsm.dispatch!(m, :ReadyPublished)
+        complete(m, :held; submitted = false, proof)
+        proof_publication!(m, proof)
         record(m, "published")
-        complete(m)
+        complete(m; proof)
     else
         for cmd in (S.InspectWarmup(), S.Admit())
             S.submit!(m, S.Request(cmd; controller = CONTROLLER))
