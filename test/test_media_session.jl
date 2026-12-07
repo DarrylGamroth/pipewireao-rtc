@@ -952,6 +952,22 @@ end
     @test isempty(S.take_replies!(m))
 end
 
+@testset "Explicit effect parameter types survive ticket storage" begin
+    parameter = first(R.parameter_ndarray_workload(1))
+    controller = S.ControlCodec.ControllerIdentity(UInt32(21), UInt64(22), Int64(23))
+    forwarded = S.ParameterSource.NdArrayParameter{R.ParameterNdArray}(
+        "science", "reference", parameter, controller,
+    )
+    properties = Dict{String,R.RunnerScalar}("gain" => R.RunnerScalar(:int, Int32(3)))
+    for effect in (
+        S.SubmitParameter(forwarded),
+        S.UpdateProperties{Tuple{String,Dict{String,<:R.RunnerScalar}}}(("science", properties)),
+    )
+        ticket = S.EffectTicket(1, 2, 3, 4, S.RunningOrigin(), 5, effect, nothing)
+        @test ticket.effect === effect
+    end
+end
+
 @testset "Only a timely ndarray refusal preserves an admitted session" begin
     controller = S.Identity(21, 22, 23, 24)
     format = NdArrayFormat(NdArray.F32_LE, (2,); layout = NdArray.ROW_MAJOR)

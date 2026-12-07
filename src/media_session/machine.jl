@@ -309,6 +309,7 @@ end
 # require a separately allocated AbstractEffect. Other effects retain their
 # original object, including adapter-specific payload types.
 const NativeProperties = Dict{String,V} where {V<:RunnerCodec.RunnerScalar}
+const NdArraySubmission = SubmitParameter{<:ParameterSource.NdArrayParameter}
 const EffectData = Union{Nothing,NativeProperties,Vector{UInt32},RunnerCodec.ParameterContents}
 
 struct EffectStorage
@@ -338,13 +339,16 @@ function _store_effect(
 )
     return EffectStorage(typeof(e), e.payload...)
 end
-_store_effect(e::UpdateProperties{Tuple{String,D}}) where {D<:NativeProperties} =
-    EffectStorage(typeof(e), e.payload[1]; data = e.payload[2])
+function _store_effect(e::UpdateProperties{Tuple{String,D}}) where {D<:NativeProperties}
+    isconcretetype(D) || return EffectStorage(e)
+    return EffectStorage(typeof(e), e.payload[1]; data = e.payload[2])
+end
 function _store_effect(e::SubmitParameter{ParameterSource.Arguments})
     graph, inlet, format, shape, schema, path = e.payload
     return EffectStorage(typeof(e), graph, inlet; data = shape, file = (format, schema, path))
 end
-function _store_effect(e::SubmitParameter{<:ParameterSource.NdArrayParameter})
+function _store_effect(e::SubmitParameter{ParameterSource.NdArrayParameter{P}}) where {P}
+    isconcretetype(P) || return EffectStorage(e)
     p = e.payload
     return EffectStorage(
         typeof(e), p.graph, p.inlet; data = getfield(p.parameter, :contents), controller = p.controller,
@@ -1150,7 +1154,7 @@ _advance_operation!(_, ::Type{<:Union{UpdateProperties,SubmitParameter}}, _) = :
         outcome === nothing && return Hsm.EventHandled
         if outcome === :Lifecycle
             _finish!(m, outcome)
-        elseif result isa ParameterRefusal && ticket.work.data isa RunnerCodec.ParameterContents
+        elseif result isa ParameterRefusal && kind <: NdArraySubmission
             m.mutated = false
             _refuse_operation!(m, result.reason)
         else
