@@ -312,6 +312,17 @@ end
         runtime = owner_runtime()
         job = runtime.active_job
         machine = runtime.machine
+        gate = S.Ingress.Gate(machine.session; clock = machine.clock, owner_pid = 19)
+        S.Ingress.controllers!(gate, [S.Ingress.Controller(identity, "client")])
+        S.Ingress.take_actions!(gate)
+        command = S.RunnerCodec.RunnerCommand(
+            :properties_set, "graph", Dict("algorithm:gain" => S.RunnerCodec.RunnerScalar(:int, Int32(1))),
+        )
+        header = C.RequestHeader(controller, Int64(machine.session), Int64(7), job.ticket.operation,
+                                 S.SESSION_EFFECT_TIMEOUT_NS + Int64(1))
+        S.Ingress.receive!(gate, S.RunnerCodec.encode_request(header, command), Int64(0))
+        ticket = only(action.ticket for action in S.Ingress.take_actions!(gate)
+                      if action isa S.Ingress.DispatchRequest)
         if submitted
             worker = @async request_write(runtime)
             yield()
@@ -336,10 +347,10 @@ end
             end
             reply = only(S.take_replies!(machine))
             @test reply.unknown == submitted
-            header = C.RequestHeader(controller, Int64(1), Int64(reply.token), job.ticket.operation, Int64(1))
-            command = S.RunnerCodec.RunnerCommand(:properties_set, "graph")
-            ticket = S.Ingress.Ticket(header, command, UInt8[], job.ticket.deadline, identity)
-            wire = S.SessionCodec.decode_completion(S.reply_pod(ticket, reply))
+            @test job.ticket.deadline < ticket.deadline
+            S.Ingress.tick!(gate)
+            S.Ingress.complete!(gate, ticket, S.reply_pod(ticket, reply); unknown = reply.unknown)
+            wire = S.SessionCodec.decode_completion(gate.completion)
             expected = "ArgumentError: session effect expired" * (submitted ? "; effect outcome unknown" : "")
             @test wire.error.message == expected
         finally

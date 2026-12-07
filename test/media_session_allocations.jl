@@ -141,6 +141,44 @@ function running_machine(; installed = true)
     return machine
 end
 
+function measure_group_supersession(command, submitted)
+    machine = running_machine()
+    group_request = S.Request(command; token = 10, payload = "science")
+    S.submit!(machine, group_request)
+    group = S.current_effect(machine)
+    submitted && S.submitted!(machine, group)
+    stop = STOP_REQUEST
+    submission = @timed S.submit!(machine, stop)
+    @assert S.take_cancelled!(machine) === group
+    @assert S.current_effect(machine).operation == S.SESSION_STOP_OPERATION
+    S.foreach_reply!(machine) do reply
+        @assert reply.token == group_request.token
+        @assert reply.outcome === :Failed && reply.unknown == submitted
+    end
+    return allocations(submission)
+end
+
+function measure_quit_acceptance()
+    machine = running_machine()
+    request = S.Request(S.Quit())
+    admission = @timed S.submit!(machine, request)
+    @assert admission.value === true
+    hold = S.current_effect(machine)
+    duplicate = @timed S.submit!(machine, request)
+    @assert duplicate.value === false
+    @assert S.current_effect(machine) === hold
+    return allocations(admission), allocations(duplicate)
+end
+
+@testset "Warmed Stop supersession and Quit acceptance" begin
+    for command in (S.StartGroup(), S.StopGroup()), submitted in (false, true)
+        measure_group_supersession(command, submitted)
+        @test measure_group_supersession(command, submitted) == (0, 0)
+    end
+    measure_quit_acceptance()
+    @test measure_quit_acceptance() == ((0, 0), (0, 0))
+end
+
 function check_stop_reply!(machine, outcome, lifecycle, unknown)
     @assert length(machine.replies) == 1
     S.foreach_reply!(machine) do reply
