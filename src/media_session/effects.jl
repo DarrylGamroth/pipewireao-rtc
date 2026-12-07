@@ -7,10 +7,10 @@ const PARAMETER_SOURCE_PROFILE = ControlClient.profile_name(ParameterSource.PROF
 """
     perform!(runtime, job, effect::AbstractEffect)
 
-Execute one effect on the session's serialized owner task, outside Hsm dispatch.
+Execute one effect on a cooperative task on the session thread, outside Hsm dispatch.
 The host supplies a guarded job, asynchronous native I/O, exact object bindings,
 and the captured owner/source collections. Those adapters enforce each native
-deadline and mark scientific submissions before sending them. This layer orders
+deadline. The owner marks scientific submissions before sending them. This layer orders
 their terminal acknowledgements; it never retries an operation or drives Hsm.
 
 Query and group results are native `SPA.Struct` details for the existing runner
@@ -113,7 +113,7 @@ function perform!(runtime, job, ::ConnectOwners)
         catch error
             if !job.cancelled
                 push!(failures, error)
-                job.cancelled = true
+                cancel_job!(job)
             end
         end
     end

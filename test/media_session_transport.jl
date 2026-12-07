@@ -175,4 +175,289 @@ PipeWireAO.set_param!(proxy::SendingProxy, ::UInt32, ::Pod) = (proxy.sent[] = tr
         @test !runtime.proxy.sent[]
     end
 end
+
+struct OwnerProxy{M}
+    owner::Task
+    machine::M
+    sends::Base.RefValue{Int}
+    payload::Base.RefValue{Pod}
+    failure::Union{Nothing,ArgumentError,InterruptException}
+end
+function PipeWireAO.set_param!(proxy::OwnerProxy, ::UInt32, pod::Pod)
+    @assert current_task() === proxy.owner
+    @assert proxy.machine.mutated
+    proxy.sends[] += 1
+    proxy.payload[] = pod
+    proxy.failure === nothing || throw(proxy.failure)
+    return nothing
+end
+
+mutable struct OwnerRuntime{M}
+    owner::Task
+    source_clock::Clocks.CachedNanoClock
+    core::OpenCore
+    transport_error::Nothing
+    machine::M
+    active_job::S.Job
+    proxy::OwnerProxy{M}
+    bound::Base.RefValue{Bool}
+end
+S.find_object(runtime::OwnerRuntime, ::UInt64) = (; runtime.proxy)
+function S.assert_identity!(runtime::OwnerRuntime, ::UInt64)
+    runtime.bound[] || throw(ArgumentError("binding changed"))
+    return nothing
+end
+
+function owner_runtime(; failure = nothing, quit = false)
+    clock = Clocks.CachedNanoClock(Int64(0))
+    machine = S.Machine(1; clock, installed = true)
+    for _ in 1:10
+        S.complete!(machine, S.current_effect(machine))
+    end
+    command = quit ? S.Request(S.Quit()) : S.Request(S.SetProperties(); token = 7, payload = "graph")
+    S.submit!(machine, command)
+    owner = current_task()
+    job = S.Job(S.current_effect(machine), false)
+    return OwnerRuntime(
+        owner, Clocks.CachedNanoClock(Int64(0)), OpenCore(), nothing, machine, job,
+        OwnerProxy(owner, machine, Ref(0), Ref(Pod(nothing)), failure), Ref(true),
+    )
+end
+
+const WRITE = S.SetParam(UInt64(1), SPA.PARAM_PROPS, Pod(nothing))
+
+function request_write(r, request = WRITE, job = r.active_job)
+    try
+        return S.request_effect!(r, job, request)
+    catch err
+        return err
+    end
+end
+
+function worker_result(worker)
+    timedwait(() -> istaskdone(worker), 5) === :ok || error("effect task stayed blocked")
+    return fetch(worker)
+end
+
+@testset "The owner records submission before executing the write" begin
+    for failure in (nothing, ArgumentError("native write failed"), InterruptException())
+        r = owner_runtime(; failure)
+        worker = @async request_write(r)
+        try
+            yield()
+            @test !istaskdone(worker) && r.proxy.sends[] == 0 && !r.machine.mutated
+            foreign = @async try
+                S.service_effect_request!(r)
+            catch err
+                err
+            end
+            @test worker_result(foreign) isa Exception
+            @test r.proxy.sends[] == 0 && !r.machine.mutated
+            @test S.service_effect_request!(r) == 1
+            # The next turn cannot submit again, even before the worker wakes.
+            @test S.service_effect_request!(r) == 0
+            @test r.proxy.sends[] == 1 && r.machine.mutated
+            @test worker_result(worker) === failure
+
+            # A native error can follow submission. Quit must still say the
+            # previous operation's outcome is unknown.
+            S.submit!(r.machine, S.Request(S.Quit()))
+            reply = only(S.take_replies!(r.machine))
+            @test reply.token == 7 && reply.error == "Cancelled by shutdown" && reply.unknown
+        finally
+            S.cancel_job!(r.active_job)
+        end
+    end
+end
+
+@testset "An unapproved write retires without possible mutation" begin
+    for reason in (:quit, :retired, :effect_deadline, :control_deadline, :binding)
+        r = owner_runtime()
+        job = r.active_job
+        control_deadline = job.ticket.deadline - Int64(1)
+        @test 0 < control_deadline < job.ticket.deadline
+        request = reason === :control_deadline ?
+            S.SetParam(WRITE.handle, WRITE.param, WRITE.pod, control_deadline) : WRITE
+        worker = @async request_write(r, request)
+        try
+            yield()
+            @test !istaskdone(worker) && r.proxy.sends[] == 0 && !r.machine.mutated
+            if reason in (:quit, :retired)
+                S.submit!(r.machine, S.Request(S.Quit()))
+                @test S.take_cancelled!(r.machine) === job.ticket
+                reason === :quit && S.cancel_job!(job)
+                reply = only(S.take_replies!(r.machine))
+                @test reply.token == 7 && !reply.unknown
+            elseif reason === :effect_deadline
+                Clocks.update!(r.source_clock, job.ticket.deadline)
+            elseif reason === :control_deadline
+                Clocks.update!(r.source_clock, control_deadline)
+            else
+                r.bound[] = false
+            end
+            S.service_effect_request!(r)
+            @test !r.machine.mutated && r.proxy.sends[] == 0
+            @test worker_result(worker) isa (reason in (:quit, :retired) ? S.Cancelled : ArgumentError)
+        finally
+            S.cancel_job!(job)
+        end
+    end
+end
+
+@testset "The native envelope uses the time remaining when the owner sends" begin
+    C = PipeWireAORTC.ControlCodec
+    B = PipeWireAORTC.OwnerBootstrapCodec
+    profile, command = B.PROFILE, B.Command(:connect)
+    deadline = Int64(100)
+    t = C.ControllerIdentity(UInt32(21), UInt64(22), Int64(23))
+    op = S.ControlClient.operation_id(profile, command)
+    for (initial, elapsed, remaining) in ((100, 37, 63), (45, 37, 45), (100, 100, 0))
+        r = owner_runtime()
+        header = C.RequestHeader(t, Int64(24), Int64(25), op, Int64(initial))
+        request = S.SendOwnerCommand(UInt64(1), deadline, profile, command, header)
+        worker = @async request_write(r, request)
+        try
+            yield()
+            @test r.proxy.sends[] == 0 && !r.machine.mutated
+            Clocks.update!(r.source_clock, Int64(elapsed))
+            @test S.service_effect_request!(r) == 1
+            result = worker_result(worker)
+            if remaining == 0
+                @test result isa ArgumentError
+                @test r.proxy.sends[] == 0 && !r.machine.mutated
+            else
+                @test result === nothing && r.proxy.sends[] == 1
+                sent, payload = C.decode_request(r.proxy.payload[])
+                @test sent == C.RequestHeader(t, header.endpoint_instance, header.token, op, Int64(remaining))
+                @test S.ControlClient.decode_request(profile, sent, payload) === command
+            end
+        finally
+            S.cancel_job!(r.active_job)
+        end
+    end
+end
+
+@testset "Concurrent workers can submit on one job and all wake on cancellation" begin
+    for cancel in (false, true)
+        r = owner_runtime()
+        workers = [@async request_write(r) for _ in 1:3]
+        try
+            yield()
+            @test all(worker -> !istaskdone(worker), workers)
+            @test r.proxy.sends[] == 0
+            if cancel
+                S.cancel_job!(r.active_job)
+                @test all(worker -> worker_result(worker) isa S.Cancelled, workers)
+                @test !r.machine.mutated && r.proxy.sends[] == 0
+            else
+                @test timedwait(5) do
+                    S.service_effect_request!(r)
+                    all(istaskdone, workers)
+                end === :ok
+                @test r.proxy.sends[] == length(workers) && r.machine.mutated
+                @test all(worker -> worker_result(worker) === nothing, workers)
+            end
+        finally
+            S.cancel_job!(r.active_job)
+        end
+    end
+end
+
+@testset "A retired job cannot post into the reused effect request slot" begin
+    r = owner_runtime()
+    first = r.active_job
+    slot = first.requests
+    S.submit!(r.machine, S.Request(S.Quit()))
+    @test S.take_cancelled!(r.machine) === first.ticket
+    r.active_job = S.Job(S.current_effect(r.machine), false, slot)
+    current = @async request_write(r)
+    try
+        yield()
+        @test !istaskdone(current)
+        stale = @async request_write(r, WRITE, first)
+        @test worker_result(stale) isa S.Cancelled
+        @test r.proxy.sends[] == 0 && !r.machine.mutated
+        @test S.service_effect_request!(r) == 1
+        @test worker_result(current) === nothing && r.proxy.sends[] == 1
+        @test slot.request === nothing
+    finally
+        S.cancel_job!(r.active_job)
+    end
+end
+
+@testset "Quit retains acknowledged progress and the first unsubmitted target" begin
+    r = owner_runtime(; quit = true)
+    job = r.active_job
+    first = S.QuitTarget(:source, "first", UInt32(1), UInt64(21), UInt32(321), Int64(101))
+    second = S.QuitTarget(:source, "second", UInt32(2), UInt64(22), UInt32(322), Int64(102))
+    worker = @async try
+        S.request_effect!(r, job, first)
+        S.request_effect!(r, job, WRITE)
+        S.request_effect!(r, job, S.QuitTargetAcknowledged())
+        S.request_effect!(r, job, second)
+        S.request_effect!(r, job, WRITE)
+    catch err
+        err
+    end
+    try
+        yield()
+        @test isempty(r.machine.quit_targets) && r.proxy.sends[] == 0
+        for progress in (true, false, true, true)
+            @test S.service_effect_request!(r, !progress) == 0
+            @test S.service_effect_request!(r, progress) == 1
+            yield()
+        end
+        @test !istaskdone(worker) && r.proxy.sends[] == 1
+
+        S.required_lost!(r.machine, "required native owner disappeared")
+        @test S.take_cancelled!(r.machine) === job.ticket
+        S.cancel_job!(job)
+        @test worker_result(worker) isa S.Cancelled
+        @test r.proxy.sends[] == 1
+        failure = r.machine.quit_failure
+        @test failure.submitted && failure.ticket === job.ticket
+        @test [(a.target, a.submitted, a.acknowledged) for a in failure.targets] ==
+            [(first, true, true), (second, false, false)]
+        @test S.current_effect(r.machine).effect isa S.Disconnect
+    finally
+        S.cancel_job!(job)
+    end
+end
+
+function measure_write_handoff()
+    r = owner_runtime()
+    start = Base.Event()
+    rounds = 10
+    worker = @async begin
+        wait(start)
+        for _ in 1:rounds
+            S.request_effect!(r, r.active_job, WRITE)
+        end
+    end
+    try
+        yield()
+        @assert r.proxy.sends[] == 0 && !r.machine.mutated
+        stats = @timed begin
+            notify(start)
+            for _ in 1:rounds
+                yield()
+                @assert S.service_effect_request!(r) == 1
+            end
+            yield()
+        end
+        @assert r.proxy.sends[] == rounds && r.machine.mutated
+        @assert worker_result(worker) === nothing
+        return stats.bytes, Base.gc_alloc_count(stats.gcstats)
+    finally
+        S.cancel_job!(r.active_job)
+        notify(start)
+    end
+end
+
+@testset "Warmed write handoff allocates zero bytes" begin
+    # Reuse the Job, worker and owned Pod across writes.
+    measure_write_handoff()
+    @test measure_write_handoff() == (0, 0)
+end
+
 end

@@ -1,6 +1,6 @@
 # Read the public Filter's NodeInfo and its server-owned ClientInfo on the
 # session's existing Core. The bound ID must also be the unique registry name.
-function admission_endpoint(session::Session)
+function admission_endpoint(session::Session, expected_instance::UInt64)
     id = node_id(session.endpoint)
     assert_identity!(session, UInt64(id))
     object = something(find_object(session, id))
@@ -23,7 +23,7 @@ function admission_endpoint(session::Session)
         get(properties, "pipewireao.rtc-control.protocol", nothing) == ControlClient.PROTOCOL &&
         get(properties, "pipewireao.rtc-control.profile", nothing) == SessionCodec.PROFILE &&
         get(properties, "pipewireao.rtc-control.owner-pid", nothing) == string(pid) &&
-        instance == session.machine.session ||
+        instance == expected_instance ||
         throw(ArgumentError("public RTC endpoint differs from its bound session identity"))
     return (;
         session_id = ControlClient.node_identity(SessionProfile.Profile(), properties, nothing),
@@ -42,7 +42,7 @@ function perform!(session::Session, job, ::VerifyAdmission)
         throw(ArgumentError("installed admission found a different public RTC Filter"))
     capture!(session, handle)
     capture!(session, UInt64(session.client_id))
-    endpoint = admission_endpoint(session)
+    endpoint = admission_endpoint(session, job.ticket.session)
     SessionAdmission.verify_admission!(deployment, endpoint; deadline, clock)
 
     # The independent provider has no managed Hold contract. Its native Links
@@ -52,7 +52,7 @@ function perform!(session::Session, job, ::VerifyAdmission)
     end
     check = () -> begin
         check_job(session, job)
-        admission_endpoint(session) == endpoint ||
+        admission_endpoint(session, job.ticket.session) == endpoint ||
             throw(ArgumentError("RTC endpoint changed during installed admission"))
         verify_held_links!(session)
     end

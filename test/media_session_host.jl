@@ -68,7 +68,7 @@ function wait_host(predicate, session)
 end
 
 function stop_effect_task!(session)
-    session.active_job === nothing || (session.active_job.cancelled = true)
+    session.active_job === nothing || S.cancel_job!(session.active_job)
     session.active_task === nothing || wait(session.active_task)
     session.active_job = nothing
     session.active_task = nothing
@@ -470,6 +470,52 @@ end
                     finally
                         close(session)
                     end
+                end
+            end
+        end
+    end
+
+    @testset "Quit and close wake the native write waiting for its owner" begin
+        for shutdown in (:quit, :close)
+            with_control_private_core() do socket, directory, daemon
+                session = host_session(socket, directory, daemon)
+                try
+                    prepare_host!(session)
+                    machine = session.machine
+                    foreign = @async for access in (
+                        () -> S.submit!(session, S.Request(S.Quit())),
+                        () -> session.ingress,
+                    )
+                        @test_throws "session state machines belong to the owner task" access()
+                    end
+                    fetch(foreign)
+                    @test machine.lifecycle === R.Ready && !S.effect_pending(machine)
+                    S.submit!(session, S.Request(S.SetProperties(); token = 17, payload = "graph"))
+                    job = session.active_job = S.Job(S.current_effect(machine), false, session.effect_requests)
+                    handle = UInt64(node_id(session.endpoint))
+                    S.capture!(session, handle)
+                    write = Pod(nothing)
+                    worker = session.active_task = @async try
+                        S.setparam!(session, job, handle, "Props", write)
+                    catch err
+                        err
+                    end
+                    yield()
+                    @test !istaskdone(worker) && !machine.mutated
+                    if shutdown === :quit
+                        @test S.stage!(session.queue, S.ShutdownRequested())
+                        S.Agent.do_work(session)
+                        @test S._retiring(machine)
+                    else
+                        close(session)
+                        @test session.done
+                    end
+                    timedwait(() -> istaskdone(worker), 5) === :ok ||
+                        error("native write did not wake after shutdown")
+                    @test fetch(worker) isa S.Cancelled && job.cancelled
+                    @test !machine.mutated
+                finally
+                    session.done || close(session)
                 end
             end
         end

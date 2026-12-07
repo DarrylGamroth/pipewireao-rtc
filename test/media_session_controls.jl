@@ -111,7 +111,9 @@ function enumerate!(runtime::Runtime, job, handle, param)
     runtime.index += 1
     return runtime.records[min(runtime.index, length(runtime.records))]
 end
-function setparam!(runtime::Runtime, job, handle, param, pod)
+function setparam!(runtime::Runtime, job, handle, param, pod, deadline = job.ticket.deadline)
+    now(runtime) < deadline <= job.ticket.deadline ||
+        throw(ArgumentError("invalid fixture write deadline"))
     runtime.mutations += 1
     push!(runtime.submitted, pod)
     runtime.send_failure && throw(ErrorException("native send failed"))

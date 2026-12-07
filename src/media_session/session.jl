@@ -32,7 +32,7 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     registry_listener::ManagedListener
     endpoint::F
     controller_endpoint::G
-    owner::Task
+    const owner::Task
     source_clock::S
     clock::Clocks.CachedNanoClock
     machine::Machine{Clocks.CachedNanoClock}
@@ -51,11 +51,14 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     client_id::UInt32
     controller::Union{Nothing,ControlCodec.ControllerIdentity}
     controller_facts::Vector{Ingress.Controller}
+    # Latest ingress decision for the pinned local controller, published to the effect task.
+    admitted_local::Union{Nothing,Ingress.Controller}
     token::Int64
     parameters_io::Dict{Tuple{UInt32,Cint},Parameters}
     barriers::Dict{Cint,Barrier}
     requests::Dict{UInt64,Ingress.AbstractTicket}
     next_request::UInt64
+    effect_requests::EffectRequests
     active_job::Union{Nothing,Job}
     active_task::Union{Nothing,Task}
     effect_result::Union{Nothing,EffectCompleted,EffectFailed}
@@ -66,6 +69,16 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     reported_quit_failure::UInt64
     done::Bool
     exitcode::Int
+end
+
+# The native effect tasks share transport resources with their owner. Only the
+# owner may obtain a session state machine to dispatch or inspect its state.
+function Base.getproperty(session::Session, field::Symbol)
+    if field === :machine || field === :ingress
+        current_task() === getfield(session, :owner) ||
+            error("session state machines belong to the owner task")
+    end
+    return getfield(session, field)
 end
 
 link_plan(session::Session) = session.link_plan
@@ -306,7 +319,7 @@ function start_effect!(session::Session)
         return 0
     # Retained terminal replies must leave ingress before the final native fence.
     with_effect(ready_for_effect, session.machine, session) || return 0
-    job = Job(ticket, false)
+    job = Job(ticket, false, session.effect_requests)
     session.active_job = job
     session.active_task = @async execute_effect!(session, job)
     return 1
@@ -328,6 +341,29 @@ function execute_effect!(session::Session, job::Job)
     end
     return nothing
 end
+
+effect_request!(session::Session, job::Job, request::EffectRequest) =
+    request_effect!(session, job, request)
+
+function send_owner_request!(
+    session::Session, job::Job, owner, command, header::ControlCodec.RequestHeader, deadline::Int64,
+)
+    if command isa OwnerStatusCommand
+        pod = ControlClient.encode_request(owner.profile, header, command)
+        return queryparam!(session, job, owner.handle, "Props", pod)
+    end
+    request = SendOwnerCommand(owner.handle, deadline, owner.profile, command, header)
+    return effect_request!(session, job, request)
+end
+
+function setparam!(
+    session::Session, job::Job, handle::UInt64, name::AbstractString, pod::Pod, deadline::Int64,
+)
+    return effect_request!(
+        session, job, SetParam(handle, parameter_id(Val(Symbol(name))), pod, deadline),
+    )
+end
+
 ready_for_effect(session, ::AbstractEffect) = true
 ready_for_effect(session, ::PublishQuit) =
     session.ingress.pending === nothing && session.ingress.retired === nothing
@@ -347,7 +383,10 @@ end
 function Agent.do_work(session::Session)
     current_task() === session.owner || error("session task ownership changed")
     Clocks.update!(session.clock, Clocks.time_nanos(session.source_clock))
-    work = session.done ? 0 : PipeWireAO.iterate!(session.loop; max_dispatches = 1)
+    # Record progress already observed by the effect before handling later loss
+    # or revocation. New mutations wait until queued observations and deadlines.
+    work = service_effect_request!(session, true)
+    work += session.done ? 0 : PipeWireAO.iterate!(session.loop; max_dispatches = 1)
     overflow = session.queue.overflow
     if overflow !== nothing && !session.overflow_seen
         session.overflow_seen = true
@@ -379,6 +418,9 @@ function Agent.do_work(session::Session)
     tick!(session.machine)
     Ingress.tick!(session.ingress)
     drain!(session)
+    if !session.done && session.queue.count == 0
+        work += service_effect_request!(session)
+    end
     work += start_effect!(session)
     if session.done || fault_settled(session.machine)
         report_quit_failure!(session)
@@ -492,8 +534,12 @@ function controller_fact(session, object, info::NodeInfo)
         full_info = info.change_mask & mask == mask,
     )
 end
+# The session owner publishes an immutable controller observation for its workers.
+_local_controller_facts(runtime, id) = Ingress.admitted_controller(runtime.ingress, id)
+_local_controller_facts(session::Session, _) = session.admitted_local
+
 function local_controller(runtime, id::UInt32)
-    facts = Ingress.admitted_controller(runtime.ingress, id)
+    facts = _local_controller_facts(runtime, id)
     facts === nothing && return nothing
     identity = facts.identity
     facts.name == runtime.configuration["controller.node.name"] &&
@@ -528,6 +574,7 @@ function observe_controllers!(session::Session)
         Ingress.controllers!(session.ingress, observations)
         session.controller_facts = observations
     end
+    session.admitted_local = Ingress.admitted_controller(session.ingress, local_id)
     if local_controller_identity === nothing
         session.controller = local_controller(session, local_id)
     end
@@ -572,14 +619,8 @@ function perform!(session::Session, job, ::RemoveControls)
             identity.global_id; pid = getpid(), instance = identity.instance,
             serial = identity.serial,
         )
-        object = find_object(session, identity.global_id)
-        object !== nothing && object.serial == identity.serial ||
-            throw(ArgumentError("session controller changed before retirement"))
-        retire_object!(session, identity.global_id)
     end
-    check_job(session, job)
-    submitted!(session.machine, job.ticket)
-    close(session.controller_endpoint)
+    effect_request!(session, job, RemoveControls())
     synchronize!(session, job)
     identity === nothing || quit_acknowledge!(session, job)
     for (id, serial) in session.retired
@@ -587,6 +628,20 @@ function perform!(session::Session, job, ::RemoveControls)
         await_condition!(() -> registry_serial(session, id) != serial, session, job)
         quit_acknowledge!(session, job)
     end
+    return nothing
+end
+
+function apply_effect_request!(session::Session, job, ::RemoveControls)
+    check_job(session, job)
+    identity = session.controller
+    if identity !== nothing
+        object = find_object(session, identity.global_id)
+        object !== nothing && object.serial == identity.serial ||
+            throw(ArgumentError("session controller changed before retirement"))
+        retire_object!(session, identity.global_id)
+    end
+    submitted!(session.machine, job.ticket)
+    close(session.controller_endpoint)
     return nothing
 end
 function perform!(session::Session, job, ::PublishQuit)
@@ -649,6 +704,8 @@ function serve!(session::Session)
 end
 
 function publish_parameter_source!(session::Session, job, handle, properties)
+    assert_identity!(session, handle)
+    check_job(session, job)
     PipeWireAO.update_properties!(session.endpoint, properties)
     synchronize!(session, job)
     assert_identity!(session, handle)
@@ -782,6 +839,9 @@ function prepare_parameter_forward!(session_type, job, command)
         }
     }
     Base.precompile(request_owner!, (session_type, job, parameter_owner, command))
+    Base.precompile(
+        ControlClient.encode_request, (ParameterSource.Profile, ControlCodec.RequestHeader, command),
+    )
     return nothing
 end
 
@@ -795,6 +855,7 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     Base.precompile(update!, (T, EffectCompleted{Nothing}))
     Base.precompile(update!, (T, EffectCompleted{SPA.Struct}))
     Base.precompile(update!, (T, EffectFailed))
+    Base.precompile(service_effect_request!, (T, Bool))
     controls = (
         (Status, Tuple{}, QueryStatus),
         (Properties, Tuple{String}, QueryProperties{Tuple{String}}),
@@ -836,6 +897,19 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     parameter_command = RunnerCodec.RunnerCommand{:parameter,ParameterSource.Arguments}
     prepare_parameter_forward!(T, Job, parameter_command)
     bootstrap = OwnerBootstrapCodec.PROFILE
+    for command in (OwnerBootstrapCodec.Command{:connect}, OwnerBootstrapCodec.Command{:quit})
+        Base.precompile(
+            ControlClient.encode_request, (typeof(bootstrap), ControlCodec.RequestHeader, command),
+        )
+    end
+    for profile in (AcquisitionLifecycleCodec.CalibrationLifecycleProfile,
+                    AcquisitionLifecycleCodec.CorrectionLifecycleProfile),
+        (operation, _) in AcquisitionLifecycleCodec.OPERATIONS
+        Base.precompile(
+            ControlClient.encode_request,
+            (profile, ControlCodec.RequestHeader, AcquisitionLifecycleCodec.LifecycleCommand{operation}),
+        )
+    end
     bootstrap_owner = Owner{
         typeof(bootstrap),
         ControlClient.Observation{
@@ -1026,11 +1100,13 @@ function Session(
             UInt32(0),
             nothing,
             Ingress.Controller[],
+            nothing,
             Int64(0),
             Dict{Tuple{UInt32,Cint},Parameters}(),
             Dict{Cint,Barrier}(),
             Dict{UInt64,Ingress.AbstractTicket}(),
             UInt64(0),
+            EffectRequests(),
             nothing,
             nothing,
             nothing,
