@@ -1,6 +1,8 @@
 # Single-owner dispatch for the RTC session
 
-The isolated worktree `experiment/rtc-owner-dispatch` branches from the clean
+The [rebase record](rebase.md) covers the current-main integration and subsequent corrections.
+
+The original isolated worktree `experiment/rtc-owner-dispatch` branches from the clean
 direct-admission prototype at `8183403`. The RTC implementation is `3e09cac`.
 
 The task running the session’s AgentInvoker owns the lifecycle, native command

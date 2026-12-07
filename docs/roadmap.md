@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-05. The active scope is the non-actuating development RTC.
+Updated 2026-12-07. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -12,46 +12,19 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### RTC lifecycle and protocols
 
-The single-owner prototype gives the Agent task exclusive dispatch of the
-session state machines and a reusable slot for a worker’s next scientific
-write. The owner records submission and sends in the same turn.
-[Ownership, cancellation and allocation evidence](validation/session-owner-20261207/README.md)
+Continue RTC lifecycle work on `experiment/rtc-owner-dispatch`, rebased onto
+shared main at `2873903`. The parent has five confirmed modes (Offline,
+Configuring, Ready, Running and Fault). Both startup paths enter Ready through
+one admission transition. An outstanding effect identifies pending command
+work. The retirement machine handles shutdown and fault recovery.
 
-The direct-admission prototype keeps the admission decision in Configuring.
-One installed effect verifies held resources and publishes discovery. Both
-startup paths use the same transition to Ready. [Protocol and verification](validation/lifecycle-protocols-20261206/direct-admission.md)
-
-The preceding installed-admission prototype removed the readiness Hsm. The installed
-service checked its native Status reply and sent the final receipt to the
-same admission handler used by launcher startup. [Behavior and allocation comparison](validation/lifecycle-protocols-20261206/installed-admission.md)
-
-The five-mode prototype keeps the RTC in its confirmed lifecycle throughout
-a command. Shutdown and recovery share a protocol, and an outstanding effect
-identifies each step of Start, Stop and preparation. [Lifecycle and protocol diagrams and verification](validation/lifecycle-protocols-20261206/five-mode-parent.md)
-
-The two-machine prototype keeps installed readiness separate. Stop and
-confirmed end-of-source share the same two holds under the existing command
-admission policy. Clients see Ready when both acknowledgements have arrived.
-The installed proof controller now observes Configuring while verifying held
-resources. The eight payload-bearing commands now complete through typed
-reply delivery with zero warmed allocations. [Command allocation measurements](validation/lifecycle-protocols-20261206/command-allocations.md)
-· [Simplified design and verification](validation/lifecycle-protocols-20261206/simplified.md)
-· [Three-machine comparison](validation/lifecycle-protocols-20261206/README.md)
-
-### RTC session lifecycle prototype
-
-An isolated design uses the parent to decide admission, command availability,
-shutdown and fault recovery. A single outstanding worker action sequences each
-command. The parent has 11 possible current states and two shared ancestors.
-Installed readiness remains a separately activated child. [Design and evidence](validation/session-policy-20261206/README.md)
-
-### RTC preparation prototype
-
-An isolated experiment keeps `Preparing` active across nine acknowledged
-effects and identifies progress through the outstanding ticket. It compares
-launcher and installed startup, cancellation and fault handling, and Julia
-package images at RTC 0.7.35.
-[Preparation evidence](validation/ticket-driven-preparing-20261206/README.md)
+One Agent task dispatches the session state machines. It processes native
+observations and checks the deadline before approving a worker's write.
+Stop can supersede a pending group operation, and the lifecycle tells systemd
+whether it accepted Quit.
+[Rebase and verification](validation/session-owner-20261207/rebase.md) ·
+[Lifecycle diagrams](validation/lifecycle-protocols-20261206/five-mode-parent.md) ·
+[Earlier design comparisons](EVIDENCE_INDEX.md)
 
 ### Shared RTC review
 
