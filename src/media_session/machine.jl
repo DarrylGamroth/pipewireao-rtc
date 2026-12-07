@@ -448,6 +448,11 @@ struct EffectCompleted{R} <: AbstractEvent
     at::Int64
 end
 
+# Only the installed service promotes a completed publication check to admission.
+struct InstalledAdmissionConfirmed
+    receipt::EffectCompleted{Nothing}
+end
+
 "A failed effect; `submitted` records possible mutation in addition to prior receipts."
 struct EffectFailed <: AbstractEvent
     ticket::EffectTicket
@@ -593,7 +598,6 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     source_end_supported::Bool
     installed::Bool
     admission_controller::Union{Nothing,Identity}
-    readiness::ReadinessHandshake
     retirement::Retirement
     warmed::Bool
     epoch::UInt64
@@ -853,7 +857,6 @@ function _begin_quit!(m::Machine, r::Request{Quit}, admitted_at::Int64)
     m.request, m.origin = PendingRequest(r), m.lifecycle_origin
     m.quit_failure = nothing
     m.quit_cleanup_failure = nothing
-    _leave_readiness!(m)
     m.quit_admitted_at = admitted_at
     m.deadline = deadline
     m.mutated = false
@@ -964,51 +967,23 @@ _next_preparation_effect(::HoldGraphs) = nothing
 
 @on_event function (m::Machine, ::Configuring, ::Completion, event)
     _retiring(m) && return Hsm.EventNotHandled
-    if Hsm.current(m.readiness) !== :Inactive
-        handled = Hsm.dispatch!(m.readiness, :Completion, (m, event))
-        # Only an accepted final confirmation ends an active readiness protocol.
-        if handled === Hsm.EventHandled && Hsm.current(m.readiness) === :Inactive
-            return Hsm.transition!(m, :Ready)
-        end
-        return handled
+    # The installed service consumes its own receipts. A late matching receipt
+    # still follows the common timeout and recovery path at Root.
+    if m.warmed
+        _matches(m, event.ticket) && _expired(m, event) && return Hsm.EventNotHandled
+        return Hsm.EventHandled
     end
     _accept!(m, event) || return Hsm.EventNotHandled
     next = _next_preparation_effect(event.ticket.effect)
     if next === nothing
         m.warmed = true
-        m.installed && Hsm.dispatch!(m.readiness, :Begin, m)
+        m.installed && _issue!(m, VerifyAdmission())
     else
         _issue!(m, next)
     end
     return Hsm.EventHandled
 end
 
-readiness_phase(m::Machine) = Hsm.current(m.readiness)
-confirming_publication(m::Machine) = confirming_publication(m.readiness)
-
-function _leave_readiness!(m)
-    Hsm.current(m.readiness) === :Inactive || Hsm.dispatch!(m.readiness, :Leave)
-    return nothing
-end
-
-@on_exit function (m::Machine, ::Configuring)
-    _leave_readiness!(m)
-    return nothing
-end
-
-@on_event function (m::Machine, ::Configuring, ::StatusRequested, r)
-    return Hsm.dispatch!(m.readiness, :StatusRequested, (m, r))
-end
-@on_event function (m::Machine, ::Configuring, ::ReadyPublished, _)
-    return Hsm.dispatch!(m.readiness, :ReadyPublished, m)
-end
-
-@on_event function (m::Machine, ::Configuring, ::Tick, _)
-    confirming_publication(m) || return Hsm.EventNotHandled
-    _now(m) < m.deadline && return Hsm.EventHandled
-    _start_recovery!(m, "Installed RTC readiness confirmation expired")
-    return Hsm.transition!(m, :Fault)
-end
 # An ordinary command retains its confirmed mode until its final receipt.
 function _advance_operation!(m, ::Type{<:RunGraphs}, operation)
     if operation == SESSION_START_OPERATION
@@ -1138,7 +1113,6 @@ end
 end
 @on_event function (m::Machine, ::Configuring, ::AdmissionControllerRemoved, event)
     _retiring(m) && return Hsm.EventNotHandled
-    admission_verified(m.readiness) && return Hsm.EventNotHandled
     launcher = m.admission_controller
     launcher !== nothing && launcher.global_id == event.id &&
     launcher.serial == event.serial || return Hsm.EventHandled
@@ -1150,7 +1124,6 @@ end
 end
 @on_event function (m::Machine, ::Configuring, ::WarmupRequested, r)
     _retiring(m) && return Hsm.EventNotHandled
-    admission_verified(m.readiness) && return Hsm.EventNotHandled
     if m.installed
         _reply!(m, r, :Failed; error = "Installed RTC owns admission")
     elseif r.controller === nothing ||
@@ -1162,28 +1135,51 @@ end
     end
     return Hsm.EventHandled
 end
-@on_event function (m::Machine, ::Configuring, ::AdmissionRequested, r)
-    # The launcher can admit only after all preparation receipts have arrived.
-    (!m.installed && m.warmed && !effect_pending(m)) || return Hsm.EventNotHandled
+# A launcher supplies its inspected identity. The installed service supplies
+# the final native receipt, with the original startup deadline and epoch.
+function _accept_admission!(m, r::Request{Admit})
+    if m.installed || effect_pending(m) || !m.warmed || _retiring(m)
+        _reply!(m, r, :Failed; error = "Resource admission is not available in this state")
+        return false
+    end
     if m.admission_controller === nothing || r.controller != m.admission_controller
-        _reply!(
-            m, r, :Failed; error = "Resource admission requires prior launcher inspection"
-        )
-        return Hsm.EventHandled
+        _reply!(m, r, :Failed; error = "Resource admission requires prior launcher inspection")
+        return false
     end
     _reply!(m, r, :Warmup, true; lifecycle = RunnerCodec.Ready)
+    return true
+end
+
+_accept_admission!(m, evidence) = false
+
+function _accept_admission!(m, evidence::InstalledAdmissionConfirmed)
+    event = evidence.receipt
+    return m.installed && m.warmed && !_retiring(m) &&
+           _effect_type(event.ticket) === ConfirmReady && _accept!(m, event)
+end
+
+@on_event function (m::Machine, ::Configuring, ::AdmissionRequested, evidence)
+    _accept_admission!(m, evidence) || return Hsm.EventHandled
     return Hsm.transition!(m, :Ready)
 end
-@on_event function (m::Machine, ::Root, ::WarmupRequested, r)
+
+function _warmup_unavailable!(m, r)
     _reply!(
         m, r, :Failed;
         error = something(m.failure, "Resource admission is not available in this state"),
     )
+    return nothing
+end
+
+@on_event function (m::Machine, ::Root, ::WarmupRequested, r)
+    _warmup_unavailable!(m, r)
     return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Root, ::AdmissionRequested, r)
-    _reply!(m, r, :Failed; error = "Resource admission is not available in this state")
+@on_event function (m::Machine, ::Root, ::AdmissionRequested, evidence)
+    if evidence isa Request{Admit}
+        _reply!(m, evidence, :Failed; error = "Resource admission is not available in this state")
+    end
     return Hsm.EventHandled
 end
 
@@ -1349,7 +1345,6 @@ function Machine(
         source_end_supported,
         installed,
         admission_controller,
-        ReadinessHandshake(),
         Retirement(),
         false,
         UInt64(0),

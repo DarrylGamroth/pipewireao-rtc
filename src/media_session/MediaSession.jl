@@ -12,7 +12,7 @@ import Hsm
 import Clocks
 import Agent
 using PrecompileTools: @compile_workload
-using Hsm: @hsmdef, @statedef, @on_initial, @on_event, @on_exit
+using Hsm: @hsmdef, @statedef, @on_initial, @on_event
 import ..PipeWireAORTC
 import ..Common
 import ..RunnerCodec
@@ -41,7 +41,6 @@ allocation-free or real-time callback claim.
 """
 abstract type AbstractEvent end
 
-include("readiness.jl")
 include("machine.jl")
 include("controls.jl")
 include("correction.jl")

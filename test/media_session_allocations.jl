@@ -11,50 +11,121 @@ const PAYLOAD_CONTROLLER = S.Identity(1109, 51_021, 4_000_000_013, 1307)
 const STOP_REQUEST = S.Request(S.Stop(); token = 20, payload = (), controller = CONTROLLER)
 
 installed_machine() = S.Machine(101; clock = Clocks.CachedNanoClock(Int64(0)), installed = true)
+launcher_machine() = S.Machine(101; clock = Clocks.CachedNanoClock(Int64(0)))
 
-function prepare!(machine)
+function owner_complete!(machine, ::Nothing, ticket, result)
+    return S.complete!(machine, ticket, result)
+end
+
+function owner_complete!(machine, proof::S.InstalledProof, ticket, result)
+    event = S.EffectCompleted(ticket, result, Clocks.time_nanos(machine.clock))
+    return S.installed_complete!(machine, proof, event)
+end
+
+function prepare!(machine, proof)
     for _ in 1:9
         ticket = S.current_effect(machine)
         S.submitted!(machine, ticket)
-        S.complete!(machine, ticket)
+        owner_complete!(machine, proof, ticket, nothing)
     end
-    @assert S.current_effect(machine).effect isa S.VerifyAdmission
+    @assert machine.lifecycle === R.Configuring && machine.warmed
     return nothing
 end
 
-function confirm_ready!(machine, proof)
-    S.complete!(machine, S.current_effect(machine), CONTROLLER)
-    S.submit!(machine, S.Request(S.Status(); token = 1, payload = (), controller = CONTROLLER))
+function held_inputs(machine, held)
+    C = PipeWireAORTC.ControlCodec
+    controller = C.ControllerIdentity(
+        CONTROLLER.global_id, CONTROLLER.serial, Int64(CONTROLLER.instance),
+    )
+    header = C.RequestHeader(
+        controller, Int64(machine.session), Int64(51), S.STATUS_OPERATION, Int64(1_000_000_000),
+    )
+    ticket = S.Ingress.Ticket(
+        header, R.RunnerCommand(:status), UInt8[], machine.deadline, CONTROLLER,
+    )
+    request = S.Request(ticket, UInt64(1))::S.Request{S.Status,Tuple{}}
+    reply = S.Reply(request.token, S.STATUS_OPERATION, R.Configuring, :Observed, held, nothing, false)
+    observation = S.ControlClient.Observation(
+        S.SessionProfile.Profile(), Int64(machine.session), CONTROLLER.pid,
+    )
+    observation.pending = header
+    S.ControlClient.observe!(observation, S.reply_pod(ticket, reply); at = Int64(0))
+    wire = S.ControlClient.matching_reply(observation, machine.deadline; now = Int64(0))::R.Completion
+    @assert wire.header.token == header.token && wire.header.operation == S.STATUS_OPERATION
+    return request, wire
+end
+
+function confirm_ready!(machine, proof, request, held, wire, owned_links = 0)
+    verify = S.current_effect(machine)
+    @assert verify.effect isa S.VerifyAdmission
+    owner_complete!(machine, proof, verify, CONTROLLER)
+    S.submit_status!(machine, proof, request)
     ticket = S.current_effect(machine)
     @assert ticket.effect isa S.CheckHeldStatus
     S.submitted!(machine, ticket)
-    S.complete!(machine, ticket, proof)
+    owner_complete!(machine, proof, ticket, held)
     @assert machine.lifecycle === R.Configuring && length(machine.replies) == 1
     S.foreach_reply!(machine) do reply
-        @assert reply.token == 1 && reply.operation == S.STATUS_OPERATION
+        @assert reply.token == request.token && reply.operation == S.STATUS_OPERATION
         @assert reply.outcome === :Observed && reply.lifecycle === R.Configuring
-        @assert reply.details === proof
+        @assert reply isa S.Reply{typeof(held)} && reply.details === held
     end
-    Hsm.dispatch!(machine, :ReadyPublished)
+    S.confirm_held_status(machine, proof, wire, owned_links)
+    @assert S.proof_published!(machine, proof)
     ticket = S.current_effect(machine)
     @assert ticket.effect isa S.ConfirmReady
     S.submitted!(machine, ticket)
-    S.complete!(machine, ticket)
+    owner_complete!(machine, proof, ticket, nothing)
     @assert machine.lifecycle === R.Ready && !S.effect_pending(machine)
     return nothing
 end
 
-function warmed_bytes(machine, proof)
-    preparation = @allocated prepare!(machine)
-    readiness = @allocated confirm_ready!(machine, proof)
-    return preparation, readiness
+function launcher_request!(machine, request, lifecycle)
+    S.submit!(machine, request)
+    @assert length(machine.replies) == 1
+    S.foreach_reply!(machine) do reply
+        @assert reply isa S.Reply{Bool} && reply.details
+        @assert reply.token == request.token && reply.operation == S.operation(request)
+        @assert reply.outcome === :Warmup && reply.lifecycle === lifecycle
+    end
+    return nothing
 end
 
-@testset "Installed startup controller allocates zero bytes after warmup" begin
-    # The native effect already owns this payload when handing it to the Hsm.
-    proof = S.status_details((; links = ()), running = false)
-    warmed_bytes(installed_machine(), proof)
-    @test warmed_bytes(installed_machine(), proof) == (0, 0)
+function launcher_ready!(machine, warmup, admit)
+    launcher_request!(machine, warmup, R.Configuring)
+    launcher_request!(machine, admit, R.Ready)
+    @assert machine.lifecycle === R.Ready && !S.effect_pending(machine)
+    return nothing
+end
+
+allocations(stats) = (stats.bytes, Base.gc_alloc_count(stats.gcstats))
+
+function measure_installed_startup(held, owned_links)
+    machine, proof = installed_machine(), S.InstalledProof()
+    request, wire = held_inputs(machine, held)
+    preparation = @timed prepare!(machine, proof)
+    admission = @timed confirm_ready!(machine, proof, request, held, wire, owned_links)
+    return allocations(preparation), allocations(admission)
+end
+
+function measure_launcher_startup(warmup, admit)
+    machine = launcher_machine()
+    preparation = @timed prepare!(machine, nothing)
+    admission = @timed launcher_ready!(machine, warmup, admit)
+    return allocations(preparation), allocations(admission)
+end
+
+@testset "Warmed installed and launcher startup allocate zero bytes" begin
+    # The adapter has already built the native payloads and decoded the matching Status.
+    for owned_links in (0, 513)
+        held = S.status_details((; links = fill(nothing, owned_links)), running = false)
+        measure_installed_startup(held, owned_links)
+        @test measure_installed_startup(held, owned_links) == ((0, 0), (0, 0))
+    end
+    warmup = S.Request(S.InspectWarmup(); token = 1, controller = CONTROLLER)
+    admit = S.Request(S.Admit(); token = 2, controller = CONTROLLER)
+    measure_launcher_startup(warmup, admit)
+    @test measure_launcher_startup(warmup, admit) == ((0, 0), (0, 0))
 end
 
 function check_cached!(machine, request, expected)
@@ -94,22 +165,27 @@ function complete_effect!(machine, result = nothing)
     return nothing
 end
 
-function ready_machine(proof)
-    machine = installed_machine()
-    prepare!(machine)
-    confirm_ready!(machine, proof)
-    return machine
+function ready_owner(held)
+    machine, proof = installed_machine(), S.InstalledProof()
+    request, wire = held_inputs(machine, held)
+    prepare!(machine, proof)
+    confirm_ready!(machine, proof, request, held, wire)
+    return machine, proof
 end
 
-function running_machine(proof)
-    machine = ready_machine(proof)
+ready_machine(held) = first(ready_owner(held))
+
+function running_owner(held)
+    machine, proof = ready_owner(held)
     S.submit!(machine, S.Request(S.Start()))
-    complete_effect!(machine)
-    complete_effect!(machine)
+    owner_complete!(machine, proof, S.current_effect(machine), nothing)
+    owner_complete!(machine, proof, S.current_effect(machine), nothing)
     @assert Hsm.current(machine) === :Running
     S.foreach_reply!(identity, machine)
-    return machine
+    return machine, proof
 end
+
+running_machine(held) = first(running_owner(held))
 
 function check_stop_reply!(machine, outcome, lifecycle, unknown)
     @assert length(machine.replies) == 1
@@ -297,10 +373,9 @@ function payload_request(command, payload)
 end
 
 function payload_command!(
-    machine, command, payload, expected, result, outcome, submitted, reply_seen,
+    machine, proof, request, expected, result, outcome, submitted, reply_seen,
 )
     serial, epoch = machine.serial + 1, machine.epoch + 1
-    request = payload_request(command, payload)
     S.submit!(machine, request)
     @assert Hsm.current(machine) === :Running && machine.lifecycle === R.Running
     @assert S.effect_pending(machine) && !machine.mutated
@@ -313,7 +388,7 @@ function payload_command!(
         @assert machine.mutated && S.current_effect(machine) === ticket
         @assert length(machine.replies) == 0
     end
-    S.complete!(machine, ticket, result)
+    owner_complete!(machine, proof, ticket, result)
     @assert Hsm.current(machine) === :Running && !S.effect_pending(machine)
     @assert length(machine.replies) == 1
     details = result isa S.ParameterRefusal ? nothing : result
@@ -332,19 +407,19 @@ function payload_command!(
 end
 
 function measure_payload_command(
-    proof, command, payload, expected, result, outcome, submitted,
+    held, command, payload, expected, result, outcome, submitted,
 )
-    machine = running_machine(proof)
+    machine, proof = running_owner(held)
+    request = payload_request(command, payload)
     serial, epoch = machine.serial + 1, machine.epoch + 1
     oracle = Ref(expected)
     reply_seen = Ref(false)
     measurement = @timed payload_command!(
-        machine, command, payload, oracle, result, outcome, submitted, reply_seen,
+        machine, proof, request, oracle, result, outcome, submitted, reply_seen,
     )
 
     # Keep the adapter's receipt alive across publication of another effect.
     ticket = measurement.value
-    request = payload_request(command, payload)
     next_request = S.Request(S.StartGroup(); token = request.token + 1, payload = "later")
     S.submit!(machine, next_request)
     next_ticket = S.current_effect(machine)
@@ -352,9 +427,9 @@ function measure_payload_command(
     @assert next_ticket.effect === S.RunGraphs("later", true)
     check_payload_ticket(ticket, request, serial, epoch, machine.session)
     check_payload_effect(oracle, ticket.effect)
-    S.complete!(machine, ticket, result)
+    owner_complete!(machine, proof, ticket, result)
     @assert S.current_effect(machine) === next_ticket && length(machine.replies) == 0
-    return measurement.bytes, Base.gc_alloc_count(measurement.gcstats)
+    return allocations(measurement)
 end
 
 function measure_job_effect(job, expected)

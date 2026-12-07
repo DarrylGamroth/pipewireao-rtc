@@ -6,14 +6,28 @@ struct ShutdownRequested <: AbstractEvent
     systemd::Bool
 end
 ShutdownRequested() = ShutdownRequested(false)
-struct DiscoveryPublished <: AbstractEvent end
+struct DiscoveryPublished <: AbstractEvent
+    session::UInt64
+    epoch::UInt64
+end
 struct PublicationFailed <: AbstractEvent
+    session::UInt64
+    epoch::UInt64
     reason::String
 end
+
+mutable struct InstalledProof
+    session::UInt64
+    epoch::UInt64
+    controller::Union{Nothing,Identity}
+    status_serial::UInt64
+end
+InstalledProof() = InstalledProof(0, 0, nothing, 0)
 
 mutable struct Admission
     deployment::SessionAdmission.InstalledAdmission
     remote::String
+    proof::InstalledProof
     client::Union{Nothing,ControlClient.Client}
     confirmation::Union{Nothing,Task}
     result::Union{Nothing,DiscoveryPublished,PublicationFailed}
@@ -94,8 +108,14 @@ function update!(session::Session, event::RequestReceived)
     return nothing
 end
 function update!(session::Session, event::EffectCompleted)
-    current = _matches(session.machine, event.ticket)
-    complete!(session.machine, event)
+    machine = session.machine
+    current = _matches(machine, event.ticket)
+    admission = session.admission
+    if admission === nothing
+        complete!(machine, event)
+    else
+        installed_complete!(machine, admission.proof, event)
+    end
     current && after_completion!(session, _effect_type(event.ticket))
     return nothing
 end
@@ -145,7 +165,14 @@ end
 function submit!(session::Session, request::Request{Status})
     running = _status_running(session.machine.lifecycle_origin)
     observe!(session.machine, Observation(nothing, status_details(session; running)))
-    return submit!(session.machine, request)
+    admission = session.admission
+    admission === nothing && return submit!(session.machine, request)
+    return submit_status!(session.machine, admission.proof, request)
+end
+function submit!(session::Session, request::Request{InspectWarmup})
+    admission = session.admission
+    admission === nothing && return submit!(session.machine, request)
+    return submit_warmup!(session.machine, admission.proof, request)
 end
 function submit!(session::Session, request::Request{Quit})
     # Ingress can consume part of a duty cycle before it admits Quit. Start
@@ -369,7 +396,12 @@ function Agent.do_work(session::Session)
         drain!(session)
         work += 1
     end
-    tick!(session.machine)
+    admission = session.admission
+    if admission === nothing
+        tick!(session.machine)
+    else
+        tick!(session.machine, admission.proof)
+    end
     Ingress.tick!(session.ingress)
     drain!(session)
     work += start_effect!(session)
@@ -789,7 +821,7 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     Base.precompile(update!, (T, EffectCompleted{Nothing}))
     Base.precompile(update!, (T, EffectCompleted{SPA.Struct}))
     Base.precompile(update!, (T, EffectCompleted{Identity}))
-    Base.precompile(confirm_installed_ready!, (T, Admission, Int64))
+    Base.precompile(confirm_installed_ready!, (T, Admission, Int64, Tuple{UInt64,UInt64}))
     Base.precompile(update!, (T, EffectFailed))
     controls = (
         (Status, Tuple{}, QueryStatus),
@@ -926,8 +958,10 @@ function Session(
     isdefined(PipeWireAO, :iterate!) ||
         throw(ArgumentError("MediaSession requires PipeWireAO's owner-thread iterate! API"))
     deployment = attachment === nothing ? SessionAdmission.installed_admission(file; clock) : attachment.deployment
-    admission = deployment === nothing ? nothing :
-        Admission(deployment, config["context.properties"]["remote.name"], nothing, nothing, nothing, false, false)
+    admission = deployment === nothing ? nothing : Admission(
+        deployment, config["context.properties"]["remote.name"], InstalledProof(),
+        nothing, nothing, nothing, false, false,
+    )
     queue = EventQueue()
     objects = Dict{UInt32,Object}()
     loop = MainLoop()
@@ -1251,7 +1285,9 @@ function precompile_installed_session(::Type{T}) where {T<:Session}
     precompile(SessionConfiguration.installed_links, (Dict{String,Any}, Dict{String,Any}))
     precompile(serve!, (T,))
     precompile(create_links!, (T, Job))
-    precompile(confirm_installed_ready!, (T, Admission, Int64))
+    precompile(confirm_installed_ready!, (T, Admission, Int64, Tuple{UInt64,UInt64}))
+    precompile(update!, (T, PublicationFailed))
+    precompile(update!, (T, DiscoveryPublished))
     precompile(_validate_link!, (T, LinkRecord, LinkInfo))
     precompile(validate_format, (PolicyPod, PortContract))
     PortContract(Dict{String,Any}(

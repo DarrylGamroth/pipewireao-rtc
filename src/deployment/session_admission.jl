@@ -345,7 +345,7 @@ end
 """
     publish_ready!(check, context, endpoint; deadline, clock)
 
-After native Ready, verify required owner and RTC placement before retaining
+After the fresh native held Status, verify required owner and RTC placement before retaining
 startup evidence and publishing discovery. Run the
 session's readiness check immediately before and after publishing discovery.
 Withdraw the locator if the final check fails.

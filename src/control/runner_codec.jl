@@ -143,6 +143,14 @@ function RunnerCommand(operation::Symbol, args...)
     return RunnerCommand{operation,typeof(args)}(args)
 end
 
+const StatusDetails = @NamedTuple begin
+    running::Bool
+    owned_nodes::UInt64
+    owned_links::UInt64
+    discarded_buffers::UInt64
+    discarded_by_sink::Dict{String,UInt64}
+end
+
 struct RunnerResult{O,T<:NamedTuple}
     outcome::Outcome
     details::T
@@ -629,17 +637,14 @@ function _decode_details(operation::UInt32, fields, state::Lifecycle)
             r = _arity(_fields(row), 2)
             (_name(r[1]), reinterpret(UInt64, _long(r[2])))
         end
-        return _result(
-            operation,
-            Observed,
-            (
-                running = _bool(fields[1]),
-                owned_nodes = reinterpret(UInt64, _long(fields[2])),
-                owned_links = reinterpret(UInt64, _long(fields[3])),
-                discarded_buffers = reinterpret(UInt64, _long(fields[4])),
-                discarded_by_sink = sinks,
-            ),
-        )
+        details = StatusDetails((
+            _bool(fields[1]),
+            reinterpret(UInt64, _long(fields[2])),
+            reinterpret(UInt64, _long(fields[3])),
+            reinterpret(UInt64, _long(fields[4])),
+            sinks,
+        ))
+        return _result(operation, Observed, details)
     elseif operation == 4
         _arity(fields, 2)
         properties = _unique_rows(RunnerScalar, _rows(fields[2])) do row

@@ -1,19 +1,100 @@
+# The effect slot identifies in-flight work. The proof retains the verified
+# controller and the serial of the one Status check allowed for this startup.
+_installed_startup(m) = m.installed && m.warmed &&
+    Hsm.current(m) === :Configuring && !_retiring(m)
+
+proof_active(m, proof) = _installed_startup(m) && proof.controller !== nothing &&
+    proof.session == m.session && proof.epoch == m.epoch
+
+confirming_publication(m, proof) = proof_active(m, proof) &&
+    (!effect_pending(m) || _effect_type(current_effect(m)) === CheckHeldStatus)
+
+_proof_checked(m, proof) = proof_active(m, proof) &&
+    proof.status_serial != 0 && proof.status_serial == m.serial && !effect_pending(m)
+
+function installed_complete!(m::Machine, proof::InstalledProof, event::EffectCompleted)
+    ticket = event.ticket
+    kind = _effect_type(ticket)
+    kind in (VerifyAdmission, CheckHeldStatus, ConfirmReady) || return complete!(m, event)
+    _matches(m, ticket) || return nothing
+    _expired(m, event) && return complete!(m, event)
+
+    if kind === VerifyAdmission
+        _installed_startup(m) || return nothing
+        controller = event.result::Identity
+        m.effect = nothing
+        m.admission_controller = nothing
+        proof.session = ticket.session
+        proof.epoch = ticket.epoch
+        proof.controller = controller
+        proof.status_serial = 0
+    elseif kind === CheckHeldStatus
+        proof_active(m, proof) && proof.status_serial == ticket.serial || return nothing
+        m.effect = nothing
+        _finish!(m, :Observed, event.result)
+    elseif event isa EffectCompleted{Nothing} && proof_active(m, proof) && proof.status_serial != 0 &&
+           proof.status_serial == ticket.serial - 1
+        Hsm.dispatch!(m, :AdmissionRequested, InstalledAdmissionConfirmed(event))
+    end
+    return nothing
+end
+
+function submit_status!(m::Machine, proof::InstalledProof, request::Request{Status})
+    proof_active(m, proof) || return submit!(m, request)
+    if proof.status_serial == 0 && request.controller == proof.controller && !effect_pending(m)
+        m.request = PendingRequest(request)
+        _issue!(m, CheckHeldStatus())
+        proof.status_serial = current_effect(m).serial
+    elseif proof.status_serial == 0 || request.controller == proof.controller
+        _reply!(m, request, :Failed; error = "Installed RTC admission is in progress")
+    else
+        return submit!(m, request)
+    end
+    return nothing
+end
+
+function submit_warmup!(m::Machine, proof::InstalledProof, request::Request{InspectWarmup})
+    proof_active(m, proof) && return _warmup_unavailable!(m, request)
+    return submit!(m, request)
+end
+
+function tick!(m::Machine, proof::InstalledProof)
+    if confirming_publication(m, proof) && _now(m) >= m.deadline
+        return required_lost!(m, "Installed RTC readiness confirmation expired")
+    end
+    return tick!(m)
+end
+
+function proof_published!(m::Machine, proof::InstalledProof)
+    _proof_checked(m, proof) && _now(m) < m.deadline || return false
+    _issue!(m, ConfirmReady())
+    return true
+end
+
 # The dedicated client's request! matches the new native token and identity.
 # Its Status can succeed during admission only after the fresh held check.
-function confirm_held_status(machine::Machine, reply, owned_links::Integer)
-    readiness_phase(machine) === :AwaitingReadyPublication &&
-    reply isa SessionCodec.Completion &&
-    reply.header.operation == STATUS_OPERATION &&
-    reply.header.result == 0 &&
-    reply.result isa RunnerCodec.RunnerResult{:status} &&
-    reply.result.outcome === RunnerCodec.Observed &&
-    reply.error === nothing &&
-    reply.lifecycle === RunnerCodec.Configuring ||
-        throw(ArgumentError("fresh direct Status did not confirm installed admission"))
-    details = reply.result.details
-    !details.running && details.owned_links == owned_links ||
-        throw(ArgumentError("RTC Status did not confirm held execution and declared Links"))
-    return nothing
+function confirm_held_status(machine::Machine, proof::InstalledProof, reply, owned_links::Integer)
+    if _proof_checked(machine, proof) && reply isa SessionCodec.Completion &&
+       reply.header.endpoint_instance == machine.session &&
+       _proof_controller_matches(proof, reply.header.controller) &&
+       reply.header.operation == STATUS_OPERATION && reply.header.result == 0 &&
+       reply.error === nothing && reply.lifecycle === RunnerCodec.Configuring
+        result = reply.result
+        if result isa RunnerCodec.RunnerResult{:status,RunnerCodec.StatusDetails} &&
+           result.outcome === RunnerCodec.Observed
+            details = result.details
+            !details.running && details.owned_links == owned_links ||
+                throw(ArgumentError("RTC Status did not confirm held execution and declared Links"))
+            return nothing
+        end
+    end
+    throw(ArgumentError("fresh direct Status did not confirm installed admission"))
+end
+
+function _proof_controller_matches(proof, wire)
+    controller = something(proof.controller)
+    return wire !== nothing && wire.global_id == controller.global_id &&
+        wire.serial == controller.serial && wire.instance == controller.instance
 end
 
 # Managed activation verifies the public native endpoint from a separate PipeWire
@@ -59,9 +140,12 @@ function perform!(session::Session, job, ::VerifyAdmission)
     return expected
 end
 
-function check_publication(session, deadline)
+function check_publication(session, deadline, startup = (session.machine.session, session.machine.epoch))
+    machine = session.machine
+    admission = session.admission
     !session.done && session.queue.overflow === nothing &&
-        confirming_publication(session.machine) ||
+        startup == (machine.session, machine.epoch) &&
+        admission !== nothing && confirming_publication(machine, admission.proof) ||
         throw(ArgumentError("RTC admission was revoked during publication"))
     Clocks.time_nanos(session.source_clock) < deadline ||
         throw(ArgumentError("RTC admission publication expired"))
@@ -69,11 +153,11 @@ function check_publication(session, deadline)
     return nothing
 end
 
-publication_check(session, deadline) = () -> check_publication(session, deadline)
+publication_check(session, deadline, startup) = () -> check_publication(session, deadline, startup)
 
-function confirm_installed_ready!(session, admission, deadline)
+function confirm_installed_ready!(session, admission, deadline, startup)
     try
-        check = publication_check(session, deadline)
+        check = publication_check(session, deadline, startup)
         client = something(admission.client)
         clock = session.source_clock
         completion = ControlClient.request!(
@@ -81,26 +165,29 @@ function confirm_installed_ready!(session, admission, deadline)
             deadline = min(deadline, Base.checked_add(Clocks.time_nanos(clock), Int64(10_000_000_000))),
             check,
         )
-        confirm_held_status(session.machine, completion, length(session.declared_links))
+        confirm_held_status(session.machine, admission.proof, completion, length(session.declared_links))
         endpoint = admission_endpoint(session)
         SessionAdmission.publish_ready!(admission.deployment, endpoint; deadline, clock) do
             check()
             admission_endpoint(session) == endpoint ||
                 throw(ArgumentError("RTC endpoint changed before Ready publication"))
         end
-        admission.result = DiscoveryPublished()
+        admission.result = DiscoveryPublished(startup...)
     catch error
-        admission.result = PublicationFailed(sprint(showerror, error))
+        admission.result = PublicationFailed(startup..., sprint(showerror, error))
     end
     return nothing
 end
 
 function after_completion!(session::Session, ::Type{VerifyAdmission})
-    readiness_phase(session.machine) === :AwaitingReadyStatus || return nothing
     admission = something(session.admission)
-    deadline = session.machine.deadline
+    machine = session.machine
+    proof = admission.proof
+    proof_active(machine, proof) || return nothing
+    startup = (proof.session, proof.epoch)
+    deadline = machine.deadline
     # The Agent must keep dispatching PipeWire while its public Status is in flight.
-    admission.confirmation = @async confirm_installed_ready!(session, admission, deadline)
+    admission.confirmation = @async confirm_installed_ready!(session, admission, deadline, startup)
     return nothing
 end
 
@@ -117,23 +204,28 @@ function finish_publication!(session)
     return 1
 end
 
-function update!(session::Session, event::PublicationFailed)
-    if confirming_publication(session.machine)
-        required_lost!(session.machine, event.reason)
-    end
+function update!(session, event::PublicationFailed)
+    machine = session.machine
+    (event.session, event.epoch) == (machine.session, machine.epoch) || return nothing
+    admission = session.admission
+    admission === nothing && return nothing
+    confirming_publication(machine, admission.proof) && required_lost!(machine, event.reason)
     return nothing
 end
 
-function update!(session::Session, ::DiscoveryPublished)
-    readiness_phase(session.machine) === :AwaitingReadyPublication || return nothing
-    admission = something(session.admission)
+function update!(session, event::DiscoveryPublished)
+    machine = session.machine
+    startup = (event.session, event.epoch)
+    startup == (machine.session, machine.epoch) || return nothing
+    admission = session.admission
+    admission !== nothing && _proof_checked(machine, admission.proof) || return nothing
     try
-        check_publication(session, session.machine.deadline)
+        check_publication(session, machine.deadline, startup)
         admission_endpoint(session)
-        Hsm.dispatch!(session.machine, :ReadyPublished)
+        proof_published!(machine, admission.proof)
         drain!(session)
     catch error
-        required_lost!(session.machine, sprint(showerror, error))
+        required_lost!(machine, sprint(showerror, error))
     end
     return nothing
 end
@@ -165,6 +257,9 @@ function after_completion!(session::Session, ::Type{ConfirmReady})
             throw(ArgumentError("systemd service changed after the final held Link check"))
         drain!(session)
         Hsm.current(session.machine) === :Ready && !effect_pending(session.machine) || return nothing
+        # Queue draining and the last unit check can outlast this duty cycle’s cached clock.
+        Clocks.time_nanos(session.source_clock) < session.machine.deadline ||
+            throw(ArgumentError("Installed RTC readiness confirmation expired"))
         SystemdOwners.notify_ready!()
         session.admission.notified = true
         manager = session.admission.deployment.manager
@@ -186,7 +281,7 @@ function precompile_admission(::Type{T}) where {T<:Session}
     }
     client = ControlClient.Client{observation,clock}
     check = Core.Compiler.return_type(admission_check, Tuple{T,Job})
-    status_check = Core.Compiler.return_type(publication_check, Tuple{T,Int64})
+    status_check = Core.Compiler.return_type(publication_check, Tuple{T,Int64,Tuple{UInt64,UInt64}})
     status = typeof(SessionCodec.RunnerCommand(:status))
     precompile(
         Core.kwcall,
