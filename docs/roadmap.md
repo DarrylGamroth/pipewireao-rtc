@@ -12,6 +12,11 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### RTC lifecycle and protocols
 
+The single-owner prototype gives the Agent task exclusive dispatch of the
+session state machines and a reusable slot for a worker’s next scientific
+write. The owner records submission and sends in the same turn.
+[Ownership, cancellation and allocation evidence](validation/session-owner-20261207/README.md)
+
 The direct-admission prototype keeps the admission decision in Configuring.
 One installed effect verifies held resources and publishes discovery. Both
 startup paths use the same transition to Ready. [Protocol and verification](validation/lifecycle-protocols-20261206/direct-admission.md)

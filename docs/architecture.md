@@ -159,6 +159,14 @@ admission and cleanup fences
 the exact session-owned Links. An independent WirePlumber instance can manage
 site devices outside these routes. [Exact topology and cleanup](operations.md#rtc-dev-003--exact-topology-realization-and-cleanup)
 
+The task serving MediaSession drives the lifecycle, ingress and retirement
+state machines with an Agent.jl duty cycle. Cooperative effect tasks wait for
+native observations and pass scientific write requests to that owner. The
+owner handles pending native observations, checks the current request and
+deadline, records submission, and calls the native setter. An acknowledged
+Quit target is recorded before a later loss can retire the operation.
+[Owner dispatch and verification](validation/session-owner-20261207/README.md)
+
 | Component | Selected responsibility |
 | --- | --- |
 | Headless RTC application | Own lifecycle, exact admission, explicit application links, source-first stop, reset/update sequencing, deadlines, required-loss handling, cleanup and fresh readmission. The Julia `MediaSession` owner uses PipeWireAO.jl's public interfaces. |
