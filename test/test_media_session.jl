@@ -8,23 +8,19 @@ const R = PipeWireAORTC.RunnerCodec
 const C = PipeWireAORTC.ControlCodec
 zero_clock() = Clocks.CachedNanoClock(Int64(0))
 
-function acknowledge!(m, result = nothing; submitted = true, proof = nothing)
+function acknowledge!(m, result = nothing; submitted = true)
     ticket = something(m.effect)
     submitted && S.submitted!(m, ticket)
-    if proof === nothing
-        S.complete!(m, ticket, result)
-    else
-        S.installed_complete!(m, proof, S.EffectCompleted(ticket, result, Clocks.time_nanos(m.clock)))
-    end
+    S.complete!(m, ticket, result)
     @test Hsm.current(m) === Symbol(m.lifecycle)
     return ticket
 end
-function sequence!(m, types; proof = nothing)
+function sequence!(m, types)
     tickets = S.EffectTicket[]
     for type in types
         @test m.effect !== nothing
         @test typeof(m.effect.effect) <: type
-        push!(tickets, acknowledge!(m; proof))
+        push!(tickets, acknowledge!(m))
     end
     return tickets
 end
@@ -114,7 +110,6 @@ end
     for installed in (false, true)
         clock = Clocks.CachedNanoClock(-SECOND)
         m = S.Machine(101; clock, installed, startup_timeout_ns = 3 * SECOND)
-        proof = installed ? S.InstalledProof() : nothing
         deadline = 2 * SECOND
         status = S.status_details((; links = ()), running = false)
         controller = C.ControllerIdentity(
@@ -131,7 +126,7 @@ end
             @test ticket.deadline == m.deadline == deadline
 
             Clocks.advance!(clock, SECOND ÷ 4)
-            installed ? S.tick!(m, proof) : S.tick!(m)
+            S.tick!(m)
             S.observe!(m, S.Observation(nothing, status))
             header = C.RequestHeader(
                 controller, Int64(101), Int64(serial), S.STATUS_OPERATION, SECOND
@@ -163,11 +158,6 @@ end
                 S.submitted!(m, wrong)
                 S.complete!(m, wrong)
                 S.fail!(m, wrong, "wrong ticket")
-                if installed
-                    S.installed_complete!(
-                        m, proof, S.EffectCompleted(wrong, nothing, Clocks.time_nanos(clock))
-                    )
-                end
                 @test m.effect === ticket && m.mutated == mutated
             end
             if previous !== nothing
@@ -178,7 +168,7 @@ end
             @test m.deadline == deadline && m.epoch == 1 && m.serial == serial
             @test S.take_cancelled!(m) === nothing && isempty(S.take_replies!(m))
 
-            previous = acknowledge!(m; proof)
+            previous = acknowledge!(m)
         end
         @test m.warmed && m.lifecycle === R.Configuring
         @test m.deadline == deadline && m.epoch == 1
@@ -237,356 +227,155 @@ function native_status_ticket(m, token)
     return S.Ingress.Ticket(header, R.RunnerCommand(:status), UInt8[], m.deadline, LAUNCHER)
 end
 
-function held_status_reply!(m, proof)
-    request = native_status_ticket(m, 15)
-    S.submit_status!(m, proof, S.Request(request, UInt64(31)))
-    @test m.effect.effect isa S.CheckHeldStatus
-    held = S.status_details((; links = ()), running = false)
-    acknowledge!(m, held; submitted = false, proof)
-    reply = only(S.take_replies!(m))
-    @test reply.token == 31 && reply.details === held && reply.lifecycle === R.Configuring
-    return R.decode_completion(S.reply_pod(request, reply))
-end
-
-@testset "Installed RTC admits held resources and confirms its own native Status" begin
-    m = S.Machine(101; clock = zero_clock(), installed = true)
-    proof = S.InstalledProof()
+@testset "Installed admission uses the final native receipt" begin
+    clock = zero_clock()
+    m = S.Machine(101; clock, installed = true)
     warmup = S.Request(S.InspectWarmup(); controller = LAUNCHER)
-    S.submit_warmup!(m, proof, warmup)
+    S.submit!(m, warmup)
     @test only(S.take_replies!(m)).error == "Installed RTC owns admission"
-    sequence!(m, PREPARATION; proof)
+    sequence!(m, PREPARATION)
     @test Hsm.current(m) === :Configuring && m.lifecycle === R.Configuring
-    verification = something(m.effect)
-    @test verification.effect isa S.VerifyAdmission
-    S.submit_warmup!(m, proof, warmup)
+    @test m.warmed && m.admission_controller === nothing
+    ticket = something(m.effect)
+    @test ticket.effect === S.VerifyAdmission()
+
+    S.submit!(m, warmup)
     @test only(S.take_replies!(m)).error == "Installed RTC owns admission"
     S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
     @test only(S.take_replies!(m)).outcome === :Failed
-    @test m.effect === verification
-
-    cached_request = native_status_ticket(m, 14)
-    cached_status = S.status_details((; links = ()), running = false)
-    S.observe!(m, S.Observation(nothing, cached_status))
-    S.submit_status!(m, proof, S.Request(cached_request, UInt64(18)))
-    cached = only(S.take_replies!(m))
-    @test cached.outcome === :Observed && cached.lifecycle === R.Configuring
-    cached_pod = S.reply_pod(cached_request, cached)
-    cached_wire = R.decode_completion(cached_pod)
-    @test_throws "fresh direct Status did not confirm installed admission" S.confirm_held_status(
-        m, proof, cached_wire, 0
-    )
-
-    verified = S.EffectCompleted(verification, LAUNCHER, Int64(0))
-    S.complete!(m, verified)
-    @test m.effect === verification && m.lifecycle === R.Configuring
-    @test !S.proof_published!(m, proof)
-    wrong_session = S.EffectTicket(
-        verification.session + 1, verification.epoch, verification.serial,
-        verification.operation, verification.origin, verification.deadline,
-        verification.effect, verification.target,
-    )
-    S.installed_complete!(m, proof, S.EffectCompleted(wrong_session, LAUNCHER, Int64(0)))
-    @test m.effect === verification && isempty(S.take_replies!(m))
-    acknowledge!(m, LAUNCHER; submitted = false, proof)
-    @test S.proof_active(m, proof) && m.lifecycle === R.Configuring && m.effect === nothing
-    S.submit_warmup!(m, proof, warmup)
-    @test only(S.take_replies!(m)).error == "Resource admission is not available in this state"
-    Hsm.dispatch!(m, :AdmissionControllerRemoved, (; id = LAUNCHER.global_id, LAUNCHER.serial))
-    @test !S.proof_published!(m, proof) && m.effect === nothing
-    foreign = S.Identity(LAUNCHER.global_id, LAUNCHER.serial + 1, LAUNCHER.instance, LAUNCHER.pid)
-    S.submit_status!(m, proof, S.Request(S.Status(); controller = foreign))
-    rejected = only(S.take_replies!(m))
-    @test rejected.outcome === :Failed
-    @test rejected.error == "Installed RTC admission is in progress"
-    S.submit!(m, S.Request(S.Status(); controller = LAUNCHER))
-    @test only(S.take_replies!(m)).details === cached_status && m.effect === nothing
     S.submit!(m, S.Request(S.Start()))
     @test only(S.take_replies!(m)).outcome === :Failed
 
-    request = native_status_ticket(m, 15)
-    S.submit_status!(m, proof, S.Request(request, UInt64(19)))
-    held_check = something(m.effect)
-    @test held_check.effect isa S.CheckHeldStatus
-    @test (held_check.serial, held_check.operation, held_check.deadline) ==
-        (verification.serial + 1, S.STATUS_OPERATION, verification.deadline)
-    @test held_check.epoch == verification.epoch && held_check.origin isa S.ConfiguringOrigin
-    S.complete!(m, verification, foreign)
-    S.installed_complete!(m, proof, verified)
-    S.fail!(m, verification, "duplicate verification receipt")
-    @test !S.proof_published!(m, proof)
-    S.submit_status!(m, proof, S.Request(S.Status(); controller = LAUNCHER, token = 20))
-    duplicate = only(S.take_replies!(m))
-    @test (duplicate.token, duplicate.lifecycle, duplicate.outcome) == (20, R.Configuring, :Failed)
-    @test duplicate.error == "Installed RTC admission is in progress"
-    S.submit_status!(m, proof, S.Request(S.Status(); controller = foreign, token = 21))
-    unrelated = only(S.take_replies!(m))
-    @test (unrelated.token, unrelated.lifecycle, unrelated.outcome, unrelated.details) ==
-        (21, R.Configuring, :Observed, cached_status)
-    @test m.effect === held_check && m.request.token == 19
-    held_status = S.status_details((; links = ()), running = false)
-    S.complete!(m, held_check, held_status)
-    @test m.effect === held_check && isempty(S.take_replies!(m))
-    acknowledge!(m, held_status; submitted = false, proof)
-    reply = only(S.take_replies!(m))
-    @test reply.token == 19 && reply.details === held_status && reply.lifecycle == R.Configuring
-    observation = S.ControlClient.Observation(S.SessionProfile.Profile(), Int64(101), LAUNCHER.pid)
-    observation.pending = request.header
-    S.ControlClient.observe!(observation, cached_pod; at = Int64(10))
-    @test S.ControlClient.matching_reply(observation, SECOND; now = Int64(10)) === nothing
-    S.ControlClient.observe!(observation, S.reply_pod(request, reply); at = Int64(11))
-    wire = S.ControlClient.matching_reply(observation, SECOND; now = Int64(11))
-    @test wire.header.token == 15 && wire.header.operation == S.STATUS_OPERATION
-    @test wire.lifecycle == R.Configuring && wire.result.details == cached_wire.result.details
-    @test S.confirm_held_status(m, proof, wire, 0) === nothing
-    for header in (
-        C.ReplyHeader(wire.header.controller, Int64(102), wire.header.token, S.STATUS_OPERATION, Int32(0)),
-        C.ReplyHeader(
-            C.ControllerIdentity(foreign.global_id, foreign.serial, Int64(foreign.instance)),
-            Int64(101), wire.header.token, S.STATUS_OPERATION, Int32(0),
+    request = native_status_ticket(m, 14)
+    status = S.status_details((; links = ()), running = false)
+    S.observe!(m, S.Observation(nothing, status))
+    S.submit!(m, S.Request(request, UInt64(18)))
+    cached = only(S.take_replies!(m))
+    @test (cached.token, cached.operation) == (18, S.STATUS_OPERATION)
+    @test cached.outcome === :Observed && cached.lifecycle === R.Configuring
+    @test cached.details === status
+    wire = R.decode_completion(S.reply_pod(request, cached))
+    @test wire.header.token == request.header.token && wire.lifecycle === R.Configuring
+    @test !wire.result.details.running
+    @test m.effect === ticket && m.lifecycle === R.Configuring
+
+    # An unrelated receipt cannot enter Ready or expire the live operation.
+    Clocks.update!(clock, ticket.deadline - 1)
+    for stale in (
+        S.EffectTicket(
+            ticket.session + 1, ticket.epoch, ticket.serial, ticket.operation,
+            ticket.origin, ticket.deadline, ticket.effect, ticket.target,
+        ),
+        S.EffectTicket(
+            ticket.session, ticket.epoch - 1, ticket.serial, ticket.operation,
+            ticket.origin, ticket.deadline, ticket.effect, ticket.target,
+        ),
+        S.EffectTicket(
+            ticket.session, ticket.epoch, ticket.serial - 1, ticket.operation,
+            ticket.origin, ticket.deadline, ticket.effect, ticket.target,
+        ),
+        S.EffectTicket(
+            ticket.session, ticket.epoch, ticket.serial, S.STATUS_OPERATION,
+            ticket.origin, ticket.deadline, ticket.effect, ticket.target,
+        ),
+        S.EffectTicket(
+            ticket.session, ticket.epoch, ticket.serial, ticket.operation,
+            S.ReadyOrigin(), ticket.deadline, ticket.effect, ticket.target,
+        ),
+        S.EffectTicket(
+            ticket.session, ticket.epoch, ticket.serial, ticket.operation,
+            ticket.origin, ticket.deadline + 10, ticket.effect, ticket.target,
+        ),
+        S.EffectTicket(
+            ticket.session, ticket.epoch, ticket.serial, ticket.operation,
+            ticket.origin, ticket.deadline, S.HoldGraphs(), ticket.target,
+        ),
+        S.EffectTicket(
+            ticket.session, ticket.epoch, ticket.serial, ticket.operation,
+            ticket.origin, ticket.deadline, ticket.effect, LAUNCHER,
         ),
     )
-        unrelated_wire = R.Completion(header, wire.lifecycle, wire.result, wire.error)
-        @test_throws "fresh direct Status did not confirm installed admission" S.confirm_held_status(
-            m, proof, unrelated_wire, 0
-        )
+        S.complete!(m, S.EffectCompleted(stale, nothing, ticket.deadline))
+        S.fail!(m, stale, "unrelated admission failure")
+        @test m.effect === ticket && m.lifecycle === R.Configuring && m.failure === nothing
     end
-    @test_throws "RTC Status did not confirm held execution and declared Links" S.confirm_held_status(
-        m, proof, wire, 1
-    )
-    @test S.proof_active(m, proof) && m.lifecycle == R.Configuring
-    S.submit_status!(m, proof, S.Request(S.Status(); controller = LAUNCHER))
-    @test only(S.take_replies!(m)).outcome === :Failed
-    S.submit_status!(m, proof, S.Request(S.Status(); controller = foreign))
-    @test only(S.take_replies!(m)).lifecycle == R.Configuring
-    S.submit!(m, S.Request(S.Start()))
-    @test only(S.take_replies!(m)).outcome === :Failed
-    checked = S.EffectCompleted(held_check, held_status, Int64(0))
-    S.installed_complete!(m, proof, checked)
-    @test isempty(S.take_replies!(m)) && m.effect === nothing
-    Hsm.dispatch!(m, :ReadyPublished)
-    @test m.effect === nothing
-    @test !S.proof_published!(m, S.InstalledProof())
-    @test S.proof_published!(m, proof)
-    confirmation = something(m.effect)
-    @test confirmation.effect isa S.ConfirmReady
-    @test (confirmation.serial, confirmation.operation, confirmation.deadline) ==
-        (held_check.serial + 1, 0, verification.deadline)
-    S.submit_status!(m, proof, S.Request(S.Status(); controller = LAUNCHER))
-    @test only(S.take_replies!(m)).outcome === :Failed
-    @test !S.proof_published!(m, proof) && m.effect === confirmation
-    S.submit_status!(m, proof, S.Request(S.Status(); controller = foreign))
-    @test only(S.take_replies!(m)).lifecycle == R.Configuring
-    S.submit!(m, S.Request(S.Start()))
-    @test only(S.take_replies!(m)).outcome === :Failed
 
-    announced = S.EffectCompleted(confirmation, nothing, Int64(0))
-    S.complete!(m, announced)
-    Hsm.dispatch!(m, :Completion, announced)
-    Hsm.dispatch!(m, :AdmissionRequested, announced)
-    Hsm.dispatch!(m, :AdmissionRequested, checked)
-    forged = S.EffectTicket(
-        confirmation.session, confirmation.epoch - 1, confirmation.serial,
-        confirmation.operation, confirmation.origin, confirmation.deadline,
-        confirmation.effect, confirmation.target,
-    )
-    Hsm.dispatch!(m, :AdmissionRequested, S.EffectCompleted(forged, nothing, Int64(0)))
-    S.installed_complete!(m, S.InstalledProof(), announced)
-    S.installed_complete!(m, proof, S.EffectCompleted(confirmation, LAUNCHER, Int64(0)))
-    S.fail!(m, held_check, "stale held check")
-    @test m.effect === confirmation && m.lifecycle === R.Configuring
-    acknowledge!(m; submitted = false, proof)
+    S.tick!(m)
+    @test m.effect === ticket && m.lifecycle === R.Configuring
+    receipt = S.EffectCompleted(ticket, nothing, ticket.deadline - 1)
+    S.complete!(m, receipt)
     @test Hsm.current(m) === :Ready && m.lifecycle === R.Ready && m.effect === nothing
-    @test !S.proof_active(m, proof) && !S.proof_published!(m, proof)
-    S.installed_complete!(m, proof, announced)
-    Hsm.dispatch!(m, :ReadyPublished)
-    @test Hsm.current(m) === :Ready && m.effect === nothing
+    @test isempty(S.take_replies!(m))
+
+    S.submit!(m, S.Request(S.Start()))
+    start = something(m.effect)
+    @test start.effect isa S.RunGraphs && m.lifecycle === R.Ready
+    S.complete!(m, receipt)
+    S.fail!(m, ticket, "duplicate admission failure")
+    @test m.effect === start && m.lifecycle === R.Ready && m.failure === nothing
+    sequence!(m, (S.RunGraphs, S.RunSources))
+    @test only(S.take_replies!(m)).lifecycle === R.Running
 end
 
-mutable struct TestPublication
-    proof::S.InstalledProof
-    result::Union{Nothing,S.DiscoveryPublished,S.PublicationFailed}
-end
-
-@testset "Queued shutdown takes precedence over service-ready notification" begin
+@testset "A malformed installed receipt faults startup" begin
     m = S.Machine(101; clock = zero_clock(), installed = true)
-    proof = S.InstalledProof()
-    sequence!(m, PREPARATION; proof)
-    acknowledge!(m, LAUNCHER; submitted = false, proof)
-    wire = held_status_reply!(m, proof)
-    @test S.confirm_held_status(m, proof, wire, 0) === nothing
-    queue = S.EventQueue()
-    pending = TestPublication(proof, S.DiscoveryPublished(m.session, m.epoch))
-    host = (; machine = m, admission = pending, queue)
-    S.stage!(queue, S.ShutdownRequested())
-    @test S.finish_publication!(host) == 0
-    @test pending.result isa S.DiscoveryPublished
-    @test S.next_event!(queue) isa S.ShutdownRequested
-    S.submit!(m, S.Request(S.Quit()))
-    @test S.finish_publication!(host) == 1 && pending.result === nothing
-    @test !S.proof_published!(m, proof)
-    @test Hsm.current(m) === :Configuring && m.lifecycle === R.Configuring
-    @test Hsm.current(m.retirement) === :ShuttingDown && !S.proof_active(m, proof)
+    sequence!(m, PREPARATION)
+    ticket = something(m.effect)
+    S.complete!(m, S.EffectCompleted(ticket, LAUNCHER, Int64(0)))
+    @test Hsm.current(m) === :Fault && m.lifecycle === R.Fault
+    @test Hsm.current(m.retirement) === :Recovering
+    @test m.failure == "Invalid installed admission receipt"
+    @test S.take_cancelled!(m) === ticket
     @test m.effect.effect === S.HoldSources()
-    sequence!(m, SHUTDOWN; proof)
-    @test Hsm.current(m) === :Offline && m.lifecycle === R.Offline
-    @test Hsm.current(m.retirement) === :Inactive
-    @test only(S.take_replies!(m)).outcome === :Quit
+    @test isempty(S.take_replies!(m))
 end
 
-@testset "Installed publication results belong to the current startup" begin
-    for interruption in (:quit, :loss, :publication_failure)
+mutable struct PendingEffectResult{M<:S.Machine}
+    machine::M
+    queue::S.EventQueue
+    effect_result::Union{Nothing,S.EffectCompleted{Nothing},S.EffectFailed}
+end
+
+@testset "Queued Quit and required loss precede installed admission" begin
+    shutdown = S.ShutdownRequested()
+    lost_endpoint = S.FilterChanged(PipeWireAO.LibPipeWire.PW_FILTER_STATE_ERROR, "endpoint removed")
+    for observation in (shutdown, lost_endpoint), success in (true, false)
         m = S.Machine(101; clock = zero_clock(), installed = true)
-        proof = S.InstalledProof()
-        sequence!(m, PREPARATION; proof)
-        acknowledge!(m, LAUNCHER; submitted = false, proof)
-        wire = held_status_reply!(m, proof)
-        @test S.confirm_held_status(m, proof, wire, 0) === nothing
-        host = (; machine = m, admission = TestPublication(proof, nothing), queue = S.EventQueue())
-        for (session, epoch) in ((m.session + 1, m.epoch), (m.session, m.epoch - 1))
-            S.update!(host, S.DiscoveryPublished(session, epoch))
-            S.update!(host, S.PublicationFailed(session, epoch, "different startup"))
-            @test m.lifecycle === R.Configuring && m.effect === nothing && m.failure === nothing
-        end
-
-        publication = S.DiscoveryPublished(m.session, m.epoch)
-        failure = S.PublicationFailed(m.session, m.epoch, "publication failed")
-        if interruption === :quit
+        sequence!(m, PREPARATION)
+        ticket = something(m.effect)
+        receipt = success ?
+            S.EffectCompleted(ticket, nothing, Int64(0)) :
+            S.EffectFailed(ticket, "installed verification failed", false)
+        pending = PendingEffectResult(m, S.EventQueue(2), receipt)
+        @test S.stage!(pending.queue, observation)
+        paused = S.FilterChanged(PipeWireAO.LibPipeWire.PW_FILTER_STATE_PAUSED, nothing)
+        @test S.stage!(pending.queue, paused)
+        @test S.take_effect_result!(pending) === nothing
+        @test pending.effect_result === receipt
+        event = S.next_event!(pending.queue)
+        @test event === observation
+        quit = event isa S.ShutdownRequested
+        if quit
             S.submit!(m, S.Request(S.Quit()))
-        elseif interruption === :loss
-            S.required_lost!(m, "required Link removed")
         else
-            S.update!(host, failure)
-            @test m.failure == "publication failed"
+            S.required_lost!(m, event.message)
         end
-        replacement, reason = m.effect, m.failure
-        @test replacement.effect isa S.HoldSources
-        S.update!(host, publication)
-        S.update!(host, failure)
-        @test m.effect === replacement && m.failure === reason
-        @test !S.proof_active(m, proof) && !S.proof_published!(m, proof)
-    end
-end
-
-@testset "Installed admission retires on loss, Quit and timeout" begin
-    for (index, pending_work) in enumerate((
-        "VerifyAdmission", "awaiting native Status", "CheckHeldStatus",
-        "awaiting publication", "ConfirmReady",
-    ))
-        @testset "$pending_work" begin
-            interruptions = index in (1, 3, 5) ?
-                (:loss, :quit, :tick, :failure, :receipt_time, :clock_time) :
-                (:loss, :quit, :tick)
-            for interruption in interruptions
-                clock = zero_clock()
-                m = S.Machine(101; clock, installed = true, startup_timeout_ns = 3 * SECOND)
-                proof = S.InstalledProof()
-                sequence!(m, PREPARATION; proof)
-                @test m.effect.effect isa S.VerifyAdmission
-                index < 2 || acknowledge!(m, LAUNCHER; submitted = false, proof)
-                if index == 3
-                    request = native_status_ticket(m, 15)
-                    S.submit_status!(m, proof, S.Request(request, UInt64(31)))
-                    @test m.effect.effect isa S.CheckHeldStatus
-                elseif index >= 4
-                    wire = held_status_reply!(m, proof)
-                    @test S.confirm_held_status(m, proof, wire, 0) === nothing
-                end
-                if index == 5
-                    @test S.proof_published!(m, proof)
-                    @test m.effect.effect isa S.ConfirmReady
-                elseif index in (2, 4)
-                    @test m.effect === nothing
-                end
-                @test Hsm.current(m) === :Configuring
-                ticket, epoch, serial = m.effect, m.epoch, m.serial
-                @test m.lifecycle === R.Configuring && m.deadline == 3 * SECOND
-                publication = (;
-                    machine = m, admission = (; proof), source_clock = clock, done = false,
-                    queue = S.EventQueue(), transport_error = nothing, core = IOBuffer(),
-                )
-                if index in (2, 3, 4)
-                    @test S.check_publication(publication, m.deadline) === nothing
-                else
-                    @test_throws "RTC admission was revoked during publication" S.check_publication(
-                        publication, m.deadline
-                    )
-                end
-                S.tick!(m, proof)
-                @test m.effect === ticket && m.epoch == epoch
-                reason = "Session effect expired; outcome unknown"
-                if interruption === :loss
-                    reason = "required Link removed"
-                    S.required_lost!(m, reason)
-                elseif interruption === :quit
-                    reason = nothing
-                    S.submit!(m, S.Request(S.Quit(); token = 32))
-                elseif interruption === :tick
-                    if index in (2, 3, 4)
-                        reason = "Installed RTC readiness confirmation expired"
-                    end
-                    Clocks.update!(clock, m.deadline)
-                    @test !S.proof_published!(m, proof)
-                    @test m.effect === ticket
-                    S.tick!(m, proof)
-                elseif interruption === :failure
-                    reason = index == 1 ? "owner CPU placement changed" : "installed admission effect failed"
-                    S.fail!(m, ticket, reason; submitted = false)
-                elseif interruption === :receipt_time
-                    stale = S.EffectCompleted(ticket, LAUNCHER, m.deadline)
-                    S.installed_complete!(m, proof, stale)
-                else
-                    Clocks.update!(clock, m.deadline)
-                    stale = S.EffectCompleted(ticket, LAUNCHER, m.deadline - 1)
-                    S.installed_complete!(m, proof, stale)
-                end
-
-                quit = interruption === :quit
-                @test Hsm.current(m) === (quit ? :Configuring : :Fault)
-                @test Hsm.current(m.retirement) === (quit ? :ShuttingDown : :Recovering)
-                @test !S.proof_active(m, proof)
-                @test_throws "RTC admission was revoked during publication" S.check_publication(
-                    publication, m.deadline
-                )
-                @test m.lifecycle === (quit ? R.Configuring : R.Fault)
-                @test m.failure == reason
-                replacement = something(m.effect)
-                @test replacement.effect === S.HoldSources()
-                @test replacement.serial == serial + 1 && replacement.epoch == epoch + 1
-                @test replacement.deadline == S.SESSION_EFFECT_TIMEOUT_NS + Clocks.time_nanos(clock)
-                @test S.take_cancelled!(m) === (interruption === :failure ? nothing : ticket)
-                @test S.take_cancelled!(m) === nothing
-                if ticket !== nothing
-                    S.submitted!(m, ticket)
-                    S.complete!(m, ticket, LAUNCHER)
-                    S.installed_complete!(
-                        m, proof, S.EffectCompleted(ticket, LAUNCHER, Clocks.time_nanos(clock))
-                    )
-                    S.fail!(m, ticket, "retired admission receipt")
-                end
-                @test !S.proof_published!(m, proof)
-                Hsm.dispatch!(m, :ReadyPublished)
-                @test m.effect === replacement && m.failure == reason
-                if quit
-                    Hsm.dispatch!(
-                        m, :AdmissionControllerRemoved, (; id = LAUNCHER.global_id, LAUNCHER.serial)
-                    )
-                    @test m.effect === replacement && m.epoch == replacement.epoch
-                    @test Hsm.current(m.retirement) === :ShuttingDown
-                end
-                if index == 3 && quit
-                    reply = only(S.take_replies!(m))
-                    @test (reply.token, reply.lifecycle, reply.outcome) == (31, R.Configuring, :Failed)
-                    @test reply.error == "Cancelled by shutdown"
-                elseif index == 3
-                    @test isempty(S.take_replies!(m))
-                    sequence!(m, (S.HoldSources, S.HoldGraphs, S.WithdrawLinks); proof)
-                    reply = only(S.take_replies!(m))
-                    @test (reply.token, reply.lifecycle, reply.outcome) == (31, R.Fault, :Failed)
-                    @test reply.error == reason && S.fault_settled(m)
-                else
-                    @test isempty(S.take_replies!(m))
-                end
-            end
+        replacement = something(m.effect)
+        result = something(S.take_effect_result!(pending))
+        success ? S.complete!(m, result) : S.fail!(m, result)
+        @test pending.effect_result === nothing && S.take_effect_result!(pending) === nothing
+        retirement_receipt = S.EffectCompleted(replacement, nothing, Int64(0))
+        pending.effect_result = retirement_receipt
+        @test S.take_effect_result!(pending) === retirement_receipt
+        @test S.next_event!(pending.queue) === paused
+        @test m.effect === replacement && S.take_cancelled!(m) === ticket
+        @test m.failure == (quit ? nothing : event.message)
+        @test Hsm.current(m) === (quit ? :Configuring : :Fault)
+        @test Hsm.current(m.retirement) === (quit ? :ShuttingDown : :Recovering)
+        if quit
+            sequence!(m, SHUTDOWN)
+            @test Hsm.current(m) === :Offline && m.lifecycle === R.Offline
+            @test only(S.take_replies!(m)).outcome === :Quit
         end
     end
 end
@@ -630,60 +419,64 @@ end
     @test only(S.take_replies!(m)).details === payload
 end
 
-@testset "Preparation fences the current ticket on failure, loss, expiry and Quit" begin
-    for installed in (false, true), index in eachindex(PREPARATION)
-        @testset "$(installed ? "installed" : "launcher") $(PREPARATION[index])" begin
-            for interruption in (:failure, :loss, :tick, :receipt_time, :clock_time, :quit)
-                clock = zero_clock()
-                m = S.Machine(101; clock, installed, startup_timeout_ns = 2 * SECOND)
-                sequence!(m, PREPARATION[1:(index - 1)])
-                ticket = something(m.effect)
-                @test ticket.effect === PREPARATION[index]()
-                S.submitted!(m, ticket)
-                reason = "Session effect expired; outcome unknown"
-                if interruption === :failure
-                    reason = "startup operation failed"
-                    S.fail!(m, ticket, reason; submitted = false)
-                elseif interruption === :loss
-                    reason = "required startup resource lost"
-                    S.required_lost!(m, reason)
-                elseif interruption === :quit
-                    reason = nothing
-                    S.submit!(m, S.Request(S.Quit(); token = 71))
-                elseif interruption === :tick
-                    Clocks.update!(clock, ticket.deadline)
-                    S.tick!(m)
-                elseif interruption === :receipt_time
-                    S.complete!(m, ticket; at = ticket.deadline)
-                else
-                    Clocks.update!(clock, ticket.deadline)
-                    S.complete!(m, ticket; at = ticket.deadline - 1)
+@testset "Startup fences the current ticket on failure, loss, expiry and Quit" begin
+    for installed in (false, true)
+        effects = installed ? (PREPARATION..., S.VerifyAdmission) : PREPARATION
+        for (index, effect) in enumerate(effects)
+            @testset "$(installed ? "installed" : "launcher") $effect" begin
+                for interruption in (:failure, :loss, :tick, :receipt_time, :clock_time, :quit)
+                    clock = zero_clock()
+                    m = S.Machine(101; clock, installed, startup_timeout_ns = 2 * SECOND)
+                    sequence!(m, effects[1:(index - 1)])
+                    ticket = something(m.effect)
+                    @test ticket.effect === effect()
+                    @test m.warmed == (effect === S.VerifyAdmission)
+                    S.submitted!(m, ticket)
+                    reason = "Session effect expired; outcome unknown"
+                    if interruption === :failure
+                        reason = "startup operation failed"
+                        S.fail!(m, ticket, reason; submitted = false)
+                    elseif interruption === :loss
+                        reason = "required startup resource lost"
+                        S.required_lost!(m, reason)
+                    elseif interruption === :quit
+                        reason = nothing
+                        S.submit!(m, S.Request(S.Quit(); token = 71))
+                    elseif interruption === :tick
+                        Clocks.update!(clock, ticket.deadline)
+                        S.tick!(m)
+                    elseif interruption === :receipt_time
+                        S.complete!(m, ticket; at = ticket.deadline)
+                    else
+                        Clocks.update!(clock, ticket.deadline)
+                        S.complete!(m, ticket; at = ticket.deadline - 1)
+                    end
+
+                    quit = interruption === :quit
+                    replacement = something(m.effect)
+                    @test Hsm.current(m) === (quit ? :Configuring : :Fault)
+                    @test Hsm.current(m.retirement) === (quit ? :ShuttingDown : :Recovering)
+                    @test m.lifecycle === (quit ? R.Configuring : R.Fault)
+                    @test replacement.effect === S.HoldSources()
+                    @test replacement.session == ticket.session &&
+                        replacement.epoch == ticket.epoch + 1
+                    @test replacement.serial == ticket.serial + 1
+                    @test replacement.deadline ==
+                        Clocks.time_nanos(clock) + S.SESSION_EFFECT_TIMEOUT_NS
+                    @test S.take_cancelled!(m) ===
+                        (interruption === :failure ? nothing : ticket)
+                    @test S.take_cancelled!(m) === nothing
+                    @test m.failure == reason
+                    @test m.fault_unknown == !quit
+
+                    S.submitted!(m, ticket)
+                    S.complete!(m, ticket)
+                    S.fail!(m, ticket, "retired ticket")
+                    @test m.effect === replacement && m.mutated == !quit
+                    S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
+                    @test only(S.take_replies!(m)).outcome === :Failed
+                    @test m.effect === replacement
                 end
-
-                quit = interruption === :quit
-                replacement = something(m.effect)
-                @test Hsm.current(m) === (quit ? :Configuring : :Fault)
-                @test Hsm.current(m.retirement) === (quit ? :ShuttingDown : :Recovering)
-                @test !m.warmed && m.lifecycle === (quit ? R.Configuring : R.Fault)
-                @test replacement.effect === S.HoldSources()
-                @test replacement.session == ticket.session &&
-                    replacement.epoch == ticket.epoch + 1
-                @test replacement.serial == ticket.serial + 1
-                @test replacement.deadline ==
-                    Clocks.time_nanos(clock) + S.SESSION_EFFECT_TIMEOUT_NS
-                @test S.take_cancelled!(m) ===
-                    (interruption === :failure ? nothing : ticket)
-                @test S.take_cancelled!(m) === nothing
-                @test m.failure == reason
-                @test m.fault_unknown == !quit
-
-                S.submitted!(m, ticket)
-                S.complete!(m, ticket)
-                S.fail!(m, ticket, "retired ticket")
-                @test m.effect === replacement && m.mutated == !quit
-                S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
-                @test only(S.take_replies!(m)).outcome === :Failed
-                @test m.effect === replacement
             end
         end
     end

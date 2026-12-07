@@ -193,7 +193,7 @@ function observed_placement(record, attached)
     manager = Systemd.UserManager(units; deadline = expires, clock)
     try
         context = RTC.SessionAdmission.InstalledAdmission(
-            request, record["invocation"], record["config"], record, process, nothing, nothing, manager,
+            request, record["invocation"], record["config"], record, process, nothing, manager,
         )
         return RTC.SessionAdmission._placement_snapshot(context; deadline = expires, clock)
     finally
@@ -490,6 +490,13 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
                     @test status.session_id == id && status.lifecycle === :ready
                     @test status.owner_pid == attached.main_pid
                     @test status.incarnation == entry.record.incarnation
+                    reply = RTC.SessionClient.request!(
+                        client, RTC.RunnerCodec.RunnerCommand(:status); deadline = deadline(20)
+                    )
+                    @test reply isa RTC.SessionCodec.Completion
+                    @test reply.lifecycle === RTC.RunnerCodec.Ready
+                    @test reply.result.outcome === RTC.RunnerCodec.Observed
+                    @test !reply.result.details.running && reply.result.details.owned_links == 1
                 finally
                     close(client)
                 end

@@ -115,6 +115,7 @@ const OBJECT_IDENTITY_KEYS = (
     "pipewireao.rtc-control.profile",
     "pipewireao.rtc-control.instance",
     "pipewireao.rtc-control.owner-pid",
+    "pipewireao.rtc.session.session-uuid",
     "pipewireao.source-revoke.version",
     "pipewireao.source-control.protocol",
     "pipewireao.source-control.instance",

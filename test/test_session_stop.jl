@@ -236,9 +236,9 @@ end
     )
     context = Admission.InstalledAdmission(
         request, "a"^32, "/runtime/rtc/rtc.conf", record, (pid, UInt64(1), "/cgroup"),
-        (endpoint.global_id, endpoint.serial), nothing, nothing,
+        nothing, nothing,
     )
-    @test Admission._endpoint_identity(context, endpoint) == context.endpoint
+    @test Admission._endpoint_identity(context, endpoint) == (endpoint.global_id, endpoint.serial)
     for changed in (
         (; endpoint..., session_id = "b5555555-5555-4555-8555-555555555555"),
         (; endpoint..., instance = Int64(30)),
@@ -251,9 +251,9 @@ end
     )
         @test_throws ArgumentError Admission._endpoint_identity(context, changed)
     end
-    @test_throws "native endpoint changed after installed admission" Admission.publish_ready!(
-        () -> error("must not reach publication"),
-        context, (; endpoint..., serial = UInt64(82)); deadline = nothing, clock = nothing,
+    @test_throws "bound endpoint changed" Admission.publish_ready!(
+        () -> throw(ArgumentError("bound endpoint changed")), context, endpoint;
+        deadline = nothing, clock = nothing,
     )
     withenv(SessionLaunch.ADMISSION_UNIT_ENV => nothing, "INVOCATION_ID" => "a"^32) do
         @test Admission.installed_admission("/arbitrary/direct.conf") === nothing

@@ -231,8 +231,6 @@ struct ConnectLinks <: AbstractEffect end
 
 struct HoldGraphs <: AbstractEffect end
 struct VerifyAdmission <: AbstractEffect end
-struct CheckHeldStatus <: AbstractEffect end
-struct ConfirmReady <: AbstractEffect end
 
 struct RunSources <: AbstractEffect end
 
@@ -446,11 +444,6 @@ struct EffectCompleted{R} <: AbstractEvent
     ticket::EffectTicket
     result::R
     at::Int64
-end
-
-# Only the installed service promotes a completed publication check to admission.
-struct InstalledAdmissionConfirmed
-    receipt::EffectCompleted{Nothing}
 end
 
 "A failed effect; `submitted` records possible mutation in addition to prior receipts."
@@ -766,6 +759,7 @@ function _matches(m::Machine, t::EffectTicket)
            t.epoch == m.epoch &&
            t.serial == current.serial &&
            t.operation == current.operation &&
+           t.deadline == current.deadline &&
            t.target == current.target &&
            t.work === current.work &&
            t.origin === current.origin
@@ -967,12 +961,7 @@ _next_preparation_effect(::HoldGraphs) = nothing
 
 @on_event function (m::Machine, ::Configuring, ::Completion, event)
     _retiring(m) && return Hsm.EventNotHandled
-    # The installed service consumes its own receipts. A late matching receipt
-    # still follows the common timeout and recovery path at Root.
-    if m.warmed
-        _matches(m, event.ticket) && _expired(m, event) && return Hsm.EventNotHandled
-        return Hsm.EventHandled
-    end
+    m.warmed && return Hsm.EventHandled
     _accept!(m, event) || return Hsm.EventNotHandled
     next = _next_preparation_effect(event.ticket.effect)
     if next === nothing
@@ -1137,7 +1126,7 @@ end
 end
 # A launcher supplies its inspected identity. The installed service supplies
 # the final native receipt, with the original startup deadline and epoch.
-function _accept_admission!(m, r::Request{Admit})
+function _accept_launcher!(m, r::Request{Admit})
     if m.installed || effect_pending(m) || !m.warmed || _retiring(m)
         _reply!(m, r, :Failed; error = "Resource admission is not available in this state")
         return false
@@ -1150,16 +1139,24 @@ function _accept_admission!(m, r::Request{Admit})
     return true
 end
 
-_accept_admission!(m, evidence) = false
-
-function _accept_admission!(m, evidence::InstalledAdmissionConfirmed)
-    event = evidence.receipt
-    return m.installed && m.warmed && !_retiring(m) &&
-           _effect_type(event.ticket) === ConfirmReady && _accept!(m, event)
-end
-
 @on_event function (m::Machine, ::Configuring, ::AdmissionRequested, evidence)
-    _accept_admission!(m, evidence) || return Hsm.EventHandled
+    if evidence isa Request{Admit}
+        _accept_launcher!(m, evidence) || return Hsm.EventHandled
+    elseif evidence isa EffectCompleted
+        m.installed && m.warmed && !_retiring(m) &&
+            _effect_type(evidence.ticket) === VerifyAdmission &&
+            _matches(m, evidence.ticket) || return Hsm.EventHandled
+        if _expired(m, evidence)
+            _start_recovery!(m, _expiry_reason(m))
+            return Hsm.transition!(m, :Fault)
+        elseif evidence.result !== nothing
+            _start_recovery!(m, "Invalid installed admission receipt")
+            return Hsm.transition!(m, :Fault)
+        end
+        m.effect = nothing
+    else
+        return Hsm.EventHandled
+    end
     return Hsm.transition!(m, :Ready)
 end
 
@@ -1383,8 +1380,11 @@ submitted!(m::Machine, t::EffectTicket) =
     (Hsm.dispatch!(m, :Submitted, EffectSubmitted(t)); nothing)
 complete!(m::Machine, t::EffectTicket, result = nothing; at::Int64 = _now(m)) =
     complete!(m, EffectCompleted(t, result, at))
-complete!(m::Machine, event::EffectCompleted) =
-    (Hsm.dispatch!(m, :Completion, event); nothing)
+function complete!(m::Machine, event::EffectCompleted)
+    name = _effect_type(event.ticket) === VerifyAdmission ? :AdmissionRequested : :Completion
+    Hsm.dispatch!(m, name, event)
+    return nothing
+end
 fail!(m::Machine, t::EffectTicket, reason::AbstractString; submitted::Bool = true) =
     fail!(m, EffectFailed(t, String(reason), submitted))
 fail!(m::Machine, event::EffectFailed) = (Hsm.dispatch!(m, :Failure, event); nothing)

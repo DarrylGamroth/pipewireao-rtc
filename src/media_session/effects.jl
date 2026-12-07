@@ -541,7 +541,7 @@ function status_details(runtime; running::Bool)::PolicySPA.Struct
         PolicyPod(PolicySPA.Struct(PolicyPod[])),
     )
 end
-function perform!(runtime, job, effect::Union{QueryStatus,CheckHeldStatus})
+function perform!(runtime, job, ::QueryStatus)
     if external_stream(runtime.configuration)
         isempty(runtime.links) && throw(ArgumentError("external stream Links are absent"))
         for link in runtime.links
@@ -552,6 +552,13 @@ function perform!(runtime, job, effect::Union{QueryStatus,CheckHeldStatus})
         end
         return status_details(runtime; running = _status_running(job.ticket.origin))
     end
+    primary_running = observe_sources!(runtime, job)
+    return status_details(
+        runtime; running = _status_running(job.ticket.origin) && primary_running
+    )
+end
+
+function observe_sources!(runtime, job; held::Bool = false)
     isempty(runtime.sources) &&
         throw(ArgumentError("primary acquisition source is not captured"))
     primary_running = false
@@ -561,14 +568,12 @@ function perform!(runtime, job, effect::Union{QueryStatus,CheckHeldStatus})
         snapshot = source_operation!(runtime, job, binding, :query)
         snapshot.generation != 0 && !(snapshot.running && snapshot.completed) ||
             throw(ArgumentError("source status has no coherent acquisition proof"))
-        if effect isa CheckHeldStatus && snapshot.running
+        if held && snapshot.running
             throw(ArgumentError("acquisition source is running during held admission"))
         end
         index == 1 && (primary_running = snapshot.running)
     end
-    return status_details(
-        runtime; running = _status_running(job.ticket.origin) && primary_running
-    )
+    return primary_running
 end
 _status_running(::RunningOrigin) = true
 _status_running(::AbstractOrigin) = false

@@ -52,7 +52,7 @@ function attachment_fixture(socket, directory, pid, prefix)
     record = Dict{String,Any}("version" => Launch.LEDGER_VERSION, "direct_attach" => true,
         "owners" => Dict("core" => Dict("pid" => pid)))
     deployment = Admission.InstalledAdmission(request, invocation, path, record,
-        (Int(getpid()), UInt64(1), "/fixture"), nothing, nothing, nothing)
+        (Int(getpid()), UInt64(1), "/fixture"), nothing, nothing)
     return path, (; config = configuration, deployment)
 end
 

@@ -425,6 +425,56 @@ end
             )
         end
     end
+    @testset "Queued shutdown withdraws discovery before installed admission" begin
+        paths = PipeWireAORTC.SessionLaunch
+        admission = PipeWireAORTC.SessionAdmission
+        discovery = PipeWireAORTC.SessionDiscovery
+        with_control_private_core() do socket, directory, daemon
+            session = host_session(socket, directory, daemon)
+            mktempdir() do runtime
+                withenv("XDG_RUNTIME_DIR" => runtime) do
+                    try
+                        machine = session.machine = S.Machine(101; clock = session.clock, installed = true)
+                        for _ in 1:9
+                            S.complete!(machine, S.current_effect(machine))
+                        end
+                        ticket = S.current_effect(machine)
+                        @test ticket.effect === S.VerifyAdmission()
+                        uuid = "23af16ce-86f6-4d06-b8fc-eb03c6c63776"
+                        locator = discovery.SessionRecord(
+                            "fixture", uuid, UInt32(getpid()), Int64(101), socket,
+                            "pipewireao.rtc.session.fixture",
+                        )
+                        ledger = Dict{String,Any}(
+                            "version" => paths.LEDGER_VERSION, "session_uuid" => uuid,
+                            "session_pid" => getpid(), "session_control_instance" => 101,
+                        )
+                        path = admission._verified_discovery!(ledger, locator)
+                        launch = paths.Request(
+                            "/package", "/prefix", "pipewireao-session@fixture.service",
+                            "/launcher", runtime,
+                        )
+                        deployment = admission.InstalledAdmission(
+                            launch, "a"^32, "/runtime/rtc/rtc.conf", ledger,
+                            (getpid(), UInt64(1), "/cgroup"), path, nothing,
+                        )
+                        session.admission = S.Admission(deployment, socket, false)
+                        session.effect_result = S.EffectCompleted(ticket, nothing, Int64(0))
+                        @test isfile(path)
+                        @test S.stage!(session.queue, S.ShutdownRequested())
+                        S.Agent.do_work(session)
+                        @test S._retiring(machine)
+                        @test machine.lifecycle === R.Configuring
+                        @test !session.admission.notified
+                        @test !ispath(path) && deployment.discovery === nothing
+                    finally
+                        close(session)
+                    end
+                end
+            end
+        end
+    end
+
     @testset "A quiet deadline schedules fault compensation as work" begin
         with_control_private_core() do socket, directory, daemon
             session = host_session(socket, directory, daemon)

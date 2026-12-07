@@ -809,12 +809,12 @@ end
 
 @testset "Installed admission checks every managed source is held" begin
     runtime = capture_sources!(Runtime())
-    details = S.perform!(runtime, job(S.ConfiguringOrigin()), S.CheckHeldStatus())
-    @test !decode_details(S.STATUS_OPERATION, details).details.running
+    @test S.observe_sources!(runtime, job(S.ConfiguringOrigin()); held = true) === false
+    @test runtime.trace == [(:query, UInt64(22)), (:query, UInt64(42))]
     for handle in UInt64[22, 42]
         runtime.snapshots[handle] = snapshot(; running = true)
-        @test_throws "source is running" S.perform!(
-            runtime, job(S.ConfiguringOrigin()), S.CheckHeldStatus()
+        @test_throws "source is running" S.observe_sources!(
+            runtime, job(S.ConfiguringOrigin()); held = true
         )
         runtime.snapshots[handle] = snapshot(; running = false)
     end

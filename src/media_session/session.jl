@@ -6,31 +6,10 @@ struct ShutdownRequested <: AbstractEvent
     systemd::Bool
 end
 ShutdownRequested() = ShutdownRequested(false)
-struct DiscoveryPublished <: AbstractEvent
-    session::UInt64
-    epoch::UInt64
-end
-struct PublicationFailed <: AbstractEvent
-    session::UInt64
-    epoch::UInt64
-    reason::String
-end
-
-mutable struct InstalledProof
-    session::UInt64
-    epoch::UInt64
-    controller::Union{Nothing,Identity}
-    status_serial::UInt64
-end
-InstalledProof() = InstalledProof(0, 0, nothing, 0)
 
 mutable struct Admission
     deployment::SessionAdmission.InstalledAdmission
     remote::String
-    proof::InstalledProof
-    client::Union{Nothing,ControlClient.Client}
-    confirmation::Union{Nothing,Task}
-    result::Union{Nothing,DiscoveryPublished,PublicationFailed}
     notified::Bool
     systemd_stop::Bool
 end
@@ -110,13 +89,10 @@ end
 function update!(session::Session, event::EffectCompleted)
     machine = session.machine
     current = _matches(machine, event.ticket)
-    admission = session.admission
-    if admission === nothing
-        complete!(machine, event)
-    else
-        installed_complete!(machine, admission.proof, event)
-    end
-    current && after_completion!(session, _effect_type(event.ticket))
+    kind = _effect_type(event.ticket)
+    current && kind === VerifyAdmission && return complete_admission!(session, event)
+    complete!(machine, event)
+    current && after_completion!(session, kind)
     return nothing
 end
 after_completion!(session, ::Type{<:AbstractEffect}) = nothing
@@ -165,14 +141,7 @@ end
 function submit!(session::Session, request::Request{Status})
     running = _status_running(session.machine.lifecycle_origin)
     observe!(session.machine, Observation(nothing, status_details(session; running)))
-    admission = session.admission
-    admission === nothing && return submit!(session.machine, request)
-    return submit_status!(session.machine, admission.proof, request)
-end
-function submit!(session::Session, request::Request{InspectWarmup})
-    admission = session.admission
-    admission === nothing && return submit!(session.machine, request)
-    return submit_warmup!(session.machine, admission.proof, request)
+    return submit!(session.machine, request)
 end
 function submit!(session::Session, request::Request{Quit})
     # Ingress can consume part of a duty cycle before it admits Quit. Start
@@ -363,6 +332,18 @@ ready_for_effect(session, ::AbstractEffect) = true
 ready_for_effect(session, ::PublishQuit) =
     session.ingress.pending === nothing && session.ingress.retired === nothing
 
+function take_effect_result!(session)
+    result = session.effect_result
+    # A staged native loss or Quit takes precedence over admission even if
+    # the observation drain filled again during this bounded duty cycle.
+    if result !== nothing && _effect_type(result.ticket) === VerifyAdmission &&
+       session.queue.count > 0 && _matches(session.machine, result.ticket)
+        return nothing
+    end
+    session.effect_result = nothing
+    return result
+end
+
 function Agent.do_work(session::Session)
     current_task() === session.owner || error("session task ownership changed")
     Clocks.update!(session.clock, Clocks.time_nanos(session.source_clock))
@@ -389,23 +370,16 @@ function Agent.do_work(session::Session)
     end
     # The owner coroutine has one result slot, separate from native ingress.
     # Observation overflow must not drop the emergency teardown acknowledgement.
-    result = session.effect_result
-    session.effect_result = nothing
+    result = take_effect_result!(session)
     if result !== nothing
         update!(session, result)
         drain!(session)
         work += 1
     end
-    admission = session.admission
-    if admission === nothing
-        tick!(session.machine)
-    else
-        tick!(session.machine, admission.proof)
-    end
+    tick!(session.machine)
     Ingress.tick!(session.ingress)
     drain!(session)
     work += start_effect!(session)
-    work += finish_publication!(session)
     if session.done || fault_settled(session.machine)
         report_quit_failure!(session)
     end
@@ -820,8 +794,6 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     Base.precompile(PipeWireAORTC.Placement.snapshot, (Int64, Dict{String,Any}))
     Base.precompile(update!, (T, EffectCompleted{Nothing}))
     Base.precompile(update!, (T, EffectCompleted{SPA.Struct}))
-    Base.precompile(update!, (T, EffectCompleted{Identity}))
-    Base.precompile(confirm_installed_ready!, (T, Admission, Int64, Tuple{UInt64,UInt64}))
     Base.precompile(update!, (T, EffectFailed))
     controls = (
         (Status, Tuple{}, QueryStatus),
@@ -874,7 +846,7 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     Base.precompile(execute_effect!, (T, Job))
     Base.precompile(_shutdown_bootstrap!, (T, Job, bootstrap_owner))
     for effect in (CaptureOwners, ConnectOwners, CaptureParameters, CaptureSources,
-                   PrepareSources, DiscoverGraphs, ConnectLinks, VerifyAdmission, CheckHeldStatus, ConfirmReady, Disconnect)
+                   PrepareSources, DiscoverGraphs, ConnectLinks, VerifyAdmission, Disconnect)
         Base.precompile(perform!, (T, Job, effect))
     end
     Base.precompile(_hold_graphs!, (T, Job, FaultOrigin))
@@ -959,8 +931,7 @@ function Session(
         throw(ArgumentError("MediaSession requires PipeWireAO's owner-thread iterate! API"))
     deployment = attachment === nothing ? SessionAdmission.installed_admission(file; clock) : attachment.deployment
     admission = deployment === nothing ? nothing : Admission(
-        deployment, config["context.properties"]["remote.name"], InstalledProof(),
-        nothing, nothing, nothing, false, false,
+        deployment, config["context.properties"]["remote.name"], false, false,
     )
     queue = EventQueue()
     objects = Dict{UInt32,Object}()
@@ -1157,14 +1128,6 @@ function Base.close(session::Session)
     end
     if session.admission !== nothing
         admission = session.admission
-        if admission.confirmation !== nothing
-            try
-                wait(admission.confirmation)
-            catch error
-                push!(failures, error)
-            end
-        end
-        _close_resource!(failures, admission.client)
         try
             SessionAdmission.retire_admission!(admission.deployment)
         catch error
@@ -1285,9 +1248,6 @@ function precompile_installed_session(::Type{T}) where {T<:Session}
     precompile(SessionConfiguration.installed_links, (Dict{String,Any}, Dict{String,Any}))
     precompile(serve!, (T,))
     precompile(create_links!, (T, Job))
-    precompile(confirm_installed_ready!, (T, Admission, Int64, Tuple{UInt64,UInt64}))
-    precompile(update!, (T, PublicationFailed))
-    precompile(update!, (T, DiscoveryPublished))
     precompile(_validate_link!, (T, LinkRecord, LinkInfo))
     precompile(validate_format, (PolicyPod, PortContract))
     PortContract(Dict{String,Any}(
@@ -1312,7 +1272,6 @@ end
         session_type = Session{types...,clock}
         prepare_dispatch!(session_type)
         precompile_registry(session_type)
-        precompile_admission(session_type)
         precompile_installed_session(session_type)
         for rank in RunnerCodec.PARAMETER_NDARRAY_PRECOMPILE_RANKS
             prepare_parameter_ndarray!(session_type, rank)
