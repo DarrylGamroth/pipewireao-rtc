@@ -378,7 +378,9 @@ end
     end
     return _with_array_effect(f, typeof(data::RunnerCodec.ParameterContents), owner, args...)
 end
-function _with_properties_effect(f::F, properties::NativeProperties, graph, args...) where {F}
+# Dispatch on the dictionary's concrete scalar type before constructing the
+# callback argument. Inlining here can box the payload and its effect wrapper.
+@noinline function _with_properties_effect(f::F, properties::NativeProperties, graph, args...) where {F}
     return f(args..., UpdateProperties((graph, properties)))
 end
 
@@ -947,29 +949,25 @@ end
 
 # During preparation the outstanding ticket identifies the step within the
 # original startup deadline. Only the last acknowledgement enters admission.
-_next_preparation_effect(::CaptureOwners) = ConnectOwners()
-_next_preparation_effect(::ConnectOwners) = CaptureParameters()
-_next_preparation_effect(::CaptureParameters) = CaptureSources()
-_next_preparation_effect(::CaptureSources) = PrepareSources()
-_next_preparation_effect(::PrepareSources) = DiscoverGraphs()
-# Reuse the immutable HoldSources value across the abstract return boundary.
-const HOLD_PREPARATION_SOURCES = HoldSources()
-@noinline _next_preparation_effect(::DiscoverGraphs)::AbstractEffect = HOLD_PREPARATION_SOURCES
-_next_preparation_effect(::HoldSources) = ConnectLinks()
-_next_preparation_effect(::ConnectLinks) = HoldGraphs()
-_next_preparation_effect(::HoldGraphs) = nothing
+_advance_preparation!(m, ::CaptureOwners) = _issue!(m, ConnectOwners())
+_advance_preparation!(m, ::ConnectOwners) = _issue!(m, CaptureParameters())
+_advance_preparation!(m, ::CaptureParameters) = _issue!(m, CaptureSources())
+_advance_preparation!(m, ::CaptureSources) = _issue!(m, PrepareSources())
+_advance_preparation!(m, ::PrepareSources) = _issue!(m, DiscoverGraphs())
+_advance_preparation!(m, ::DiscoverGraphs) = _issue!(m, HoldSources())
+_advance_preparation!(m, ::HoldSources) = _issue!(m, ConnectLinks())
+_advance_preparation!(m, ::ConnectLinks) = _issue!(m, HoldGraphs())
+function _advance_preparation!(m, ::HoldGraphs)
+    m.warmed = true
+    m.installed && _issue!(m, VerifyAdmission())
+    return nothing
+end
 
 @on_event function (m::Machine, ::Configuring, ::Completion, event)
     _retiring(m) && return Hsm.EventNotHandled
     m.warmed && return Hsm.EventHandled
     _accept!(m, event) || return Hsm.EventNotHandled
-    next = _next_preparation_effect(event.ticket.effect)
-    if next === nothing
-        m.warmed = true
-        m.installed && _issue!(m, VerifyAdmission())
-    else
-        _issue!(m, next)
-    end
+    _advance_preparation!(m, event.ticket.effect)
     return Hsm.EventHandled
 end
 

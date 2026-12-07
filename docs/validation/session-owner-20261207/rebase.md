@@ -53,6 +53,15 @@ prepared POD and synchronous test setter. Native wire encoding and PipeWire
 I/O run in separate integration tests.
 [Allocation tests](../../../test/media_session_allocations.jl) · [Handoff test](../../../test/media_session_transport.jl) · [Reproduction commands](README.md#reproduction)
 
+CI line coverage on the locked dependencies exposed one 16-byte allocation
+per startup at the handoff from graph discovery to source Hold. It also
+exposed three allocations totalling 96 bytes for a property write with a
+concretely typed scalar dictionary. Each preparation receipt now issues its
+next effect directly. Property callbacks dispatch on the concrete dictionary
+before constructing their effect. All 234 transport and allocation assertions
+passed on Julia 1.13.4 with three threads, both with and without
+`--code-coverage=@`.
+
 ## Experiment branches
 
 | Purpose | Branch |
