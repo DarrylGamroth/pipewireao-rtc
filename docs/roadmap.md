@@ -16,7 +16,9 @@ The two-machine prototype keeps installed readiness separate. Stop and
 confirmed end-of-source share the same two holds under the existing command
 admission policy. Clients see Ready when both acknowledgements have arrived.
 The installed proof controller now observes Configuring while verifying held
-resources. [Simplified design and verification](validation/lifecycle-protocols-20261206/simplified.md)
+resources. The eight payload-bearing commands now complete through typed
+reply delivery with zero warmed allocations. [Command allocation measurements](validation/lifecycle-protocols-20261206/command-allocations.md)
+· [Simplified design and verification](validation/lifecycle-protocols-20261206/simplified.md)
 · [Three-machine comparison](validation/lifecycle-protocols-20261206/README.md)
 
 ### RTC session lifecycle prototype

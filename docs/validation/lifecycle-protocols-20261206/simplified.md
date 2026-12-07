@@ -111,8 +111,11 @@ and a nested reply, ordinary completion plus typed delivery used 112, 64 and
 176 B respectively, compared with 112, 80 and 176 B on the baseline. Delivery
 alone increased from 48 to 80 B, from 16 to 64 B and from 80 to 112 B as some
 work moved from completion to the visitor. The eight existing payload-bearing
-command submissions in the broad probe still allocate 16–96 B each. Reading
-the private machine observation field directly now exposes the stored payload
+command submissions in the broad probe allocated 16–96 B each at this revision.
+A subsequent change removes those allocations through typed reply delivery.
+[Payload command measurements](command-allocations.md)
+
+Reading the private machine observation field directly now exposes the stored payload
 representation. Native Status, Groups and the `observe!` interface keep their
 existing data formats.
 
