@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Can the parent contain exactly the five modes its clients see? | [Five lifecycle modes, protocol diagrams and comparison](validation/lifecycle-protocols-20261206/five-mode-parent.md) |
 | What allocated in native payload commands, and what do the twelve lifecycle declarations represent? | [Command allocations and lifecycle states](validation/lifecycle-protocols-20261206/command-allocations.md) |
 | Which protocol phases can the lifecycle owner remove while preserving fresh proof and command admission? | [Two-machine design and verification](validation/lifecycle-protocols-20261206/simplified.md) |
 | When can installed readiness or an ordinary Stop change the public RTC lifecycle? | [Lifecycle and protocol machines, behavioral replay and warmed allocations](validation/lifecycle-protocols-20261206/README.md) |

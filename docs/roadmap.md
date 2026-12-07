@@ -12,6 +12,10 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### RTC lifecycle and protocols
 
+The five-mode prototype keeps the RTC in its confirmed lifecycle throughout
+a command. Shutdown and recovery share a protocol, and an outstanding effect
+identifies each step of Start, Stop and preparation. [Lifecycle and protocol diagrams and verification](validation/lifecycle-protocols-20261206/five-mode-parent.md)
+
 The two-machine prototype keeps installed readiness separate. Stop and
 confirmed end-of-source share the same two holds under the existing command
 admission policy. Clients see Ready when both acknowledgements have arrived.

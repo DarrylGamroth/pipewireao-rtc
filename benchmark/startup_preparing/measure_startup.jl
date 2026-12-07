@@ -23,9 +23,17 @@ function boot()
     )
 end
 
+# Earlier RTC versions exposed only the optional effect property. On versions
+# with the owner accessor, measure the same ticket read as the production loop.
+@static if isdefined(S, :current_effect)
+    pending_ticket(machine) = S.current_effect(machine)
+else
+    pending_ticket(machine) = something(machine.effect)
+end
+
 function acknowledge!(machine, tickets)
     for i in eachindex(tickets)
-        ticket = something(machine.effect)
+        ticket = pending_ticket(machine)
         tickets[i] = ticket
         S.complete!(machine, S.EffectCompleted(ticket, nothing, Int64(0)))
     end
