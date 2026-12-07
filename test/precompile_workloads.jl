@@ -27,8 +27,7 @@ using PrecompileTools, TOML, Test
         @test isempty(readdir(runtime))
         @test !any(id.name in ("FilterGraphs", "AdaptiveOpticsSimPipeWireHIL", "AMDGPU", "CUDA")
                    for id in keys(Base.loaded_modules))
-        required = Set(["ControlClient.bind_owner", "ControlClient.bind_marker",
-            "MediaSession.precompile_admission", "MediaSession.precompile_installed_session",
+        required = Set(["MediaSession.admission_endpoint", "MediaSession.precompile_installed_session",
             "MediaSession.prepare_parameter_ndarray!",
             "OwnerBootstrapRuntime._complete_quit!",
             "ParameterSource.precompile_parameter_codecs!"])

@@ -65,12 +65,12 @@ include("control_private_core.jl")
             @test session.machine.lifecycle == PipeWireAORTC.RunnerCodec.Configuring
             # Idle turns must not construct wire payloads. Queries during
             # startup still see the current facts at command admission.
-            @test session.machine.observation === S.Observation(nothing, nothing)
+            @test session.machine.observation === S._cached_observation(S.Observation(nothing, nothing))
             S.submit!(session, S.Request(S.Status()))
             reply = only(S.take_replies!(session.machine))
             @test reply.outcome === :Observed
-            @test reply.details === session.machine.observation.status
-            @test reply.details !== nothing
+            @test reply.details === session.machine.observation.status.native
+            @test S.PolicyPod(reply.details) == S.PolicyPod(S.status_details(session; running = false))
             session.groups["test"] = S.Group(String[], String[], false)
             try
                 S.submit!(session, S.Request(S.Groups()))

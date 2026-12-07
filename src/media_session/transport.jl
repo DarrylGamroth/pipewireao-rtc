@@ -139,6 +139,54 @@ param_callback(queue::EventQueue, object::UInt32) =
 
 struct Cancelled <: Exception end
 Base.showerror(io::IO, ::Cancelled) = print(io, "retired session operation")
+
+struct SetParam
+    handle::UInt64
+    param::UInt32
+    pod::Pod
+    deadline::Int64
+end
+SetParam(handle, param, pod) = SetParam(handle, param, pod, typemax(Int64))
+
+struct SendOwnerCommand
+    handle::UInt64
+    deadline::Int64
+    profile::Union{Nothing,OwnerBootstrapCodec.Profile,AcquisitionLifecycleCodec.Profile,ParameterSource.Profile}
+    command::Union{
+        Nothing,OwnerBootstrapCodec.Command,AcquisitionLifecycleCodec.LifecycleCommand,
+        ParameterSource.ParameterCommand,
+    }
+    header::Union{Nothing,ControlCodec.RequestHeader}
+end
+
+struct QuitTargetAcknowledged end
+
+const EffectRequest = Union{
+    SetParam,SendOwnerCommand,WithdrawLinks,RemoveControls,QuitTarget,QuitTargetAcknowledged,
+}
+const EffectRequestType = Union{
+    Type{SetParam},Type{SendOwnerCommand},Type{WithdrawLinks},Type{RemoveControls},
+    Type{QuitTarget},Type{QuitTargetAcknowledged},
+}
+const EMPTY_SET_PARAM = SetParam(0, 0, Pod(nothing))
+const EMPTY_OWNER_COMMAND = SendOwnerCommand(0, 0, nothing, nothing, nothing)
+const EMPTY_QUIT_TARGET = QuitTarget(:none, "", nothing, nothing, nothing, nothing)
+
+# The session reuses the slot after its active worker and children have joined.
+mutable struct EffectRequests
+    # Keep payloads inline so publishing an already-owned Pod does not box it.
+    request::Union{Nothing,EffectRequestType}
+    parameter::SetParam
+    owner_command::SendOwnerCommand
+    target::QuitTarget
+    request_done::Bool
+    request_error::Union{Nothing,Exception}
+    request_changed::Condition
+end
+EffectRequests() = EffectRequests(
+    nothing, EMPTY_SET_PARAM, EMPTY_OWNER_COMMAND, EMPTY_QUIT_TARGET, false, nothing, Condition(),
+)
+
 # Transport waits and owner transactions share one cancellation handle across
 # lifecycle states. The ticket retains the original effect and origin.
 mutable struct Job
@@ -146,15 +194,105 @@ mutable struct Job
     cancelled::Bool
     # A Link effect and its owner run as cooperative tasks on the same thread.
     link_progress::Union{Nothing,Condition}
+    requests::EffectRequests
 end
-Job(ticket::EffectTicket, cancelled::Bool) =
-    Job(ticket, cancelled, ticket.effect isa ConnectLinks ? Condition() : nothing)
+_effect_work(job::Job) = _effect_work(job.ticket)
+function Job(ticket::EffectTicket, cancelled::Bool, requests::EffectRequests = EffectRequests())
+    progress = _effect_type(ticket) === ConnectLinks ? Condition() : nothing
+    return Job(ticket, cancelled, progress, requests)
+end
 
 function cancel_job!(job::Job)
     job.cancelled = true
     job.link_progress === nothing || notify(job.link_progress)
+    notify(job.requests.request_changed)
     return nothing
 end
+
+# Workers and the session owner share one cooperative Julia thread. One request
+# may occupy the slot until its submitting worker consumes the result. The
+# bootstrap children wait for the same slot, keeping their native replies parallel.
+function request_effect!(runtime, job::Job, request::EffectRequest)
+    current_task() === runtime.owner && error("session owner cannot wait for its own effect")
+    runtime.active_job === job || throw(Cancelled())
+    slot = job.requests
+    while slot.request !== nothing
+        job.cancelled && throw(Cancelled())
+        wait(slot.request_changed)
+    end
+    job.cancelled && throw(Cancelled())
+    try
+        store_effect_request!(slot, request)
+        slot.request = typeof(request)
+        while !slot.request_done
+            job.cancelled && throw(Cancelled())
+            wait(slot.request_changed)
+        end
+        slot.request_error === nothing || throw(slot.request_error)
+    finally
+        slot.parameter = EMPTY_SET_PARAM
+        slot.owner_command = EMPTY_OWNER_COMMAND
+        slot.target = EMPTY_QUIT_TARGET
+        slot.request_error = nothing
+        slot.request_done = false
+        slot.request = nothing
+        notify(slot.request_changed)
+    end
+    return nothing
+end
+
+store_effect_request!(slot, ::EffectRequest) = nothing
+store_effect_request!(slot, request::SetParam) = (slot.parameter = request; nothing)
+store_effect_request!(slot, request::SendOwnerCommand) = (slot.owner_command = request; nothing)
+store_effect_request!(slot, request::QuitTarget) = (slot.target = request; nothing)
+
+_effect_progress(::EffectRequestType) = false
+_effect_progress(::Union{Type{QuitTarget},Type{QuitTargetAcknowledged}}) = true
+
+function service_effect_request!(runtime, progress::Bool = false)
+    current_task() === runtime.owner || error("session task ownership changed")
+    job = runtime.active_job
+    job === nothing && return 0
+    slot = job.requests
+    request = slot.request
+    (request === nothing || slot.request_done || _effect_progress(request) != progress) &&
+        return 0
+    try
+        !job.cancelled && _matches(runtime.machine, job.ticket) || throw(Cancelled())
+        apply_effect_request!(runtime, job, request)
+    catch error
+        # The native call may already have submitted. Return even an interrupt
+        # to the waiting effect so its request cannot run on another turn.
+        slot.request_error = error
+    end
+    slot.request_done = true
+    notify(slot.request_changed)
+    return 1
+end
+
+apply_effect_request!(runtime, job, ::Type{SetParam}) =
+    apply_effect_request!(runtime, job, job.requests.parameter)
+apply_effect_request!(runtime, job, ::Type{SendOwnerCommand}) =
+    apply_effect_request!(runtime, job, job.requests.owner_command)
+apply_effect_request!(runtime, job, ::Type{QuitTarget}) =
+    apply_effect_request!(runtime, job, job.requests.target)
+apply_effect_request!(
+    runtime, job, ::Type{R}
+) where {R<:Union{WithdrawLinks,RemoveControls,QuitTargetAcknowledged}} =
+    apply_effect_request!(runtime, job, R())
+
+# Fixtures execute synchronously. Session workers use the owner handoff.
+effect_request!(runtime, job, request) = apply_effect_request!(runtime, job, request)
+
+function apply_effect_request!(runtime, job, target::QuitTarget)
+    Hsm.dispatch!(runtime.machine, :QuitTargetStarted, (; ticket = job.ticket, target))
+    return nothing
+end
+function apply_effect_request!(runtime, job, ::QuitTargetAcknowledged)
+    Hsm.dispatch!(runtime.machine, :QuitTargetAcknowledged, job.ticket)
+    return nothing
+end
+
 # Only Quit needs to retain per-target progress across effect cancellation.
 # Other jobs and effect-test adapters need no diagnostic state.
 quit_target!(runtime, job, args...; kwargs...) = nothing
@@ -174,14 +312,13 @@ function quit_target!(
     captured = get(runtime.captured, id, nothing)
     serial === nothing && captured !== nothing && (serial = captured.serial)
     target = QuitTarget(kind, String(name), id, serial, pid, instance)
-    Hsm.dispatch!(runtime.machine, :QuitTargetStarted, (; ticket, target))
-    return nothing
+    return effect_request!(runtime, job, target)
 end
 
 quit_acknowledge!(runtime, job) = nothing
 function quit_acknowledge!(runtime, job::Job)
     job.ticket.operation == QUIT_OPERATION &&
-        Hsm.dispatch!(runtime.machine, :QuitTargetAcknowledged, job.ticket)
+        effect_request!(runtime, job, QuitTargetAcknowledged())
     return nothing
 end
 
@@ -201,11 +338,11 @@ function check_core!(runtime)
     isopen(runtime.core) || throw(InvalidStateException("session core is closed", :closed))
     return nothing
 end
-function check_job(runtime, job::Job)
+function check_job(runtime, job::Job, deadline::Int64 = job.ticket.deadline)
     job.cancelled && throw(Cancelled())
-    budgeted(job.ticket.effect) &&
-        Clocks.time_nanos(runtime.source_clock) >= job.ticket.deadline &&
-        throw(ArgumentError("session effect expired; outcome unknown"))
+    with_effect(budgeted, job) &&
+        Clocks.time_nanos(runtime.source_clock) >= deadline &&
+        throw(ArgumentError("session effect expired"))
     check_core!(runtime)
     return nothing
 end
@@ -333,14 +470,42 @@ function _enumerate_object!(runtime, job, object, param)
         delete!(runtime.parameters_io, key)
     end
 end
-function setparam!(runtime, job, handle::UInt64, name::AbstractString, pod::Pod)
-    check_job(runtime, job)
-    assert_identity!(runtime, handle)
-    object = something(find_object(runtime, handle))
-    param = parameter_id(Val(Symbol(name)))
-    check_job(runtime, job)
+setparam!(runtime, job, handle::UInt64, name::AbstractString, pod::Pod) =
+    effect_request!(runtime, job, SetParam(handle, parameter_id(Val(Symbol(name))), pod))
+setparam!(runtime, job, handle, name, pod, deadline::Int64) =
+    setparam!(runtime, job, handle, name, pod)
+
+function apply_effect_request!(runtime, job, request::SetParam)
+    deadline = min(request.deadline, job.ticket.deadline)
+    check_job(runtime, job, deadline)
+    assert_identity!(runtime, request.handle)
+    object = something(find_object(runtime, request.handle))
+    submit_native_parameter!(runtime, job, object.proxy, request.param, request.pod, deadline)
+    return nothing
+end
+
+function apply_effect_request!(runtime, job, request::SendOwnerCommand)
+    deadline = min(request.deadline, job.ticket.deadline)
+    check_job(runtime, job, deadline)
+    assert_identity!(runtime, request.handle)
+    object = something(find_object(runtime, request.handle))
+    original = something(request.header)
+    now = Clocks.time_nanos(runtime.source_clock)
+    now < deadline || throw(ArgumentError("owner request expired before submission"))
+    budget = min(original.budget_ns, Base.Checked.checked_sub(deadline, now))
+    header = ControlCodec.RequestHeader(
+        original.version, original.endpoint_instance, original.controller,
+        original.token, original.operation, budget,
+    )
+    pod = ControlClient.encode_request(request.profile, header, request.command)
+    submit_native_parameter!(runtime, job, object.proxy, SPA.PARAM_PROPS, pod, deadline)
+    return nothing
+end
+
+function submit_native_parameter!(runtime, job, proxy, param, pod, deadline)
+    check_job(runtime, job, deadline)
     submitted!(runtime.machine, job.ticket)
-    PipeWireAO.set_param!(object.proxy, param, pod)
+    PipeWireAO.set_param!(proxy, param, pod)
     return nothing
 end
 function queryparam!(runtime, job, handle::UInt64, name::AbstractString, pod::Pod)

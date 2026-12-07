@@ -2,6 +2,16 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Does the five-mode RTC preserve Stop, cooperative Quit and native withdrawal on shared main? | [Rebase and verification](validation/session-owner-20261207/rebase.md) |
+| Can one RTC task own dispatch and scientific write authorization? | [Single-owner handoff, cancellation order and allocations](validation/session-owner-20261207/README.md) |
+| Which installed admission checks belong in the lifecycle HSM? | [Direct admission, cancellation and warmed allocation checks](validation/lifecycle-protocols-20261206/direct-admission.md) |
+| Can installed and launcher startup share one Ready transition? | [Service-owned native Status and allocation checks](validation/lifecycle-protocols-20261206/installed-admission.md) |
+| Can the parent contain exactly the five modes its clients see? | [Five lifecycle modes, protocol diagrams and comparison](validation/lifecycle-protocols-20261206/five-mode-parent.md) |
+| What allocated in native payload commands, and what do the twelve lifecycle declarations represent? | [Command allocations and lifecycle states](validation/lifecycle-protocols-20261206/command-allocations.md) |
+| Which protocol phases can the lifecycle owner remove while preserving fresh proof and command admission? | [Two-machine design and verification](validation/lifecycle-protocols-20261206/simplified.md) |
+| When can installed readiness or an ordinary Stop change the public RTC lifecycle? | [Lifecycle and protocol machines, behavioral replay and warmed allocations](validation/lifecycle-protocols-20261206/README.md) |
+| Which session states change how the RTC handles outside events? | [Parent design, acknowledgement ordering and behavioral replay](validation/session-policy-20261206/README.md) |
+| Can a single Preparing state track RTC startup through the outstanding effect ticket? | [Behavioral parity and package-image comparison](validation/ticket-driven-preparing-20261206/README.md) |
 | How much startup belongs to the simulator, retained graph or RTC, and what did Classic's observation overflow show? | [GPI2 and Copper restart timings and Classic incident](validation/retained-graph-startup-20261205/README.md) |
 | Can the RTC replace either released CPU owner for the fitted CAL2 graph on one core? | [Live Julia → Rust → Julia replay](validation/cal2-live-owner-switch-20261204/README.md) |
 | Do the fitted CAL2 CPU backends agree on mirror command units, clipping, feedback and rejection? | [CAL2 mirror-command replay](validation/cal2-mirror-command-replay-20261203/README.md) |

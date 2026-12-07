@@ -188,7 +188,7 @@ function direct_attachment(config, activation, request, invocation, services, ex
     for section in ("context.properties", "context.modules")
         installed[section] == bound[section] || throw(ArgumentError("installed PipeWire context differs: $section"))
     end
-    deployment = InstalledAdmission(request, invocation, config, record, process, nothing, nothing, manager)
+    deployment = InstalledAdmission(request, invocation, config, record, process, nothing, manager)
     return DirectAttachment(bound, deadline, deployment, plan)
 end
 

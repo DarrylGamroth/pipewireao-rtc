@@ -107,7 +107,6 @@ mutable struct InstalledAdmission
     config::String
     record::Dict{String,Any}
     process::Tuple{Int,UInt64,String}
-    endpoint::Union{Nothing,Tuple{UInt32,UInt64}}
     discovery::Union{Nothing,String}
     manager::Union{Nothing,S.UserManager}
 end
@@ -190,7 +189,7 @@ function installed_admission(config::AbstractString; clock = Clocks.SystemNanoCl
     )
     deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(10_000_000_000))
     process = _main_identity(request, invocation, record, config; deadline, clock)
-    return InstalledAdmission(request, invocation, config, record, process, nothing, nothing, nothing)
+    return InstalledAdmission(request, invocation, config, record, process, nothing, nothing)
 end
 
 include("direct_attachment.jl")
@@ -318,7 +317,7 @@ end
 units_changed(context::InstalledAdmission; deadline, clock) = context.manager !== nothing &&
     S.check_unit_changes!(context.manager; deadline, clock)
 
-# A unit can change while the native Status reply and publication are in flight.
+# A unit can change while the native resource checks and publication are in flight.
 # Recheck identity, placement and installed graph bindings for a dirty snapshot.
 function check_ready_units!(context::InstalledAdmission; deadline, clock)
     while units_changed(context; deadline, clock)
@@ -332,28 +331,24 @@ end
 """
     verify_admission!(context, endpoint; deadline, clock)
 
-Verify the native endpoint and systemd invocation before internal admission.
-Retain the exact observed endpoint identity for the Ready publication check.
+Verify the native endpoint and systemd invocation before checking held execution.
 """
 function verify_admission!(context::InstalledAdmission, endpoint; deadline, clock)
-    observed = _endpoint_identity(context, endpoint)
+    _endpoint_identity(context, endpoint)
     _verify_main(context; deadline, clock)
-    context.endpoint = observed
     return nothing
 end
 
 """
     publish_ready!(check, context, endpoint; deadline, clock)
 
-After native Ready, verify required owner and RTC placement before retaining
-startup evidence and publishing discovery. Run the
-session's readiness check immediately before and after publishing discovery.
+Verify required owner and RTC placement, retain startup evidence and publish
+discovery. Check the caller's live evidence immediately before and after publication.
 Withdraw the locator if the final check fails.
 """
 function publish_ready!(check, context::InstalledAdmission, endpoint; deadline, clock)
-    observed = _endpoint_identity(context, endpoint)
-    observed == context.endpoint ||
-        throw(ArgumentError("native endpoint changed after installed admission"))
+    _endpoint_identity(context, endpoint)
+    check()
     context.discovery === nothing ||
         throw(ArgumentError("installed RTC discovery was already published"))
     _verify_main(context; deadline, clock)

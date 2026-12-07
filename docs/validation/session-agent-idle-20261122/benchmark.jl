@@ -16,6 +16,7 @@ mutable struct StartupProbe
     fault_transition::Int64
     settled_transition::Int64
     overdue_state::Symbol
+    overdue_ticket::Union{Nothing,S.EffectTicket}
     settled::Base.Event
 end
 
@@ -24,12 +25,14 @@ const STARTUP_PROBE = Ref{Union{Nothing,StartupProbe}}(nothing)
 # Hsm's transition hook observes the real owner dispatch without adding a
 # timed task, polling the machine or modifying either checkout's runtime.
 function Hsm.trace_transition_end(machine::S.Machine, from::Symbol, to::Symbol)
-    if to === :HoldingFaultSources
+    if to in (:HoldingFaultSources, :Fault) &&
+            machine.effect !== nothing && machine.effect.effect isa S.HoldSources
         probe = STARTUP_PROBE[]
         if probe !== nothing
             probe.fault_transition = now_ns()
             probe.fault_turn = Clocks.time_nanos(machine.clock)
             probe.overdue_state = from
+            probe.overdue_ticket = machine.cancelled
         end
     elseif to === :HeldFault
         probe = STARTUP_PROBE[]
@@ -42,7 +45,9 @@ function Hsm.trace_transition_end(machine::S.Machine, from::Symbol, to::Symbol)
 end
 
 function check_expiry(probe, session)
-    @assert probe.overdue_state === :CapturingSources probe.overdue_state
+    @assert probe.overdue_state in (:CapturingSources, :Preparing, :Configuring) probe.overdue_state
+    @assert something(probe.overdue_ticket).effect isa S.CaptureSources
+    @assert probe.overdue_ticket.deadline == probe.deadline
     @assert probe.deadline <= probe.fault_turn <= probe.fault_transition <= probe.settled_transition
     @assert occursin("expired", lowercase(something(session.machine.failure)))
     @assert session.machine.cleanup_failure === nothing
@@ -50,7 +55,7 @@ end
 
 function serve(path; receipt = nothing)
     session = S.Session(path)
-    probe = StartupProbe(session.machine.deadline, 0, 0, 0, :none, Base.Event())
+    probe = StartupProbe(session.machine.deadline, 0, 0, 0, :none, nothing, Base.Event())
     STARTUP_PROBE[] = probe
     observer = @async begin
         wait(probe.settled)

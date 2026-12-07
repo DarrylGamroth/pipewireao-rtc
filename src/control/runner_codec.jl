@@ -92,12 +92,13 @@ struct ParameterStream
     end
 end
 
-"""Declared packed parameter format and bounded inline or streamed payload."""
-struct ParameterNdArray{N,T<:Union{Vector{Float32},ParameterStream}}
+# Keep the validated metadata and its owned data behind one reference. Native
+# RTC effects can then retain a parameter of any rank in a fixed-size ticket.
+struct ParameterContents{N,T<:Union{Vector{Float32},ParameterStream}}
     format::NdArrayFormat{N}
     schema::Union{Nothing,String}
     data::T
-    function ParameterNdArray(
+    function ParameterContents(
         format::NdArrayFormat{N}, schema::Union{Nothing,String}, data::T
     ) where {N,T<:Union{Vector{Float32},ParameterStream}}
         format.element_type == NdArray.F32_LE && format.rate === nothing ||
@@ -110,6 +111,20 @@ struct ParameterNdArray{N,T<:Union{Vector{Float32},ParameterStream}}
         new{N,T}(format, schema, data)
     end
 end
+
+"""Declared packed parameter format and bounded inline or streamed payload."""
+struct ParameterNdArray{N,T<:Union{Vector{Float32},ParameterStream}}
+    contents::ParameterContents
+
+    ParameterNdArray(p::ParameterContents{N,T}) where {N,T} = new{N,T}(p)
+end
+ParameterNdArray(format::NdArrayFormat, schema, data) =
+    ParameterNdArray(ParameterContents(format, schema, data))
+
+@inline function Base.getproperty(p::ParameterNdArray{N,T}, name::Symbol) where {N,T}
+    return getproperty(getfield(p, :contents)::ParameterContents{N,T}, name)
+end
+Base.propertynames(::ParameterNdArray, private::Bool = false) = (:format, :schema, :data)
 
 _validate_parameter_data(_, ::ParameterStream) = nothing
 function _validate_parameter_data(format, data::Vector{Float32})
@@ -126,6 +141,14 @@ function RunnerCommand(operation::Symbol, args...)
     operation in OPERATIONS || operation === :parameter_ndarray ||
         throw(ArgumentError("unknown runner operation"))
     return RunnerCommand{operation,typeof(args)}(args)
+end
+
+const StatusDetails = @NamedTuple begin
+    running::Bool
+    owned_nodes::UInt64
+    owned_links::UInt64
+    discarded_buffers::UInt64
+    discarded_by_sink::Dict{String,UInt64}
 end
 
 struct RunnerResult{O,T<:NamedTuple}
@@ -614,17 +637,14 @@ function _decode_details(operation::UInt32, fields, state::Lifecycle)
             r = _arity(_fields(row), 2)
             (_name(r[1]), reinterpret(UInt64, _long(r[2])))
         end
-        return _result(
-            operation,
-            Observed,
-            (
-                running = _bool(fields[1]),
-                owned_nodes = reinterpret(UInt64, _long(fields[2])),
-                owned_links = reinterpret(UInt64, _long(fields[3])),
-                discarded_buffers = reinterpret(UInt64, _long(fields[4])),
-                discarded_by_sink = sinks,
-            ),
-        )
+        details = StatusDetails((
+            _bool(fields[1]),
+            reinterpret(UInt64, _long(fields[2])),
+            reinterpret(UInt64, _long(fields[3])),
+            reinterpret(UInt64, _long(fields[4])),
+            sinks,
+        ))
+        return _result(operation, Observed, details)
     elseif operation == 4
         _arity(fields, 2)
         properties = _unique_rows(RunnerScalar, _rows(fields[2])) do row

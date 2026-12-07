@@ -79,21 +79,25 @@ controller cohort. With a managed cohort, the RTC applies declared
 session-only environment settings after starting the owners and re-executes
 the pinned command under the same PID.
 
-The installed RTC service uses `Type=notify`. Its main process owns admission
-for every instrument. Once the required PipeWire Links have negotiated and the
-graphs have acknowledged Hold, MediaSession opens a separate native connection
-to its own public control endpoint. It matches the session UUID, node, PID,
-control instance and PipeWire object incarnation to the prepared invocation.
-A fresh Status request from that connection checks the held graph. Each managed
-source must acknowledge that it is held. An independent provider keeps
-publishing while its RTC graph is held.
+The installed RTC service uses `Type=notify`. Its main process stays in
+Configuring while the declared PipeWire Links negotiate and the graph
+controllers acknowledge Hold. The lifecycle HSM then requests one installed
+admission check. The worker identifies the actual public endpoint, queries
+each managed source to confirm it is held, and verifies owner identity and CPU
+placement. An independent source can keep publishing while its RTC graph is
+held. The worker publishes discovery and rechecks the units, endpoint and Links
+under the original startup deadline.
 
-MediaSession verifies the current systemd invocation, process arguments, owner
-identities and CPU placement before it publishes the discovery record and
-signals Ready to systemd. A missing Link, placement mismatch, expired deadline
-or lost owner prevents successful startup. The installed service has no
-post-start admission process. Direct private-core sessions may still use the
-native inspection and admission commands.
+Only the lifecycle HSM can admit the session. A matching successful check or
+an authorized launcher’s Admit selects the same Configuring to Ready transition.
+Quit cancels admission. A required loss, failed check or expired installed
+startup enters fault recovery. The service signals Ready to systemd after the
+HSM accepts the receipt. Science execution still requires Start.
+
+Public Status is an operator command. During configuration it reports the most
+recent observation. Installed startup no longer sends a command to itself, so
+a failure confined to public reply delivery can remain undetected at startup.
+The installed integration test exercises that path from an external native client.
 
 ## Use one CPU graph with a Julia or native owner
 

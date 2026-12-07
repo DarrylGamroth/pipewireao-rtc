@@ -196,20 +196,21 @@ function wait_prepared!(runtime, job, owner::Owner)
         capability.lifecycle : nothing
     end
 end
-send_owner_request!(runtime, job, owner, command, pod::PolicyPod) =
-    setparam!(runtime, job, owner.handle, "Props", pod)
+send_owner_request!(runtime, job, owner, command, pod::PolicyPod, deadline = job.ticket.deadline) =
+    setparam!(runtime, job, owner.handle, "Props", pod, deadline)
+const OwnerStatusCommand = Union{
+    OwnerBootstrapCodec.Command{:status},
+    AcquisitionLifecycleCodec.LifecycleCommand{:status},
+    RunnerCodec.RunnerCommand{:status},
+}
 function send_owner_request!(
-    runtime,
-    job,
-    owner,
-    command::Union{
-        OwnerBootstrapCodec.Command{:status},
-        AcquisitionLifecycleCodec.LifecycleCommand{:status},
-        RunnerCodec.RunnerCommand{:status},
-    },
-    pod::PolicyPod,
+    runtime, job, owner, ::OwnerStatusCommand, pod::PolicyPod, deadline = job.ticket.deadline,
 )
     return queryparam!(runtime, job, owner.handle, "Props", pod)
+end
+function send_owner_request!(runtime, job, owner, command, header::ControlCodec.RequestHeader, deadline)
+    pod = ControlClient.encode_request(owner.profile, header, command)
+    return send_owner_request!(runtime, job, owner, command, pod, deadline)
 end
 function request_owner!(runtime, job, owner::Owner, command)
     observation = owner.observation
@@ -257,12 +258,11 @@ function request_owner!(runtime, job, owner::Owner, command)
                 ControlClient.operation_id(owner.profile, command),
                 budget,
             )
-            request = ControlClient.encode_request(owner.profile, header, command)
             observation.pending = header
             observation.matched_completion = nothing
             observation.matched_rejection = nothing
             submitted = true
-            send_owner_request!(runtime, job, owner, command, request)
+            send_owner_request!(runtime, job, owner, command, header, deadline)
             return nothing
         end
     finally
@@ -852,7 +852,7 @@ function node_operation!(runtime, job, handle::UInt64, kind::Symbol, argument = 
     records = control_records!(runtime, job, handle)
     token = next_control_token!(runtime, records.maximum)
     deadline = control_deadline(runtime, job)
-    setparam!(runtime, job, handle, "Props", control_request(kind, token, state, nothing))
+    setparam!(runtime, job, handle, "Props", control_request(kind, token, state, nothing), deadline)
     return await_condition!(runtime, job) do
         now(runtime) < deadline ||
             throw(ControlClient.UnknownOutcome("node operation expired"))
@@ -880,6 +880,7 @@ function source_control_operation!(
         source,
         Val(kind),
         control_request(kind, token, state, source.instance),
+        deadline,
     )
     snapshot = await_condition!(runtime, job) do
         now(runtime) < deadline ||
@@ -894,10 +895,10 @@ function source_control_operation!(
     return snapshot
 end
 send_source_control_request!(
-    runtime, job, source::SourceControlBinding, ::Val, pod::PolicyPod
-) = setparam!(runtime, job, source.handle, "Props", pod)
+    runtime, job, source::SourceControlBinding, ::Val, pod::PolicyPod, deadline
+) = setparam!(runtime, job, source.handle, "Props", pod, deadline)
 send_source_control_request!(
-    runtime, job, source::SourceControlBinding, ::Val{:query}, pod::PolicyPod
+    runtime, job, source::SourceControlBinding, ::Val{:query}, pod::PolicyPod, deadline
 ) = queryparam!(runtime, job, source.handle, "Props", pod)
 function source_operation!(
     runtime, job, source::SourceControlBinding, kind::Symbol; running = false

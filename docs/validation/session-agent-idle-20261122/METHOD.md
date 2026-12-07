@@ -63,6 +63,11 @@ uses one client and one outstanding control request at a time.
   separately, after compensation. The reported differences from the original
   startup deadline describe the session owner. The settlement delta includes
   compensation, and the cached sample describes the owner's expiry turn.
+  On the ticket-driven preparation prototype the same hook observes
+  `Preparing` to `HoldingFaultSources`. The probe identifies the missing
+  source step by the retired `CaptureSources` ticket and its original deadline.
+  The session policy prototype keeps `Configuring` active through preparation
+  and enters `Fault` with `HoldSources` outstanding on expiration.
 - **Warm idle.** The client stays connected and issues zero requests over 5 s.
   Differenced Linux per-thread `schedstat` records provide scheduler CPU
   runtime and timeslices. Per-thread `status` records provide voluntary and

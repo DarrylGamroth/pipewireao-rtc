@@ -151,10 +151,21 @@ MediaSession uses the same native Link factory. Its unit of admission is
 the instrument’s declared topology. The session verifies each endpoint’s
 process, incarnation and port, requests independent Links, then advances
 dependent Links as their prerequisites negotiate. It validates NDArray
-formats, confirms the held controllers and obtains a fresh public Status
-before publishing Ready. Required loss revokes admission and cleanup fences
+formats and confirms the graph controllers have acknowledged Hold. On installed
+startup it queries the managed sources, verifies the public endpoint and
+publishes discovery. The lifecycle HSM accepts the final receipt only while
+Configuring, before the original startup deadline. Required loss revokes
+admission and cleanup fences
 the exact session-owned Links. An independent WirePlumber instance can manage
 site devices outside these routes. [Exact topology and cleanup](operations.md#rtc-dev-003--exact-topology-realization-and-cleanup)
+
+The task serving MediaSession drives the lifecycle, ingress and retirement
+state machines with an Agent.jl duty cycle. Cooperative effect tasks wait for
+native observations and pass scientific write requests to that owner. The
+owner handles pending native observations, checks the current request and
+deadline, records submission, and calls the native setter. An acknowledged
+Quit target is recorded before a later loss can retire the operation.
+[Owner dispatch and verification](validation/session-owner-20261207/README.md)
 
 | Component | Selected responsibility |
 | --- | --- |

@@ -16,6 +16,9 @@ const Session = PipeWireAORTC.SessionCodec
         Runner.ParameterStream(UInt32(30), typemax(UInt64), UInt32(31), UInt64(44)),
     )
         input = Runner.ParameterNdArray(format, "pipewireao/test-parameter/1", data)
+        @test propertynames(input) == (:format, :schema, :data)
+        @test (@inferred (p -> p.format)(input)) === format
+        @test input === Runner.ParameterNdArray(format, input.schema, data)
         command = Runner.RunnerCommand(:parameter_ndarray, "graph", "reference", input)
         decoded_header, decoded = Runner.decode_request(Session.encode_request(header, command))
         @test decoded_header.operation == 17

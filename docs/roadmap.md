@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-05. The active scope is the non-actuating development RTC.
+Updated 2026-12-07. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -9,6 +9,22 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 [Operating requirements](operations.md#requirements) · [Task index](README.md)
 
 ## Current work
+
+### RTC lifecycle and protocols
+
+Continue RTC lifecycle work on `experiment/rtc-owner-dispatch`, rebased onto
+shared main at `2873903`. The parent has five confirmed modes (Offline,
+Configuring, Ready, Running and Fault). Both startup paths enter Ready through
+one admission transition. An outstanding effect identifies pending command
+work. The retirement machine handles shutdown and fault recovery.
+
+One Agent task dispatches the session state machines. It processes native
+observations and checks the deadline before approving a worker's write.
+Stop can supersede a pending group operation, and the lifecycle tells systemd
+whether it accepted Quit.
+[Rebase and verification](validation/session-owner-20261207/rebase.md) ·
+[Lifecycle diagrams](validation/lifecycle-protocols-20261206/five-mode-parent.md) ·
+[Earlier design comparisons](EVIDENCE_INDEX.md)
 
 ### Shared RTC review
 

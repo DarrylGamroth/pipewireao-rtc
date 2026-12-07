@@ -6,17 +6,10 @@ struct ShutdownRequested <: AbstractEvent
     systemd::Bool
 end
 ShutdownRequested() = ShutdownRequested(false)
-struct DiscoveryPublished <: AbstractEvent end
-struct PublicationFailed <: AbstractEvent
-    reason::String
-end
 
 mutable struct Admission
     deployment::SessionAdmission.InstalledAdmission
     remote::String
-    client::Union{Nothing,ControlClient.Client}
-    confirmation::Union{Nothing,Task}
-    result::Union{Nothing,DiscoveryPublished,PublicationFailed}
     notified::Bool
     systemd_stop::Bool
 end
@@ -39,7 +32,7 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     registry_listener::ManagedListener
     endpoint::F
     controller_endpoint::G
-    owner::Task
+    const owner::Task
     source_clock::S
     clock::Clocks.CachedNanoClock
     machine::Machine{Clocks.CachedNanoClock}
@@ -58,11 +51,14 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     client_id::UInt32
     controller::Union{Nothing,ControlCodec.ControllerIdentity}
     controller_facts::Vector{Ingress.Controller}
+    # Latest ingress decision for the pinned local controller, published to the effect task.
+    admitted_local::Union{Nothing,Ingress.Controller}
     token::Int64
     parameters_io::Dict{Tuple{UInt32,Cint},Parameters}
     barriers::Dict{Cint,Barrier}
     requests::Dict{UInt64,Ingress.AbstractTicket}
     next_request::UInt64
+    effect_requests::EffectRequests
     active_job::Union{Nothing,Job}
     active_task::Union{Nothing,Task}
     effect_result::Union{Nothing,EffectCompleted,EffectFailed}
@@ -73,6 +69,16 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     reported_quit_failure::UInt64
     done::Bool
     exitcode::Int
+end
+
+# The native effect tasks share transport resources with their owner. Only the
+# owner may obtain a session state machine to dispatch or inspect its state.
+function Base.getproperty(session::Session, field::Symbol)
+    if field === :machine || field === :ingress
+        current_task() === getfield(session, :owner) ||
+            error("session state machines belong to the owner task")
+    end
+    return getfield(session, field)
 end
 
 link_plan(session::Session) = session.link_plan
@@ -94,18 +100,21 @@ function update!(session::Session, event::RequestReceived)
     return nothing
 end
 function update!(session::Session, event::EffectCompleted)
-    current = _matches(session.machine, event.ticket)
-    complete!(session.machine, event)
-    current && after_completion!(session, event.ticket.effect)
+    machine = session.machine
+    current = _matches(machine, event.ticket)
+    kind = _effect_type(event.ticket)
+    current && kind === VerifyAdmission && return complete_admission!(session, event)
+    complete!(machine, event)
+    current && after_completion!(session, kind)
     return nothing
 end
-after_completion!(session, ::AbstractEffect) = nothing
-function after_completion!(session, ::PublishQuit)
+after_completion!(session, ::Type{<:AbstractEffect}) = nothing
+function after_completion!(session, ::Type{PublishQuit})
     session.exitcode = 0
     session.done = true
     return nothing
 end
-function after_completion!(session, ::Disconnect)
+function after_completion!(session, ::Type{Disconnect})
     @error "Session disconnected during cleanup" failure=session.machine.failure cleanup=session.machine.cleanup_failure
     session.exitcode = 1
     session.done = true
@@ -114,14 +123,14 @@ end
 function update!(session::Session, event::EffectFailed)
     current = _matches(session.machine, event.ticket)
     fail!(session.machine, event)
-    current && after_failure!(session, event.ticket.effect)
+    current && after_failure!(session, _effect_type(event.ticket))
     return nothing
 end
-after_failure!(session, ::AbstractEffect) = nothing
-after_failure!(session, effect::PublishQuit) = after_completion!(session, effect)
-after_failure!(session, effect::Disconnect) = after_completion!(session, effect)
-after_retirement!(session, ::AbstractEffect) = nothing
-after_retirement!(session, effect::PublishQuit) = after_completion!(session, effect)
+after_failure!(session, ::Type{<:AbstractEffect}) = nothing
+after_failure!(session, effect::Type{PublishQuit}) = after_completion!(session, effect)
+after_failure!(session, effect::Type{Disconnect}) = after_completion!(session, effect)
+after_retirement!(session, ::Type{<:AbstractEffect}) = nothing
+after_retirement!(session, effect::Type{PublishQuit}) = after_completion!(session, effect)
 function update!(session::Session, event::FilterChanged)
     event.state == PipeWireAO.LibPipeWire.PW_FILTER_STATE_ERROR || return nothing
     required_lost!(session.machine, something(event.message, "session endpoint failed"))
@@ -281,12 +290,12 @@ function drain_machine!(session::Session)
         cancellation.serial == job.ticket.serial
         cancel_job!(job)
     end
-    cancellation === nothing || after_retirement!(session, cancellation.effect)
+    cancellation === nothing || after_retirement!(session, _effect_type(cancellation))
     session.ingress.lifecycle == session.machine.lifecycle ||
         Ingress.state!(session.ingress, session.machine.lifecycle)
-    for reply in take_replies!(session.machine)
+    foreach_reply!(session.machine) do reply
         ticket = pop!(session.requests, reply.token, nothing)
-        ticket === nothing && continue
+        ticket === nothing && return nothing
         Ingress.complete!(
             session.ingress,
             ticket,
@@ -294,6 +303,7 @@ function drain_machine!(session::Session)
             unknown = reply.unknown,
             terminal = reply.outcome === :Quit,
         )
+        return nothing
     end
     return nothing
 end
@@ -302,14 +312,14 @@ function start_effect!(session::Session)
     session.done && return 0
     task = session.active_task
     task !== nothing && !istaskdone(task) && return 0
-    ticket = session.machine.effect
-    ticket === nothing && return 0
+    effect_pending(session.machine) || return 0
+    ticket = current_effect(session.machine)
     session.active_job !== nothing &&
         session.active_job.ticket.serial == ticket.serial &&
         return 0
     # Retained terminal replies must leave ingress before the final native fence.
-    ready_for_effect(session, ticket.effect) || return 0
-    job = Job(ticket, false)
+    with_effect(ready_for_effect, session.machine, session) || return 0
+    job = Job(ticket, false, session.effect_requests)
     session.active_job = job
     session.active_task = @async execute_effect!(session, job)
     return 1
@@ -318,7 +328,7 @@ end
 function execute_effect!(session::Session, job::Job)
     ticket = job.ticket
     try
-        result = perform!(session, job, ticket.effect)
+        result = with_effect(perform!, job, session, job)
         session.effect_result = EffectCompleted(
             ticket, result, Clocks.time_nanos(session.source_clock)
         )
@@ -331,14 +341,52 @@ function execute_effect!(session::Session, job::Job)
     end
     return nothing
 end
+
+effect_request!(session::Session, job::Job, request::EffectRequest) =
+    request_effect!(session, job, request)
+
+function send_owner_request!(
+    session::Session, job::Job, owner, command, header::ControlCodec.RequestHeader, deadline::Int64,
+)
+    if command isa OwnerStatusCommand
+        pod = ControlClient.encode_request(owner.profile, header, command)
+        return queryparam!(session, job, owner.handle, "Props", pod)
+    end
+    request = SendOwnerCommand(owner.handle, deadline, owner.profile, command, header)
+    return effect_request!(session, job, request)
+end
+
+function setparam!(
+    session::Session, job::Job, handle::UInt64, name::AbstractString, pod::Pod, deadline::Int64,
+)
+    return effect_request!(
+        session, job, SetParam(handle, parameter_id(Val(Symbol(name))), pod, deadline),
+    )
+end
+
 ready_for_effect(session, ::AbstractEffect) = true
 ready_for_effect(session, ::PublishQuit) =
     session.ingress.pending === nothing && session.ingress.retired === nothing
 
+function take_effect_result!(session)
+    result = session.effect_result
+    # A staged native loss or Quit takes precedence over admission even if
+    # the observation drain filled again during this bounded duty cycle.
+    if result !== nothing && _effect_type(result.ticket) === VerifyAdmission &&
+       session.queue.count > 0 && _matches(session.machine, result.ticket)
+        return nothing
+    end
+    session.effect_result = nothing
+    return result
+end
+
 function Agent.do_work(session::Session)
     current_task() === session.owner || error("session task ownership changed")
     Clocks.update!(session.clock, Clocks.time_nanos(session.source_clock))
-    work = session.done ? 0 : PipeWireAO.iterate!(session.loop; max_dispatches = 1)
+    # Record progress already observed by the effect before handling later loss
+    # or revocation. New mutations wait until queued observations and deadlines.
+    work = service_effect_request!(session, true)
+    work += session.done ? 0 : PipeWireAO.iterate!(session.loop; max_dispatches = 1)
     overflow = session.queue.overflow
     if overflow !== nothing && !session.overflow_seen
         session.overflow_seen = true
@@ -361,8 +409,7 @@ function Agent.do_work(session::Session)
     end
     # The owner coroutine has one result slot, separate from native ingress.
     # Observation overflow must not drop the emergency teardown acknowledgement.
-    result = session.effect_result
-    session.effect_result = nothing
+    result = take_effect_result!(session)
     if result !== nothing
         update!(session, result)
         drain!(session)
@@ -371,13 +418,15 @@ function Agent.do_work(session::Session)
     tick!(session.machine)
     Ingress.tick!(session.ingress)
     drain!(session)
+    if !session.done && session.queue.count == 0
+        work += service_effect_request!(session)
+    end
     work += start_effect!(session)
-    work += finish_publication!(session)
-    if session.done || Hsm.current(session.machine) === :HeldFault
+    if session.done || fault_settled(session.machine)
         report_quit_failure!(session)
     end
-    # HeldFault has finished compensation. Emergency Disconnect already logs.
-    if !session.done && !session.fault_reported && Hsm.current(session.machine) === :HeldFault
+    # Report the fault once its compensation has finished.
+    if !session.done && !session.fault_reported && fault_settled(session.machine)
         session.fault_reported = true
         if session.admission !== nothing && !session.admission.notified
             session.done = true
@@ -406,7 +455,7 @@ function report_quit_failure!(session)
     target = attempt === nothing ? nothing : attempt.target
     @error(
         "Session Quit effect failed",
-        effect = nameof(typeof(ticket.effect)),
+        effect = nameof(_effect_type(ticket)),
         session_instance = ticket.session,
         epoch = ticket.epoch,
         ticket = ticket.serial,
@@ -485,8 +534,12 @@ function controller_fact(session, object, info::NodeInfo)
         full_info = info.change_mask & mask == mask,
     )
 end
+# The session owner publishes an immutable controller observation for its workers.
+_local_controller_facts(runtime, id) = Ingress.admitted_controller(runtime.ingress, id)
+_local_controller_facts(session::Session, _) = session.admitted_local
+
 function local_controller(runtime, id::UInt32)
-    facts = Ingress.admitted_controller(runtime.ingress, id)
+    facts = _local_controller_facts(runtime, id)
     facts === nothing && return nothing
     identity = facts.identity
     facts.name == runtime.configuration["controller.node.name"] &&
@@ -521,6 +574,7 @@ function observe_controllers!(session::Session)
         Ingress.controllers!(session.ingress, observations)
         session.controller_facts = observations
     end
+    session.admitted_local = Ingress.admitted_controller(session.ingress, local_id)
     if local_controller_identity === nothing
         session.controller = local_controller(session, local_id)
     end
@@ -565,6 +619,22 @@ function perform!(session::Session, job, ::RemoveControls)
             identity.global_id; pid = getpid(), instance = identity.instance,
             serial = identity.serial,
         )
+    end
+    effect_request!(session, job, RemoveControls())
+    synchronize!(session, job)
+    identity === nothing || quit_acknowledge!(session, job)
+    for (id, serial) in session.retired
+        quit_target!(session, job, :retired_global, "registry withdrawal", id; serial)
+        await_condition!(() -> registry_serial(session, id) != serial, session, job)
+        quit_acknowledge!(session, job)
+    end
+    return nothing
+end
+
+function apply_effect_request!(session::Session, job, ::RemoveControls)
+    check_job(session, job)
+    identity = session.controller
+    if identity !== nothing
         object = find_object(session, identity.global_id)
         object !== nothing && object.serial == identity.serial ||
             throw(ArgumentError("session controller changed before retirement"))
@@ -573,13 +643,6 @@ function perform!(session::Session, job, ::RemoveControls)
     check_job(session, job)
     submitted!(session.machine, job.ticket)
     close(session.controller_endpoint)
-    synchronize!(session, job)
-    identity === nothing || quit_acknowledge!(session, job)
-    for (id, serial) in session.retired
-        quit_target!(session, job, :retired_global, "registry withdrawal", id; serial)
-        await_condition!(() -> registry_serial(session, id) != serial, session, job)
-        quit_acknowledge!(session, job)
-    end
     return nothing
 end
 function perform!(session::Session, job, ::PublishQuit)
@@ -642,6 +705,8 @@ function serve!(session::Session)
 end
 
 function publish_parameter_source!(session::Session, job, handle, properties)
+    assert_identity!(session, handle)
+    check_job(session, job)
     PipeWireAO.update_properties!(session.endpoint, properties)
     synchronize!(session, job)
     assert_identity!(session, handle)
@@ -748,6 +813,10 @@ function prepare_parameter_ndarray!(::Type{T}, rank) where {T<:Session}
         Base.precompile(submit!, (machine, typeof(request)))
         Base.precompile(_reply!, (machine, typeof(request), Symbol, typeof(details)))
         Base.precompile(perform!, (T, Job, effect))
+        contents = Type{typeof(getfield(parameter, :contents))}
+        Base.precompile(_with_array_effect, (typeof(perform!), contents, Job, T, Job))
+        Base.precompile(_with_array_effect, (typeof(budgeted), contents, Job))
+        Base.precompile(_with_array_effect, (typeof(ready_for_effect), contents, machine, T))
         prepare_parameter_forward!(T, Job, forwarded)
         reply = Reply(
             request.token, header.operation, RunnerCodec.Running, :Updated, details, nothing, false,
@@ -771,6 +840,9 @@ function prepare_parameter_forward!(session_type, job, command)
         }
     }
     Base.precompile(request_owner!, (session_type, job, parameter_owner, command))
+    Base.precompile(
+        ControlClient.encode_request, (ParameterSource.Profile, ControlCodec.RequestHeader, command),
+    )
     return nothing
 end
 
@@ -783,9 +855,8 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     Base.precompile(PipeWireAORTC.Placement.snapshot, (Int64, Dict{String,Any}))
     Base.precompile(update!, (T, EffectCompleted{Nothing}))
     Base.precompile(update!, (T, EffectCompleted{SPA.Struct}))
-    Base.precompile(update!, (T, EffectCompleted{Identity}))
-    Base.precompile(confirm_installed_ready!, (T, Admission, Int64))
     Base.precompile(update!, (T, EffectFailed))
+    Base.precompile(service_effect_request!, (T, Bool))
     controls = (
         (Status, Tuple{}, QueryStatus),
         (Properties, Tuple{String}, QueryProperties{Tuple{String}}),
@@ -827,6 +898,19 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     parameter_command = RunnerCodec.RunnerCommand{:parameter,ParameterSource.Arguments}
     prepare_parameter_forward!(T, Job, parameter_command)
     bootstrap = OwnerBootstrapCodec.PROFILE
+    for command in (OwnerBootstrapCodec.Command{:connect}, OwnerBootstrapCodec.Command{:quit})
+        Base.precompile(
+            ControlClient.encode_request, (typeof(bootstrap), ControlCodec.RequestHeader, command),
+        )
+    end
+    for profile in (AcquisitionLifecycleCodec.CalibrationLifecycleProfile,
+                    AcquisitionLifecycleCodec.CorrectionLifecycleProfile),
+        (operation, _) in AcquisitionLifecycleCodec.OPERATIONS
+        Base.precompile(
+            ControlClient.encode_request,
+            (profile, ControlCodec.RequestHeader, AcquisitionLifecycleCodec.LifecycleCommand{operation}),
+        )
+    end
     bootstrap_owner = Owner{
         typeof(bootstrap),
         ControlClient.Observation{
@@ -837,7 +921,7 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     Base.precompile(execute_effect!, (T, Job))
     Base.precompile(_shutdown_bootstrap!, (T, Job, bootstrap_owner))
     for effect in (CaptureOwners, ConnectOwners, CaptureParameters, CaptureSources,
-                   PrepareSources, DiscoverGraphs, ConnectLinks, VerifyAdmission, CheckHeldStatus, ConfirmReady, Disconnect)
+                   PrepareSources, DiscoverGraphs, ConnectLinks, VerifyAdmission, Disconnect)
         Base.precompile(perform!, (T, Job, effect))
     end
     Base.precompile(_hold_graphs!, (T, Job, FaultOrigin))
@@ -858,16 +942,16 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
         take_cancelled!(machine)
         target = QuitTarget(:controller, "controller", nothing, nothing, nothing, nothing)
         for _ in 1:MAX_DISPATCH_PREPARATION_EFFECTS
-            ticket = machine.effect
-            ticket === nothing && break
-            Base.precompile(perform!, (T, Job, typeof(ticket.effect)))
+            effect_pending(machine) || break
+            ticket = current_effect(machine)
+            Base.precompile(perform!, (T, Job, _effect_type(ticket)))
             Hsm.dispatch!(machine, :QuitTargetStarted, (; ticket, target))
             submitted!(machine, ticket)
             Hsm.dispatch!(machine, :QuitTargetAcknowledged, ticket)
             complete!(machine, ticket)
             take_replies!(machine)
         end
-        machine.effect === nothing ||
+        !effect_pending(machine) ||
             error("cleanup dispatch preparation exceeded its bound")
     end
     return nothing
@@ -921,8 +1005,9 @@ function Session(
     isdefined(PipeWireAO, :iterate!) ||
         throw(ArgumentError("MediaSession requires PipeWireAO's owner-thread iterate! API"))
     deployment = attachment === nothing ? SessionAdmission.installed_admission(file; clock) : attachment.deployment
-    admission = deployment === nothing ? nothing :
-        Admission(deployment, config["context.properties"]["remote.name"], nothing, nothing, nothing, false, false)
+    admission = deployment === nothing ? nothing : Admission(
+        deployment, config["context.properties"]["remote.name"], false, false,
+    )
     queue = EventQueue()
     objects = Dict{UInt32,Object}()
     loop = MainLoop()
@@ -1016,11 +1101,13 @@ function Session(
             UInt32(0),
             nothing,
             Ingress.Controller[],
+            nothing,
             Int64(0),
             Dict{Tuple{UInt32,Cint},Parameters}(),
             Dict{Cint,Barrier}(),
             Dict{UInt64,Ingress.AbstractTicket}(),
             UInt64(0),
+            EffectRequests(),
             nothing,
             nothing,
             nothing,
@@ -1118,14 +1205,6 @@ function Base.close(session::Session)
     end
     if session.admission !== nothing
         admission = session.admission
-        if admission.confirmation !== nothing
-            try
-                wait(admission.confirmation)
-            catch error
-                push!(failures, error)
-            end
-        end
-        _close_resource!(failures, admission.client)
         try
             SessionAdmission.retire_admission!(admission.deployment)
         catch error
@@ -1246,7 +1325,6 @@ function precompile_installed_session(::Type{T}) where {T<:Session}
     precompile(SessionConfiguration.installed_links, (Dict{String,Any}, Dict{String,Any}))
     precompile(serve!, (T,))
     precompile(create_links!, (T, Job))
-    precompile(confirm_installed_ready!, (T, Admission, Int64))
     precompile(_validate_link!, (T, LinkRecord, LinkInfo))
     precompile(validate_format, (PolicyPod, PortContract))
     PortContract(Dict{String,Any}(
@@ -1271,10 +1349,20 @@ end
         session_type = Session{types...,clock}
         prepare_dispatch!(session_type)
         precompile_registry(session_type)
-        precompile_admission(session_type)
         precompile_installed_session(session_type)
         for rank in RunnerCodec.PARAMETER_NDARRAY_PRECOMPILE_RANKS
             prepare_parameter_ndarray!(session_type, rank)
         end
     end
+end
+
+# Experiment only: compile the installed controller's nine preparation receipts.
+@compile_workload begin
+    machine = Machine(101; clock = Clocks.CachedNanoClock(Int64(0)),
+                      installed = true, source_end_supported = true)
+    for _ in 1:9
+        ticket = current_effect(machine)
+        complete!(machine, EffectCompleted(ticket, nothing, Int64(0)))
+    end
+    @assert machine.warmed && current_effect(machine).effect isa VerifyAdmission
 end

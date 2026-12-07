@@ -1,0 +1,105 @@
+# Single-owner dispatch for the RTC session
+
+The [rebase record](rebase.md) covers the current-main integration and subsequent corrections.
+
+The original isolated worktree `experiment/rtc-owner-dispatch` branches from the clean
+direct-admission prototype at `8183403`. The RTC implementation is `3e09cac`.
+
+The task running the session’s AgentInvoker owns the lifecycle, native command
+ingress and retirement machines. The machines still decide which commands
+are allowed, whether an interrupted operation has an unknown outcome, and
+which cleanup runs next. The change is in how effect workers report facts
+and obtain permission to write. Exclusive task ownership serializes HSM
+dispatch without a mutex. The HSM state and transition definitions are
+identical to the direct-admission baseline.
+
+## Ordering at a native write
+
+1. A cooperative effect task prepares a request and waits in a slot shared
+   by the session’s effect tasks. Parallel bootstrap workers use the same slot.
+   Native callbacks continue to enqueue observations while workers wait.
+2. The owner first records Quit progress already observed by the worker, then
+   drains native observations and applies expiry. A staged Quit or required loss
+   can retire the operation before its proposed write.
+3. To service a write, the owner checks the active session, operation, epoch,
+   effect and endpoint binding. A command with a relative wire budget receives
+   the time remaining on its original deadline when the owner encodes it.
+   The owner checks fresh time again, records submission in the HSM, and calls
+   the native setter in the same turn.
+4. The worker receives the result. A native send that throws still counts as
+   submitted. The request is serviced once, including when the setter throws
+   an interrupt. Cancellation and session close wake blocked workers. A retired
+   job cannot use the slot of its successor.
+
+The slot and its condition are allocated once per session. The supported
+worker model uses cooperative tasks on the session’s OS thread. Native
+read-only queries, startup topology construction and emergency transport
+teardown remain effect work. PipeWire synchronization and the existing
+native callback queue retain their own responsibilities.
+[Agent duty cycle](../../../src/media_session/session.jl) · [Request service and native send](../../../src/media_session/transport.jl)
+
+## Software verification
+
+A paired private-core probe staged Quit, then gave a worker one turn with a
+pending native write before invoking the Agent. On the baseline the worker
+returned from the send and the HSM already recorded submission. On the
+prototype the worker waited with the submission flag clear. The next owner
+turn processed Quit and cancelled the worker. Both runs used a disposable
+control Filter and the same event order. The host regression also covers
+session close while a worker waits.
+[Private-core host regression](../../../test/media_session_host.jl)
+
+The behavioral replay matched all 438 direct-admission checkpoints byte for
+byte, including startup, explicit Start, Stop, Quit, recovery, deadlines,
+cancellations and replies. Focused transport tests cover three contending
+workers, stale jobs, binding replacement, exact deadline equality, a shorter
+per-command budget, and Quit diagnostics for acknowledged and unsent targets.
+[Lifecycle replay](../session-policy-20261206/replay.jl) · [Transport regression tests](../../../test/media_session_transport.jl)
+
+The full locked RTC package suite passed 18,574 assertions in 607 test sets
+on Julia 1.13.4. The installed direct-session fixture passed 148 assertions
+using the registered source for `3e09cac`. It exercised Status, Start, Stop, native Quit, failed
+admission and locator withdrawal after process death. The host tests passed
+90 assertions, including cancellation with a real pending PipeWire write.
+The offline package-image workload passed all three checks. A fresh process
+restricted to existing images passed all 207 transport and allocation assertions
+in the patched-ValSplit environment.
+[Installed direct-session fixture](../../../test/integration/portable_direct_session.jl) · [Offline workload](../../../test/precompile_workloads.jl)
+
+## Warmed allocation boundary
+
+Measurements used Julia 1.13.4 on x86-64 Linux, the standard system image,
+one default thread and no interactive thread. The focused comparison uses
+Hsm 0.3.3 and ValSplit patched at `feeee09`.
+
+| Measured path | Heap bytes | Allocations |
+| --- | ---: | ---: |
+| Ten cooperative handoffs on an existing job with a prepared PipeWire POD, through owner authorization, a synchronous test setter and worker acknowledgement | 0 | 0 |
+| Lifecycle preparation and admission on both startup routes | 0 | 0 |
+| Each of the eight owned payload command types from submission through typed reply delivery, following either startup route | 0 | 0 |
+
+The handoff measurement warms the same two task roles and verifies that all
+ten writes ran and that the HSM recorded submission. The test setter isolates
+the cost added by the handoff. Session and task construction, native binding
+validation, protocol encoding and decoding, exceptions, and PipeWire I/O are
+outside those counts. Authorization introduces an owner turn; the allocation
+tests do not measure the additional scheduling latency.
+[Cooperative handoff fixture](../../../test/media_session_transport.jl) · [Command and startup fixtures](../../../test/media_session_allocations.jl)
+
+## Reproduction
+
+From the RTC worktree, the following commands run the locked package suite
+and the focused transport and allocation checks. For the latter, set
+`rtc_project` to an RTC project with Hsm 0.3.3 and the patched ValSplit
+source. The final command loads that project's existing package image.
+
+```sh
+julia --startup-file=no --project=. -e 'using Pkg; Pkg.test(; allow_reresolve=false)'
+julia --startup-file=no --threads=1,0 --project="$rtc_project" -e 'using PipeWireAORTC'
+julia --startup-file=no --threads=1,0 --compiled-modules=strict --pkgimages=existing --project="$rtc_project" -e 'include("test/media_session_transport.jl"); include("test/media_session_allocations.jl")'
+```
+
+The registered-installation selector includes the direct-session fixture
+when invoked with `--direct-session`. It builds from Git and uses a Linux
+user systemd manager, a private PipeWire core and a software detector.
+[Registered installation](../../../test/runtime_install_registry.jl) · [Direct session](../../../test/integration/portable_direct_session.jl)

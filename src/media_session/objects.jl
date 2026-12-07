@@ -115,6 +115,7 @@ const OBJECT_IDENTITY_KEYS = (
     "pipewireao.rtc-control.profile",
     "pipewireao.rtc-control.instance",
     "pipewireao.rtc-control.owner-pid",
+    "pipewireao.rtc.session.session-uuid",
     "pipewireao.source-revoke.version",
     "pipewireao.source-control.protocol",
     "pipewireao.source-control.instance",
@@ -887,6 +888,7 @@ function request_link!(runtime, job, prefix, index, row)
     )
     queue = runtime.queue
     try
+        check_job(runtime, job)
         proxy = create_object(
             runtime.core,
             "link-factory",
@@ -986,7 +988,7 @@ function _correlated_link(object::Global, records)
         records,
     )
 end
-function remove_links!(runtime, job)
+function apply_effect_request!(runtime, job, ::WithdrawLinks)
     check_job(runtime, job)
     runtime.withdrawing = true
     for record in runtime.links
@@ -994,10 +996,16 @@ function remove_links!(runtime, job)
     end
     for record in runtime.links
         if job isa Job && record.proxy !== nothing && job.ticket.operation == QUIT_OPERATION
+            check_job(runtime, job)
             submitted!(runtime.machine, job.ticket)
         end
         _destroy_created!(runtime.core, record.proxy)
     end
+    return nothing
+end
+
+function remove_links!(runtime, job)
+    effect_request!(runtime, job, WithdrawLinks())
     await_condition!(runtime, job) do
         any(record -> record.creation_pending, runtime.links) && return nothing
         # A proxy that was never returned has no future binding callback. Its
