@@ -403,8 +403,8 @@ function _shutdown_bootstrap!(runtime, job, owner::Owner{OwnerBootstrapCodec.Pro
     )
     retire_owner!(runtime, owner) do
         shutdown_owner!(runtime, job, owner)
-        quit_acknowledge!(runtime, job)
     end
+    quit_acknowledge!(runtime, job)
     return nothing
 end
 

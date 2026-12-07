@@ -82,15 +82,20 @@ end
         S.submit!(m, S.Request(command; token = 10, payload = "science"))
         group = something(m.effect)
         submitted && S.submitted!(m, group)
+        @test Hsm.dispatch!(m, :StopRequested, S.Request(S.Start())) === Hsm.EventNotHandled
+        @test m.effect === group && isempty(S.take_replies!(m))
+
         S.submit!(m, S.Request(S.Stop(); token = 11))
         @test S.take_cancelled!(m) === group
         cancelled = only(S.take_replies!(m))
         @test cancelled.token == 10 && cancelled.operation == group.operation
         @test cancelled.outcome === :Failed && cancelled.unknown == submitted
         @test cancelled.error == "Cancelled by session Stop"
+        @test cancelled.lifecycle === R.Running && Hsm.current(m) === :Running
 
         hold = something(m.effect)
         @test hold.effect === S.HoldSources() && hold.epoch > group.epoch
+        S.submitted!(m, group)
         S.complete!(m, group, (; group = "science"))
         S.fail!(m, group, "Late group failure"; submitted = true)
         @test m.effect === hold && !m.mutated && m.failure === nothing
@@ -103,6 +108,22 @@ end
         S.fail!(m, group, "Late group failure"; submitted = true)
         @test m.effect === nothing && m.failure === nothing
         @test Hsm.current(m) === :Ready && isempty(S.take_replies!(m))
+    end
+end
+
+@testset "Session Stop cannot supersede other pending operations" begin
+    for (setup, command) in (
+        (ready, S.Start()), (running, S.Status()), (running, S.SetProperties()),
+        (running, S.Stop()), (running, S.Quit()),
+    )
+        m = setup()
+        S.submit!(m, S.Request(command; token = 10, payload = "science"))
+        ticket = something(m.effect)
+        S.submit!(m, S.Request(S.Stop(); token = 11))
+        reply = only(S.take_replies!(m))
+        @test reply.token == 11 && reply.outcome === :Failed && !reply.unknown
+        @test reply.error == "Operation is not admitted in this state"
+        @test m.effect === ticket && S.take_cancelled!(m) === nothing
     end
 end
 
@@ -1134,16 +1155,30 @@ end
 
 @testset "Only an admitted Quit can claim the shutdown request" begin
     m = S.Machine(101; clock = zero_clock())
-    @test S.submit!(m, S.Request(S.Quit())) === true
+    local_quit = S.Request(S.Quit())
+    @test S.submit!(m, local_quit) === true
     first_effect = m.effect
-    @test S.submit!(m, S.Request(S.Quit())) === false
+    @test S.submit!(m, local_quit) === false
     @test m.effect === first_effect
 
     m = S.Machine(102; clock = zero_clock())
     @test S.submit!(m, S.Request(S.Quit(); token = 7)) === true
     first_effect = m.effect
-    @test S.submit!(m, S.Request(S.Quit())) === false
+    @test S.submit!(m, local_quit) === false
     @test m.effect === first_effect
+    @test only(S.take_replies!(m)).error == "Session shutdown already pending"
+    S.take_cancelled!(m)
+    sequence!(m, SHUTDOWN)
+    @test only(S.take_replies!(m)).token == 7
+    @test S.submit!(m, local_quit) === false
+    @test only(S.take_replies!(m)).error == "Session is offline"
+
+    m = running()
+    S.required_lost!(m, "Required Link removed")
+    S.take_cancelled!(m)
+    @test Hsm.current(m.retirement) === :Recovering
+    @test S.submit!(m, local_quit) === true
+    @test Hsm.current(m.retirement) === :ShuttingDown
 end
 
 @testset "Direct events respect admitted modes during shutdown" begin

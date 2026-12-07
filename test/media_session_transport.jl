@@ -304,6 +304,50 @@ end
     end
 end
 
+@testset "An expired write reports an unknown outcome only after submission" begin
+    C = S.ControlCodec
+    controller = C.ControllerIdentity(UInt32(11), UInt64(12), Int64(13))
+    identity = S.Identity(11, 12, 13, 14)
+    for submitted in (false, true)
+        runtime = owner_runtime()
+        job = runtime.active_job
+        machine = runtime.machine
+        if submitted
+            worker = @async request_write(runtime)
+            yield()
+            @test S.service_effect_request!(runtime) == 1
+            @test worker_result(worker) === nothing
+        end
+        worker = @async request_write(runtime)
+        try
+            yield()
+            Clocks.update!(runtime.source_clock, job.ticket.deadline)
+            @test S.service_effect_request!(runtime) == 1
+            error = worker_result(worker)
+            @test error isa ArgumentError
+            @test runtime.proxy.sends[] == Int(submitted)
+
+            # The owner consumes the worker failure before ticking the machine.
+            Clocks.update!(machine.clock, job.ticket.deadline)
+            S.fail!(machine, job.ticket, sprint(showerror, error); submitted = false)
+            for _ in 1:3
+                S.effect_pending(machine) || break
+                S.complete!(machine, S.current_effect(machine))
+            end
+            reply = only(S.take_replies!(machine))
+            @test reply.unknown == submitted
+            header = C.RequestHeader(controller, Int64(1), Int64(reply.token), job.ticket.operation, Int64(1))
+            command = S.RunnerCodec.RunnerCommand(:properties_set, "graph")
+            ticket = S.Ingress.Ticket(header, command, UInt8[], job.ticket.deadline, identity)
+            wire = S.SessionCodec.decode_completion(S.reply_pod(ticket, reply))
+            expected = "ArgumentError: session effect expired" * (submitted ? "; effect outcome unknown" : "")
+            @test wire.error.message == expected
+        finally
+            S.cancel_job!(job)
+        end
+    end
+end
+
 @testset "The native envelope uses the time remaining when the owner sends" begin
     C = PipeWireAORTC.ControlCodec
     B = PipeWireAORTC.OwnerBootstrapCodec

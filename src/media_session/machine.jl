@@ -1219,12 +1219,12 @@ end
     return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Root, ::StopRequested, r)
-    if !_available(m)
+    _admitted(m) || return _not_admitted!(m, :StopRequested, r)
+    if effect_pending(m)
         group = m.request
-        if !_admitted(m) || _retiring(m) || group === nothing ||
-           !(group.operation in (START_GROUP_OPERATION, STOP_GROUP_OPERATION))
+        r isa Request{Stop} && group !== nothing &&
+            operation(group) in (START_GROUP_OPERATION, STOP_GROUP_OPERATION) ||
             return _not_admitted!(m, :StopRequested, r)
-        end
         _retire!(m)
         _reply!(m, group, :Failed; error = "Cancelled by session Stop", unknown = m.mutated)
     end
@@ -1372,9 +1372,9 @@ end
 submit!(m::Machine, r::Request) = (Hsm.dispatch!(m, _event(r.command), r); nothing)
 submit!(m::Machine, request::Request{Quit}) = submit!(m, request, _now(m))
 function submit!(m::Machine, request::Request{Quit}, admitted_at::Int64)
-    previous = m.request
+    previous = Hsm.current(m.retirement)
     Hsm.dispatch!(m, :QuitRequested, (; request, admitted_at))
-    return m.request === request && previous !== request
+    return previous !== :ShuttingDown && Hsm.current(m.retirement) === :ShuttingDown
 end
 submitted!(m::Machine, t::EffectTicket) =
     (Hsm.dispatch!(m, :Submitted, EffectSubmitted(t)); nothing)

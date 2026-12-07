@@ -342,7 +342,7 @@ function check_job(runtime, job::Job, deadline::Int64 = job.ticket.deadline)
     job.cancelled && throw(Cancelled())
     with_effect(budgeted, job) &&
         Clocks.time_nanos(runtime.source_clock) >= deadline &&
-        throw(ArgumentError("session effect expired; outcome unknown"))
+        throw(ArgumentError("session effect expired"))
     check_core!(runtime)
     return nothing
 end

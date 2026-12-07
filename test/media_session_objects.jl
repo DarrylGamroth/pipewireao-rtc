@@ -3,6 +3,7 @@ using Test, PipeWireAO, PipeWireAORTC
 module MediaSessionObjectsTests
 using Test, PipeWireAO
 import Clocks
+import PipeWireAORTC.MediaSession as S
 import PipeWireAORTC.MediaSession: Job, Owner, QUIT_OPERATION, WithdrawLinks, submitted!
 using PipeWireAORTC.SessionConfiguration: link_order as _link_order, link_prerequisites
 import PipeWireAORTC:
@@ -818,6 +819,98 @@ end
         true,
     )
     @test_throws ArgumentError retire_owner!(() -> nothing, runtime, acquisition)
+end
+
+struct BootstrapShutdownRuntime{R}
+    cohort::R
+    captured::Dict{UInt32,Captured}
+    machine::S.Machine{Clocks.CachedNanoClock}
+    owner::Task
+    active_job::Job
+end
+S.property(runtime::BootstrapShutdownRuntime, id::UInt64, key::AbstractString) =
+    property(runtime.cohort, id, key)
+S.retire_owner!(quit, runtime::BootstrapShutdownRuntime, owner::Owner{OwnerBootstrapCodec.Profile}) =
+    retire_owner!(quit, runtime.cohort, owner)
+S.effect_request!(runtime::BootstrapShutdownRuntime, job::Job, request::S.EffectRequest) =
+    S.request_effect!(runtime, job, request)
+S.apply_effect_request!(runtime::BootstrapShutdownRuntime, job, ::S.SetParam) =
+    submitted!(runtime.machine, job.ticket)
+function S.request_owner!(
+    runtime::BootstrapShutdownRuntime, job, owner::Owner, command::OwnerBootstrapCodec.Command{:quit}
+)
+    # Simulate a correlated native reply after the owner sends the request.
+    S.effect_request!(runtime, job, S.SetParam(owner.handle, SPA.PARAM_PROPS, Pod(nothing)))
+    job.cancelled && throw(S.Cancelled())
+    controller = S.ControlCodec.ControllerIdentity(UInt32(1), UInt64(1), Int64(1))
+    operation = ControlClient.operation_id(owner.profile, command)
+    header = S.ControlCodec.ReplyHeader(controller, owner.instance, Int64(1), operation, Int32(0))
+    return OwnerBootstrapCodec.Completion(header, OwnerBootstrapCodec.Stopped, "")
+end
+
+@testset "Bootstrap withdrawal before and after Stopped" begin
+    for acknowledged in (false, true)
+        cohort, owner = shutdown_cohort()
+        id = UInt32(owner.handle)
+        serial = cohort.captured[id].serial
+        machine = S.Machine(1; clock = Clocks.CachedNanoClock(Int64(0)), installed = true)
+        for _ in 1:10
+            S.complete!(machine, S.current_effect(machine))
+        end
+        S.submit!(machine, S.Request(S.Quit()))
+        for _ in 1:8
+            ticket = S.current_effect(machine)
+            ticket.effect isa S.ShutdownOwners && break
+            S.complete!(machine, ticket)
+        end
+        ticket = S.current_effect(machine)
+        @test ticket.effect isa S.ShutdownOwners
+        job = Job(ticket, false)
+        runtime = BootstrapShutdownRuntime(cohort, cohort.captured, machine, current_task(), job)
+        worker = @async try
+            S._shutdown_bootstrap!(runtime, job, owner)
+        catch error
+            error
+        end
+        try
+            yield()
+            @test S.service_effect_request!(runtime, true) == 1
+            yield()
+            @test S.service_effect_request!(runtime) == 1
+            @test haskey(cohort.captured, id) && !owner.retired
+            if acknowledged
+                yield()
+                @test S.service_effect_request!(runtime, true) == 1
+                @test owner.retired && get(cohort.retired, id, nothing) == serial
+            end
+            @test only(machine.quit_targets).acknowledged == acknowledged
+
+            # Process the registry removal in the same owner turn as the acknowledgement.
+            remove_object!(cohort, id)
+            for loss in cohort.machine.losses
+                S.required_lost!(machine, loss)
+                @test S.take_cancelled!(machine) === ticket
+                S.cancel_job!(job)
+            end
+            timedwait(() -> istaskdone(worker), 5) === :ok || error("bootstrap worker stayed blocked")
+            if acknowledged
+                @test fetch(worker) === nothing
+                @test isempty(cohort.machine.losses) && machine.quit_failure === nothing
+                S.complete!(machine, ticket)
+                @test S.current_effect(machine).effect isa S.RemoveControls
+                S.complete!(machine, S.current_effect(machine))
+                @test only(S.take_replies!(machine)).error === nothing
+                S.complete!(machine, S.current_effect(machine))
+                @test !S.effect_pending(machine)
+            else
+                @test fetch(worker) isa S.Cancelled
+                @test length(cohort.machine.losses) == 1 && machine.quit_failure !== nothing
+                @test S.current_effect(machine).effect isa S.Disconnect
+            end
+        finally
+            S.cancel_job!(job)
+        end
+    end
 end
 
 @testset "Execution-group grants, passive boundaries and graph coverage" begin

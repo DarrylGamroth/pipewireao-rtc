@@ -640,6 +640,7 @@ function apply_effect_request!(session::Session, job, ::RemoveControls)
             throw(ArgumentError("session controller changed before retirement"))
         retire_object!(session, identity.global_id)
     end
+    check_job(session, job)
     submitted!(session.machine, job.ticket)
     close(session.controller_endpoint)
     return nothing

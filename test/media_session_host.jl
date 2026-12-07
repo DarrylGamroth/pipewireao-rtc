@@ -10,7 +10,7 @@ const SECOND = Int64(1_000_000_000)
 include("control_private_core.jl")
 include("media_session_acquisition_private_core.jl")
 
-function host_session(socket, directory, daemon)
+function host_session(socket, directory, daemon; clock = Clocks.CachedNanoClock(Int64(0)))
     policy = Dict{String,Any}(
         "instance" => "101",
         "controller.instance" => "102",
@@ -53,7 +53,7 @@ function host_session(socket, directory, daemon)
     )
     path = joinpath(directory, "host.conf")
     PipeWireAORTC.ScienceExport.write_spa_config(path, config)
-    return S.Session(path; clock = Clocks.CachedNanoClock(Int64(0)))
+    return S.Session(path; clock)
 end
 
 function wait_host(predicate, session)
@@ -412,7 +412,63 @@ end
     end
 end
 
+mutable struct ControllerDeadlineClock <: Clocks.AbstractNanoClock
+    now::Int64
+    advance::Int64
+end
+
+function Clocks.time_nanos(clock::ControllerDeadlineClock)
+    now = clock.now
+    clock.now += clock.advance
+    clock.advance = 0
+    return now
+end
+
 @testset "Native host terminal paths" begin
+    @testset "Controller close is refused at the pending Quit deadline" begin
+        clock = ControllerDeadlineClock(0, 0)
+        with_control_private_core() do socket, directory, daemon
+            session = host_session(socket, directory, daemon; clock)
+            try
+                prepare_host!(session)
+                machine = session.machine
+                deadline = Int64(4321)
+                S.submit!(session, S.Request(S.Quit(); deadline))
+                for _ in 1:8
+                    ticket = S.current_effect(machine)
+                    ticket.effect isa S.RemoveControls && break
+                    S.complete!(machine, ticket)
+                end
+                ticket = S.current_effect(machine)
+                @test ticket.effect isa S.RemoveControls && ticket.deadline == deadline
+                id = something(session.controller)
+                @test isopen(session.controller_endpoint) && !haskey(session.retired, id.global_id)
+                job = session.active_job = S.Job(ticket, false, session.effect_requests)
+                worker = session.active_task = @async S.execute_effect!(session, job)
+                yield()
+                @test S.service_effect_request!(session, true) == 1
+                yield()
+
+                # The first deadline check passes. The check before close must
+                # sample again after recording the controller incarnation.
+                clock.now = deadline - 1
+                clock.advance = 1
+                @test S.service_effect_request!(session) == 1
+                wait_proof(() -> istaskdone(worker), 5, "controller retirement worker")
+                failure = session.effect_result
+                @test failure isa S.EffectFailed
+                @test failure.reason == "ArgumentError: session effect expired"
+                @test clock.now == deadline && Clocks.time_nanos(session.clock) < deadline
+                @test session.retired[id.global_id] == id.serial
+                @test isopen(session.controller_endpoint)
+                target = only(machine.quit_targets)
+                @test !machine.quit_submitted && !target.submitted && !target.acknowledged
+            finally
+                close(session)
+            end
+        end
+    end
+
     @testset "Native acquisition acknowledges shutdown before Connect" begin
         with_control_private_core() do socket, directory, daemon
             chmod(dirname(socket), 0o700)
@@ -458,7 +514,7 @@ end
                             launch, "a"^32, "/runtime/rtc/rtc.conf", ledger,
                             (getpid(), UInt64(1), "/cgroup"), path, nothing,
                         )
-                        session.admission = S.Admission(deployment, socket, false)
+                        session.admission = S.Admission(deployment, socket, false, false)
                         session.effect_result = S.EffectCompleted(ticket, nothing, Int64(0))
                         @test isfile(path)
                         @test S.stage!(session.queue, S.ShutdownRequested())
