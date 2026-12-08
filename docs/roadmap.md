@@ -70,6 +70,12 @@ qualification item.
 
 ### Installed session and retained graph lifecycle
 
+The shared RTC now accepts an optional host CPU placement for the NDArray
+publisher. GPI2 used separate physical cores and reached Ready in
+13.34–15.39 s with Julia defaults after targeted admission precompilation.
+All eight starts exceeded 10 s. The simulator and graph were ready before
+the RTC starts. [Default Julia startup timings and JIT attribution](validation/gpi2-default-admission-20261208/README.md)
+
 The December 8 GPI2 comparison on RTC main moved the NDArray publisher to a
 different physical core. Median Start to Ready fell from 21.41 s to 12.04 s
 on the shared test host. All six split starts exceeded 10 s. CPU profiles
