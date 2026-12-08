@@ -103,3 +103,68 @@ The registered-installation selector includes the direct-session fixture
 when invoked with `--direct-session`. It builds from Git and uses a Linux
 user systemd manager, a private PipeWire core and a software detector.
 [Registered installation](../../../test/runtime_install_registry.jl) · [Direct session](../../../test/integration/portable_direct_session.jl)
+
+## Two-state command ingress
+
+On `experiment/rtc-two-state-ingress`, the gate enters `Closing` when it
+accepts Quit for dispatch. The pending and superseded requests retain their
+own identities and deadlines. Compared with main at `3a96d006`, replaying
+the same ingress cases produced identical ordered actions and published POD
+bytes. The comparison mapped the former idle and busy substates to their
+respective admission phase. The lifecycle replay also matched all 6,485
+state observations and 587 replies across 22 cases. All 314 focused ingress
+assertions and 171 private PipeWire core host assertions passed.
+
+Warmed measurements used Julia 1.13.4 on x86-64 Linux, one thread, the
+standard system image, and a cached clock before either deadline. Each cell
+gives heap bytes / allocations for one call.
+
+| Call and outstanding work | Main | Two-state prototype |
+| --- | ---: | ---: |
+| Timer tick, property write | 336 / 5 | 0 / 0 |
+| Timer tick, Quit | 320 / 5 | 0 / 0 |
+| Timer tick, Quit and superseded property write | 784 / 10 | 0 / 0 |
+| Receive a pre-encoded native Quit, empty gate | 32,256 / 619 | 32,256 / 619 |
+| Receive a pre-encoded native Quit, pending property write | 32,480 / 621 | 32,480 / 621 |
+
+The tick now checks each request at its concrete type. The allocation
+regression exercises the public `tick!` entry point and checks the retained
+requests and queued actions. Run it with
+`julia +1.13 --startup-file=no --threads=1 --project=test test/media_session_ingress.jl`
+from the RTC checkout. In the separate lifecycle fixture, all eight
+warmed Stop/Quit cases from owner submission through reply delivery used
+zero heap bytes. [Ingress tests](../../../test/media_session_ingress.jl)
+
+A direct gate caller can observe a difference after a malformed completion.
+If Stop expires while the caller submits a mismatched reply for the
+superseded group, both gates throw. A caller that catches the error and
+immediately submits another ordinary command sees `EBUSY` on main and
+admission on the prototype because the pending slot is empty. The session
+owner constructs replies from the correlated request and closes the session
+if an exception escapes. [Owner implementation](../../../src/media_session/session.jl)
+
+## Lifecycle hierarchy
+
+The prototype on `experiment/rtc-admitted-hierarchy` starts from
+`f7961861`. It replaces the stored `Machine.warmed` field with two
+children of `Configuring`. Code inspecting the active leaf during startup
+now sees `Preparing` or `AwaitingAdmission`. Public Status and Warmup
+replies still report `Configuring`. The `Admitted` parent shares command
+handlers between `Ready` and `Running`. Ingress queues its initial records
+on entry to `Open`. The retirement transition that accepts Quit queues
+cancellation and the first source Hold.
+
+On Julia 1.13.4 (Linux x86-64, one Julia thread, standard system image),
+the lifecycle comparison matched 6,485 state observations and 587 replies
+in 22 cases. The comparison mapped only the new startup leaf and dispatch
+source names to `Configuring`. The 438 records from the
+[policy replay](../session-policy-20261206/replay.jl) matched byte for byte
+with `--omit-warmed` on both revisions. The 709 ingress records, including
+published POD bytes and ordered actions, also matched. The private
+PipeWire host passed 171 assertions.
+
+After warmup both startup paths, the payload command round trips and the
+eight Stop/Quit owner-side submission-through-delivery cases used zero
+heap bytes. Cached Status delivery and refusal of a busy property request
+also used zero bytes and zero allocations in both admitted modes, with the
+original request still pending. [Allocation fixtures](../../../test/media_session_allocations.jl)

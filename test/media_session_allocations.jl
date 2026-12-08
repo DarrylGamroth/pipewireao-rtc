@@ -24,7 +24,7 @@ function prepare!(machine)
         S.submitted!(machine, ticket)
         owner_complete!(machine, ticket, nothing)
     end
-    @assert machine.lifecycle === R.Configuring && machine.warmed
+    @assert machine.lifecycle === R.Configuring
     return nothing
 end
 
@@ -32,7 +32,7 @@ function admit_installed!(machine)
     ticket = S.current_effect(machine)
     @assert ticket.effect isa S.VerifyAdmission
     owner_complete!(machine, ticket, nothing)
-    @assert Hsm.current(machine) === :Ready && machine.lifecycle === R.Ready
+    @assert machine.lifecycle === R.Ready
     @assert !S.effect_pending(machine) && length(machine.replies) == 0
     return nothing
 end
@@ -81,12 +81,12 @@ end
     @test measure_launcher_startup(warmup, admit) == ((0, 0), (0, 0))
 end
 
-function check_cached!(machine, request, expected)
+function check_cached!(machine, request, expected, lifecycle = R.Configuring)
     S.submit!(machine, request)
     @assert length(machine.replies) == 1
     S.foreach_reply!(machine) do reply
         @assert reply.token == request.token && reply.operation == S.operation(request)
-        @assert reply.lifecycle === R.Configuring && reply.outcome === :Observed
+        @assert reply.lifecycle === lifecycle && reply.outcome === :Observed
         @assert reply.details === expected
     end
     return nothing
@@ -139,6 +139,34 @@ function running_machine(; installed = true)
     @assert Hsm.current(machine) === :Running
     S.foreach_reply!(identity, machine)
     return machine
+end
+
+function check_busy_replies!(machine, status, properties, cached, lifecycle)
+    check_cached!(machine, status, cached, lifecycle)
+    S.submit!(machine, properties)
+    @assert length(machine.replies) == 1
+    S.foreach_reply!(machine) do reply
+        @assert reply.token == properties.token && reply.operation == S.operation(properties)
+        @assert reply.lifecycle === lifecycle && reply.outcome === :Failed
+        @assert reply.error !== nothing && !reply.unknown
+    end
+    return nothing
+end
+
+@testset "Admitted modes answer cached Status and reject a busy command without allocation" begin
+    for (setup, mode) in ((ready_machine, R.Ready), (running_machine, R.Running))
+        machine = setup()
+        cached = S.status_details((; links = ()), running = mode === R.Running)
+        S.observe!(machine, S.Observation(nothing, cached))
+        S.submit!(machine, S.Request(S.Groups(); token = 10))
+        query = S.current_effect(machine)
+        @test query.effect isa S.QueryGroups
+        status = S.Request(S.Status(); token = 11)
+        properties = S.Request(S.Properties(); token = 12, payload = "science")
+        check_busy_replies!(machine, status, properties, cached, mode)
+        @test allocations(@timed check_busy_replies!(machine, status, properties, cached, mode)) == (0, 0)
+        @test S.current_effect(machine) === query
+    end
 end
 
 function measure_group_supersession(command, submitted)

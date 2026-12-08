@@ -1363,5 +1363,5 @@ end
         ticket = current_effect(machine)
         complete!(machine, EffectCompleted(ticket, nothing, Int64(0)))
     end
-    @assert machine.warmed && current_effect(machine).effect isa VerifyAdmission
+    @assert Hsm.current(machine) === :AwaitingAdmission && current_effect(machine).effect isa VerifyAdmission
 end

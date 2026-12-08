@@ -22,6 +22,11 @@ observations and checks the deadline before approving a worker's write.
 Stop can supersede a pending group operation, and the lifecycle tells systemd
 whether it accepted Quit. The owner drains cancellations, replies and
 ingress actions directly after dispatch.
+The [two-state ingress prototype](validation/session-owner-20261207/README.md#two-state-command-ingress) tracks
+admission as Open or Closing and keeps pending work in its existing request slot.
+The lifecycle hierarchy prototype places `Ready` and `Running` under
+`Admitted` and represents preparation and admission as children of
+`Configuring`. [Lifecycle comparison](validation/session-owner-20261207/README.md#lifecycle-hierarchy)
 [Rebase and verification](validation/session-owner-20261207/rebase.md) ·
 [Lifecycle diagrams](validation/lifecycle-protocols-20261206/five-mode-parent.md) ·
 [Earlier design comparisons](EVIDENCE_INDEX.md)
