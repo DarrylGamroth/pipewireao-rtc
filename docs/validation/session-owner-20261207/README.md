@@ -142,3 +142,29 @@ immediately submits another ordinary command sees `EBUSY` on main and
 admission on the prototype because the pending slot is empty. The session
 owner constructs replies from the correlated request and closes the session
 if an exception escapes. [Owner implementation](../../../src/media_session/session.jl)
+
+## Lifecycle hierarchy
+
+The prototype on `experiment/rtc-admitted-hierarchy` starts from
+`f7961861`. It replaces the stored `Machine.warmed` field with two
+children of `Configuring`. Code inspecting the active leaf during startup
+now sees `Preparing` or `AwaitingAdmission`. Public Status and Warmup
+replies still report `Configuring`. The `Admitted` parent shares command
+handlers between `Ready` and `Running`. Ingress queues its initial records
+on entry to `Open`. The retirement transition that accepts Quit queues
+cancellation and the first source Hold.
+
+On Julia 1.13.4 (Linux x86-64, one Julia thread, standard system image),
+the lifecycle comparison matched 6,485 state observations and 587 replies
+in 22 cases. The comparison mapped only the new startup leaf and dispatch
+source names to `Configuring`. The 438 records from the
+[policy replay](../session-policy-20261206/replay.jl) matched byte for byte
+with `--omit-warmed` on both revisions. The 709 ingress records, including
+published POD bytes and ordered actions, also matched. The private
+PipeWire host passed 171 assertions.
+
+After warmup both startup paths, the payload command round trips and the
+eight Stop/Quit owner-side submission-through-delivery cases used zero
+heap bytes. Cached Status delivery and refusal of a busy property request
+also used zero bytes and zero allocations in both admitted modes, with the
+original request still pending. [Allocation fixtures](../../../test/media_session_allocations.jl)

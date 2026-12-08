@@ -12,7 +12,8 @@ function acknowledge!(m, result = nothing; submitted = true)
     ticket = something(m.effect)
     submitted && S.submitted!(m, ticket)
     S.complete!(m, ticket, result)
-    @test Hsm.current(m) === Symbol(m.lifecycle)
+    mode = Symbol(m.lifecycle)
+    @test Hsm.current(m) === mode || Hsm.isancestorof(m, mode, Hsm.current(m))
     return ticket
 end
 function sequence!(m, types)
@@ -139,8 +140,8 @@ end
         previous = nothing
         for (serial, effect_type) in enumerate(PREPARATION)
             ticket = something(m.effect)
-            @test Hsm.current(m) === :Configuring
-            @test !m.warmed && m.lifecycle === R.Configuring
+            @test Hsm.current(m) === :Preparing
+            @test m.lifecycle === R.Configuring
             @test ticket.effect === effect_type() && ticket.origin === S.ConfiguringOrigin()
             @test (ticket.session, ticket.epoch, ticket.serial) == (101, 1, serial)
             @test ticket.operation == 0 && ticket.target === nothing
@@ -191,16 +192,16 @@ end
 
             previous = acknowledge!(m)
         end
-        @test m.warmed && m.lifecycle === R.Configuring
+        @test Hsm.current(m) === :AwaitingAdmission && m.lifecycle === R.Configuring
         @test m.deadline == deadline && m.epoch == 1
         if installed
             verification = something(m.effect)
-            @test Hsm.current(m) === :Configuring && m.effect.effect isa S.VerifyAdmission
+            @test Hsm.current(m) === :AwaitingAdmission && m.effect.effect isa S.VerifyAdmission
             @test verification.effect === S.VerifyAdmission()
             @test verification.serial == length(PREPARATION) + 1
             @test verification.deadline == deadline
         else
-            @test Hsm.current(m) === :Configuring && m.warmed && m.effect === nothing
+            @test Hsm.current(m) === :AwaitingAdmission && m.effect === nothing
         end
         next = m.effect
         S.complete!(m, previous)
@@ -211,7 +212,7 @@ end
 
 @testset "Warmup retains Configuring until exact launcher admission" begin
     m = S.Machine(101; clock = zero_clock())
-    @test m.lifecycle == R.Configuring && !m.warmed
+    @test m.lifecycle == R.Configuring && Hsm.current(m) === :Preparing
     startup, deadline = m.effect, m.deadline
     S.observe!(
         m,
@@ -226,9 +227,9 @@ end
     S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
     @test only(S.take_replies!(m)).outcome === :Failed
     sequence!(m, PREPARATION)
-    @test Hsm.current(m) === :Configuring && m.warmed && m.effect === nothing
-    @test m.effect === nothing && m.warmed && m.lifecycle == R.Configuring
-    @test Hsm.current(m) === :Configuring && m.admission_controller === LAUNCHER
+    @test Hsm.current(m) === :AwaitingAdmission && m.effect === nothing
+    @test m.lifecycle == R.Configuring
+    @test m.admission_controller === LAUNCHER
     S.submit!(m, S.Request(S.Admit(); controller = S.Identity(11, 12, 13, 15)))
     @test only(S.take_replies!(m)).outcome === :Failed
     @test m.lifecycle == R.Configuring
@@ -255,8 +256,8 @@ end
     S.submit!(m, warmup)
     @test only(S.take_replies!(m)).error == "Installed RTC owns admission"
     sequence!(m, PREPARATION)
-    @test Hsm.current(m) === :Configuring && m.lifecycle === R.Configuring
-    @test m.warmed && m.admission_controller === nothing
+    @test Hsm.current(m) === :AwaitingAdmission && m.lifecycle === R.Configuring
+    @test m.admission_controller === nothing
     ticket = something(m.effect)
     @test ticket.effect === S.VerifyAdmission()
 
@@ -282,6 +283,9 @@ end
 
     # An unrelated receipt cannot enter Ready or expire the live operation.
     Clocks.update!(clock, ticket.deadline - 1)
+    ordinary = S.EffectCompleted(ticket, nothing, Clocks.time_nanos(clock))
+    @test Hsm.dispatch!(m, :Completion, ordinary) === Hsm.EventHandled
+    @test m.effect === ticket && Hsm.current(m) === :AwaitingAdmission
     for stale in (
         S.EffectTicket(
             ticket.session + 1, ticket.epoch, ticket.serial, ticket.operation,
@@ -391,7 +395,7 @@ end
         @test S.next_event!(pending.queue) === paused
         @test m.effect === replacement && S.take_cancelled!(m) === ticket
         @test m.failure == (quit ? nothing : event.message)
-        @test Hsm.current(m) === (quit ? :Configuring : :Fault)
+        @test Hsm.current(m) === (quit ? :AwaitingAdmission : :Fault)
         @test Hsm.current(m.retirement) === (quit ? :ShuttingDown : :Recovering)
         if quit
             sequence!(m, SHUTDOWN)
@@ -461,7 +465,8 @@ end
                     sequence!(m, effects[1:(index - 1)])
                     ticket = something(m.effect)
                     @test ticket.effect === effect()
-                    @test m.warmed == (effect === S.VerifyAdmission)
+                    startup_state = effect === S.VerifyAdmission ? :AwaitingAdmission : :Preparing
+                    @test Hsm.current(m) === startup_state
                     S.submitted!(m, ticket)
                     reason = "Session effect expired; outcome unknown"
                     if interruption === :failure
@@ -485,7 +490,7 @@ end
 
                     quit = interruption === :quit
                     replacement = something(m.effect)
-                    @test Hsm.current(m) === (quit ? :Configuring : :Fault)
+                    @test Hsm.current(m) === (quit ? startup_state : :Fault)
                     @test Hsm.current(m.retirement) === (quit ? :ShuttingDown : :Recovering)
                     @test m.lifecycle === (quit ? R.Configuring : R.Fault)
                     @test replacement.effect === S.HoldSources()
@@ -1251,7 +1256,7 @@ end
         S.submit!(m, S.Request(S.Quit(); token = 23))
         S.take_cancelled!(m)
         for effect in SHUTDOWN[1:(end-1)]
-            @test Hsm.current(m) === :Configuring && m.lifecycle === R.Configuring
+            @test Hsm.current(m) === :Preparing && m.lifecycle === R.Configuring
             @test Hsm.current(m.retirement) === :ShuttingDown && m.effect.effect isa effect
             retired = acknowledge!(m)
             successor = something(m.effect)

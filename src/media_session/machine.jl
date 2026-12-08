@@ -594,7 +594,6 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     installed::Bool
     admission_controller::Union{Nothing,Identity}
     retirement::Retirement
-    warmed::Bool
     epoch::UInt64
     serial::UInt64
     origin::AbstractOrigin
@@ -649,12 +648,18 @@ _effect_work(m::Machine) = _effect_work(current_effect(m))
 
 @statedef Machine :Offline
 @statedef Machine :Configuring
-@statedef Machine :Ready
-@statedef Machine :Running
+@statedef Machine :Preparing :Configuring
+@statedef Machine :AwaitingAdmission :Configuring
+@statedef Machine :Admitted
+@statedef Machine :Ready :Admitted
+@statedef Machine :Running :Admitted
 @statedef Machine :Fault
 
 @on_initial function (m::Machine, ::Root)
     return Hsm.transition!(m, :Offline)
+end
+@on_initial function (m::Machine, ::Configuring)
+    return Hsm.transition!(m, :Preparing)
 end
 
 _now(m::Machine)::Int64 = Clocks.time_nanos(m.clock)
@@ -741,7 +746,7 @@ _wire_id(::FaultOrigin) = RunnerCodec.Fault
 function _mode_origin(mode::Symbol)
     mode === :Ready && return ReadyOrigin()
     mode === :Running && return RunningOrigin()
-    mode === :Configuring && return ConfiguringOrigin()
+    mode in (:Preparing, :AwaitingAdmission, :Configuring) && return ConfiguringOrigin()
     mode === :Fault && return FaultOrigin()
     mode === :Offline && return OfflineOrigin()
     error("Unknown RTC lifecycle mode: $mode")
@@ -749,8 +754,6 @@ end
 
 _retiring(m) = Hsm.current(m.retirement) !== :Inactive
 fault_settled(m) = Hsm.current(m) === :Fault && !_retiring(m)
-_admitted(m) = Hsm.current(m) in (:Ready, :Running)
-_available(m) = _admitted(m) && !effect_pending(m)
 
 function _matches(m::Machine, t::EffectTicket)
     current = getfield(m, :effect)
@@ -872,11 +875,12 @@ end
 
 @on_event function (m::Machine, ::Offline, ::Boot, _)
     _retiring(m) && return Hsm.EventNotHandled
-    m.origin = ConfiguringOrigin()
-    m.epoch = Base.Checked.checked_add(m.epoch, UInt64(1))
-    m.deadline = _deadline(m, m.startup_timeout_ns)
-    _issue!(m, CaptureOwners())
-    return Hsm.transition!(m, :Configuring)
+    return Hsm.transition!(m, :Configuring) do
+        m.origin = ConfiguringOrigin()
+        m.epoch = Base.Checked.checked_add(m.epoch, UInt64(1))
+        m.deadline = _deadline(m, m.startup_timeout_ns)
+        _issue!(m, CaptureOwners())
+    end
 end
 @on_event function (m::Machine, ::Root, ::Submitted, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
@@ -932,7 +936,8 @@ end
     end
     Hsm.current(m) === :Offline && return Hsm.EventNotHandled
     Hsm.current(m) === :Fault && return Hsm.EventHandled
-    _start_recovery!(m, reason; initial_effect = HoldSources(_admitted(m)))
+    revoke = Hsm.isancestorof(m, :Admitted, Hsm.current(m))
+    _start_recovery!(m, reason; initial_effect = HoldSources(revoke))
     return Hsm.transition!(m, :Fault)
 end
 
@@ -946,18 +951,21 @@ _advance_preparation!(m, ::PrepareSources) = _issue!(m, DiscoverGraphs())
 _advance_preparation!(m, ::DiscoverGraphs) = _issue!(m, HoldSources())
 _advance_preparation!(m, ::HoldSources) = _issue!(m, ConnectLinks())
 _advance_preparation!(m, ::ConnectLinks) = _issue!(m, HoldGraphs())
-function _advance_preparation!(m, ::HoldGraphs)
-    m.warmed = true
-    m.installed && _issue!(m, VerifyAdmission())
-    return nothing
-end
-
-@on_event function (m::Machine, ::Configuring, ::Completion, event)
+@on_event function (m::Machine, ::Preparing, ::Completion, event)
     _retiring(m) && return Hsm.EventNotHandled
-    m.warmed && return Hsm.EventHandled
     _accept!(m, event) || return Hsm.EventNotHandled
+    if event.ticket.effect isa HoldGraphs
+        return Hsm.transition!(m, :AwaitingAdmission) do
+            m.installed && _issue!(m, VerifyAdmission())
+        end
+    end
     _advance_preparation!(m, event.ticket.effect)
     return Hsm.EventHandled
+end
+
+# Admission has its own receipt event. Shutdown still consumes ordinary completions.
+@on_event function (m::Machine, ::AwaitingAdmission, ::Completion, _)
+    return _retiring(m) ? Hsm.EventNotHandled : Hsm.EventHandled
 end
 
 # An ordinary command retains its confirmed mode until its final receipt.
@@ -996,7 +1004,7 @@ _advance_operation!(_, ::Type{<:Union{UpdateProperties,SubmitParameter}}, _) = :
 # A failed read-only operation returns to its caller. Startup failures and
 # uncertain mutations require compensation before the failure can be delivered.
 function _operation_failed!(m, reason)
-    if Hsm.current(m) === :Configuring || m.mutated
+    if m.lifecycle === RunnerCodec.Configuring || m.mutated
         _start_recovery!(m, reason)
         return true
     end
@@ -1004,7 +1012,7 @@ function _operation_failed!(m, reason)
     return false
 end
 
-_expiry_reason(m) = Hsm.current(m) === :Configuring || m.mutated ?
+_expiry_reason(m) = m.lifecycle === RunnerCodec.Configuring || m.mutated ?
     "Session effect expired; outcome unknown" : "Session query expired"
 
 @on_event function (m::Machine, ::Root, ::Completion, event)
@@ -1107,14 +1115,14 @@ end
         _reply!(m, r, :Failed; error = "Resource admission launcher incarnation changed")
     else
         m.admission_controller = r.controller
-        _reply!(m, r, :Warmup, m.warmed)
+        _reply!(m, r, :Warmup, Hsm.current(m) === :AwaitingAdmission)
     end
     return Hsm.EventHandled
 end
 # A launcher supplies its inspected identity. The installed service supplies
 # the final native receipt, with the original startup deadline and epoch.
 function _accept_launcher!(m, r::Request{Admit})
-    if m.installed || effect_pending(m) || !m.warmed || _retiring(m)
+    if m.installed || _retiring(m)
         _reply!(m, r, :Failed; error = "Resource admission is not available in this state")
         return false
     end
@@ -1126,11 +1134,11 @@ function _accept_launcher!(m, r::Request{Admit})
     return true
 end
 
-@on_event function (m::Machine, ::Configuring, ::AdmissionRequested, evidence)
+@on_event function (m::Machine, ::AwaitingAdmission, ::AdmissionRequested, evidence)
     if evidence isa Request{Admit}
         _accept_launcher!(m, evidence) || return Hsm.EventHandled
     elseif evidence isa EffectCompleted
-        m.installed && m.warmed && !_retiring(m) &&
+        !_retiring(m) &&
             _effect_type(evidence.ticket) === VerifyAdmission &&
             _matches(m, evidence.ticket) || return Hsm.EventHandled
         if _expired(m, evidence)
@@ -1205,13 +1213,12 @@ end
     _issue!(m, HoldSources())
     return Hsm.EventHandled
 end
-@on_event function (m::Machine, ::Root, ::StopRequested, r)
-    _admitted(m) || return _not_admitted!(m, :StopRequested, r)
+@on_event function (m::Machine, ::Admitted, ::StopRequested, r)
     if effect_pending(m)
         group = m.request
         r isa Request{Stop} && group !== nothing &&
             operation(group) in (START_GROUP_OPERATION, STOP_GROUP_OPERATION) ||
-            return _not_admitted!(m, :StopRequested, r)
+            return Hsm.EventNotHandled
         _retire!(m)
         _reply!(m, group, :Failed; error = "Cancelled by session Stop", unknown = m.mutated)
     end
@@ -1220,8 +1227,8 @@ end
     return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Root, ::SourceEndedRequested, r)
-    _available(m) || return _not_admitted!(m, :SourceEndedRequested, r)
+@on_event function (m::Machine, ::Admitted, ::SourceEndedRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     if !m.source_end_supported
         _reply!(m, r, :Failed; error = "External stream has no source end protocol")
         return Hsm.EventHandled
@@ -1232,48 +1239,50 @@ end
 end
 
 @on_event function (m::Machine, ::Root, ::GroupsRequested, r)
-    if !_available(m)
-        _queue_reply!(m, r, :Observed, m.observation.groups)
-        return Hsm.EventHandled
-    end
+    _queue_reply!(m, r, :Observed, m.observation.groups)
+    return Hsm.EventHandled
+end
+@on_event function (m::Machine, ::Admitted, ::GroupsRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, QueryGroups())
     return Hsm.EventHandled
 end
 
 @on_event function (m::Machine, ::Root, ::StatusRequested, r)
-    if !_available(m)
-        _queue_reply!(m, r, :Observed, m.observation.status)
-        return Hsm.EventHandled
-    end
+    _queue_reply!(m, r, :Observed, m.observation.status)
+    return Hsm.EventHandled
+end
+@on_event function (m::Machine, ::Admitted, ::StatusRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, QueryStatus())
     return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Root, ::PropertiesRequested, r)
-    _available(m) || return _not_admitted!(m, :PropertiesRequested, r)
+@on_event function (m::Machine, ::Admitted, ::PropertiesRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, QueryProperties(r.payload))
     return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Root, ::PropertyGenerationRequested, r)
-    _available(m) || return _not_admitted!(m, :PropertyGenerationRequested, r)
+@on_event function (m::Machine, ::Admitted, ::PropertyGenerationRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, QueryPropertyGeneration(r.payload))
     return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Root, ::ParameterGenerationRequested, r)
-    _available(m) || return _not_admitted!(m, :ParameterGenerationRequested, r)
+@on_event function (m::Machine, ::Admitted, ::ParameterGenerationRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, QueryParameterGeneration(r.payload))
     return Hsm.EventHandled
 end
 
-@on_event function (m::Machine, ::Root, ::SetPropertiesRequested, r)
-    _available(m) || return _not_admitted!(m, :SetPropertiesRequested, r)
+@on_event function (m::Machine, ::Admitted, ::SetPropertiesRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     _begin!(m, r)
     _issue!(m, UpdateProperties(r.payload))
     return Hsm.EventHandled
@@ -1289,8 +1298,8 @@ function parameter_request(r::Request{SetParameterNdArray})
     return ParameterSource.NdArrayParameter(r.payload..., origin)
 end
 
-@on_event function (m::Machine, ::Root, ::SetParameterRequested, r)
-    _available(m) || return _not_admitted!(m, :SetParameterRequested, r)
+@on_event function (m::Machine, ::Admitted, ::SetParameterRequested, r)
+    effect_pending(m) && return Hsm.EventNotHandled
     command = parameter_request(r)
     _begin!(m, r)
     _issue!(m, SubmitParameter(command))
@@ -1330,7 +1339,6 @@ function Machine(
         installed,
         admission_controller,
         Retirement(),
-        false,
         UInt64(0),
         UInt64(0),
         ConfiguringOrigin(),

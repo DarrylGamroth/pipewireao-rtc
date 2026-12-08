@@ -176,6 +176,19 @@ Admitting Quit for dispatch moves the gate to `Closing` for the rest of the
 session. Correlated replies can still finish in either order. A duplicate
 request republishes the retained records.
 
+The lifecycle confirms five public modes. Within `Configuring`, `Preparing`
+advances one effect per acknowledgement. Acknowledging the final graph Hold
+enters `AwaitingAdmission`. Installed verification uses the original startup
+deadline. Launcher startup waits there for an Admit from the identity that
+inspected Warmup. Both phases publish `Configuring`, and the launcher's Warmup
+reply reports whether preparation has finished.
+
+`Ready` and `Running` share the `Admitted` parent for Stop, source end and
+property and parameter commands. An available session queries live Status
+and Groups. While a command is pending, or outside `Admitted`, the root
+handler replies from the last observation. A submission receipt records
+whether an interrupted operation may already have changed the instrument.
+
 | Component | Selected responsibility |
 | --- | --- |
 | Headless RTC application | Own lifecycle, exact admission, explicit application links, source-first stop, reset/update sequencing, deadlines, required-loss handling, cleanup and fresh readmission. The Julia `MediaSession` owner uses PipeWireAO.jl's public interfaces. |

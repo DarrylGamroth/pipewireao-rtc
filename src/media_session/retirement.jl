@@ -15,13 +15,15 @@ end
 
 @on_event function (h::Retirement, ::Inactive, ::QuitRequested, args)
     m, event = args
-    _begin_quit!(m, event.request, event.admitted_at)
-    return Hsm.transition!(h, :ShuttingDown)
+    return Hsm.transition!(h, :ShuttingDown) do
+        _begin_quit!(m, event.request, event.admitted_at)
+    end
 end
 @on_event function (h::Retirement, ::Recovering, ::QuitRequested, args)
     m, event = args
-    _begin_quit!(m, event.request, event.admitted_at)
-    return Hsm.transition!(h, :ShuttingDown)
+    return Hsm.transition!(h, :ShuttingDown) do
+        _begin_quit!(m, event.request, event.admitted_at)
+    end
 end
 @on_event function (h::Retirement, ::ShuttingDown, ::QuitRequested, args)
     m, event = args

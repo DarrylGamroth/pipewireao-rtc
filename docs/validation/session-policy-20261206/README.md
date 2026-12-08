@@ -146,6 +146,11 @@ julia --startup-file=no --project="$policy_project" "$replay" > policy.trace
 cmp ticket.trace policy.trace && cmp child.trace policy.trace
 ```
 
+For comparisons that include the lifecycle hierarchy prototype, pass
+`--omit-warmed` to the replay on both revisions. The prototype represents
+that startup phase in its active state. Warmup and Admit replies are
+included in both trace formats. The hash above uses the historical format.
+
 ## Steady-state allocation checks
 
 On Linux x86-64 and Julia 1.13.4, preparation and the installed handshake

@@ -10,7 +10,9 @@ ticket(::Nothing) = nothing
 function record(m, step)
     replies = [(r.token, r.operation, r.lifecycle, r.outcome, r.details, r.error, r.unknown)
                for r in S.take_replies!(m)]
-    println(repr((step, m.lifecycle, m.warmed, m.epoch, m.serial, m.deadline,
+    # Preserve the original trace format when replaying the historical machines.
+    warmup = hasfield(typeof(m), :warmed) && !("--omit-warmed" in ARGS) ? (m.warmed,) : ()
+    println(repr((step, m.lifecycle, warmup..., m.epoch, m.serial, m.deadline,
                   m.mutated, m.failure, m.cleanup_failure, m.fault_unknown,
                   ticket(m.effect), ticket(S.take_cancelled!(m)), replies)))
 end

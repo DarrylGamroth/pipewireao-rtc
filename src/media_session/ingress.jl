@@ -1,7 +1,7 @@
 """Pure native session admission and completion ordering, owned by the session task."""
 module Ingress
 using PipeWireAO
-using Hsm: @hsmdef, @statedef, @on_initial, @on_event
+using Hsm: @hsmdef, @statedef, @on_initial, @on_entry, @on_event
 import Hsm
 import Clocks
 import ..Identity
@@ -386,9 +386,9 @@ function _update_controllers!(gate, observed::Vector{Controller})
     _publish!(gate)
 end
 
-@on_event function (gate::Gate, ::Root, ::Boot, _)
+@on_entry function (gate::Gate, ::Open)
     _publish!(gate)
-    return Hsm.EventHandled
+    return nothing
 end
 @on_event function (gate::Gate, ::Open, ::Received, event)
     ticket = _candidate!(gate, event.pod, event.received)
@@ -485,7 +485,7 @@ function Gate(
         );
         endpoint = :lifecycle,
     )
-    gate = Gate(
+    return Gate(
         Int64(instance),
         UInt32(owner_pid),
         clock,
@@ -499,8 +499,6 @@ function Gate(
         rejection,
         AbstractAction[],
     )
-    Hsm.dispatch!(gate, :Boot)
-    return gate
 end
 """
     receive!(gate, pod, received)
