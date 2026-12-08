@@ -275,9 +275,8 @@ function drain!(session::Session)
     # next native observation so it can supersede the remaining public request.
     for _ in 1:Ingress.MAX_ACTIONS
         drain_machine!(session)
-        actions = Ingress.take_actions!(session.ingress)
-        isempty(actions) && return nothing
-        foreach(action -> apply!(session, action), actions)
+        isempty(session.ingress.actions) && return nothing
+        foreach(action -> apply!(session, action), Ingress.take_actions!(session.ingress))
     end
     error("session ingress action cycle exceeds bound")
 end

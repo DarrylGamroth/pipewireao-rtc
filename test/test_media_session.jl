@@ -425,6 +425,16 @@ end
     @test delivered[1].details === status && delivered[2].details === groups
     empty!(second)
     @test length(delivered) == 2
+
+    S.submit!(m, S.Request(S.Groups(); token = 5))
+    S.submit!(m, S.Request(S.Status(); token = 6))
+    tokens = UInt64[]
+    S.foreach_reply!(m) do reply
+        push!(tokens, reply.token)
+        reply.token == 5 && S.submit!(m, S.Request(S.Groups(); token = 7))
+    end
+    @test tokens == [5, 6]
+    @test only(S.take_replies!(m)).token == 7
 end
 
 @testset "A payload can itself contain stored reply details" begin
