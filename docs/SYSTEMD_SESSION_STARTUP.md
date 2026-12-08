@@ -227,6 +227,25 @@ and physical offset receivers use their existing deployment mode. The
 [bootstrap contract](OWNER_BOOTSTRAP_DESIGN.md#graph-service-lifetime-across-rtc-sessions)
 defines the observable behaviour for another implementation.
 
+## Place the NDArray parameter publisher
+
+For an instrument with declared runtime parameter sources, set
+`scheduling.processes.parameters` in the host YAML alongside the `session`
+placement.
+
+```yaml
+scheduling:
+  processes:
+    parameters:
+      cpus: [15]
+      leader-cpu: 15
+```
+
+Choose CPUs for the deployment host. When `parameters` is omitted, the
+publisher inherits `session` placement. Export and reinstall the application
+so the generated service and the exact admission contract both carry the
+selected placement.
+
 ## Start and stop an installed RTC
 
 Choose a unique instance name in the user service manager. Some profiles also

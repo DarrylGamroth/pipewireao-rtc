@@ -1,3 +1,10 @@
+function parameter_placement(placements)
+    placement = deepcopy(get(placements, "parameters", placements["session"]))
+    push!(placement["threads"], Dict("cpus" => [placement["leader-cpu"]], "policy" => "other",
+        "priority" => 0, "name" => "rtc-bootstrap", "count" => 1))
+    return placement
+end
+
 parameter_control_instance(invocation) = string(parse(Int64, graph_bootstrap_instance(invocation)) + 1)
 
 function bind_parameter_service!(arguments)
@@ -22,7 +29,7 @@ function support_unit_name(role, profile, package)
 end
 
 function install_direct_parameters!(package, prefix, project, spec, session, external, julia; site_runtime = nothing)
-    sources = filter(source -> get(source, "factory", nothing) == "pipewireao.runtime-parameter",
+    sources = filter(D.is_runtime_parameter,
         session["sources"])
     isempty(sources) && return nothing
     any(owner -> owner["role"] == "parameters", spec["owners"]) &&
@@ -33,9 +40,7 @@ function install_direct_parameters!(package, prefix, project, spec, session, ext
         "REMOTE" => external.socket)
     config = write_parameter_config!(directory, package, spec, session, D.session_links(session),
         bindings, sources)
-    placement = deepcopy(spec["placement"]["session"])
-    push!(placement["threads"], Dict("cpus" => [placement["leader-cpu"]], "policy" => "other",
-        "priority" => 0, "name" => "rtc-bootstrap", "count" => 1))
+    placement = parameter_placement(spec["placement"])
     bootstrap = "pipewireao.rtc.bootstrap.parameters"
     control = "pipewireao.rtc.parameters." * spec["name"]
     owner = Dict("role" => "parameters", "bootstrap-node" => bootstrap,

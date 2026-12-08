@@ -209,7 +209,7 @@ _export_placement(placement, roles) = throw(
     ArgumentError("profile placement must name every application process exactly once")
 )
 _export_placement(placement::AbstractDict, roles) =
-    Set(keys(placement)) == roles || throw(
+    Set(keys(placement)) == D.deployment_placement_roles(placement, roles) || throw(
         ArgumentError("profile placement must name every application process exactly once")
     )
 _export_environments(environments, roles) =
@@ -279,7 +279,7 @@ function profile!(spec, profile, bindings)
     union!(roles, (owner["role"] for owner in spec["owners"]))
     placement = profile["placement"]
     _export_placement(placement, roles)
-    D.validate_placements(placement, roles)
+    D.validate_placements(placement, D.deployment_placement_roles(placement, roles))
     spec["placement"] = deepcopy(placement)
     environments = get(profile, "environment", Dict())
     _export_environments(environments, roles)
