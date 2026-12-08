@@ -301,28 +301,36 @@ function check_completion(request, result)
     return bytes
 end
 
-function check_quit_reply!(machine)
-    S.foreach_reply!(machine) do reply
-        @assert reply.outcome === :Quit && reply.details === true
+function check_quit_roundtrip!(machine, request)
+    S.submit!(machine, request)
+    for expected in (
+        S.HoldSources, S.HoldGraphs, S.ShutdownGraphOwners, S.WithdrawLinks,
+        S.ShutdownSources, S.ShutdownOwners, S.RemoveControls,
+    )
+        ticket = S.current_effect(machine)
+        @assert ticket.effect isa expected && length(machine.replies) == 0
+        S.submitted!(machine, ticket)
+        owner_complete!(machine, ticket, nothing)
     end
+    fence = S.current_effect(machine)
+    @assert fence.effect isa S.PublishQuit && length(machine.replies) == 1
+    @assert Hsm.current(machine) === :Offline
+    @assert Hsm.current(machine.retirement) === :PublishingQuit
+    S.foreach_reply!(machine) do reply
+        @assert reply.token == request.token && reply.operation == S.operation(request)
+        @assert reply.outcome === :Quit && reply.details === true
+        @assert reply.lifecycle === R.Offline
+        @assert reply.error === nothing && !reply.unknown
+    end
+    S.submitted!(machine, fence)
+    owner_complete!(machine, fence, nothing)
+    @assert Hsm.current(machine.retirement) === :Inactive && !S.effect_pending(machine)
+    @assert length(machine.replies) == 0
     return nothing
 end
 
-function check_quit_completion()
-    machine = running_machine()
-    S.submit!(machine, S.Request(S.Quit()))
-    for effect in (S.HoldSources, S.HoldGraphs, S.ShutdownGraphOwners, S.WithdrawLinks,
-                   S.ShutdownSources, S.ShutdownOwners)
-        @assert S.current_effect(machine).effect isa effect
-        complete_effect!(machine)
-    end
-    @assert S.current_effect(machine).effect isa S.RemoveControls
-    completion = @allocated complete_effect!(machine)
-    @assert S.current_effect(machine).effect isa S.PublishQuit && length(machine.replies) == 1
-    delivery = @allocated check_quit_reply!(machine)
-    complete_effect!(machine)
-    @assert Hsm.current(machine) === :Offline
-    return completion, delivery
+function quit_roundtrip_allocations(machine, request)
+    return allocations(@timed check_quit_roundtrip!(machine, request))
 end
 
 @testset "Ordinary completion and Quit reply delivery allocate zero bytes" begin
@@ -339,8 +347,11 @@ end
         check_completion(request, result)
         @test check_completion(request, result) == 0
     end
-    check_quit_completion()
-    @test check_quit_completion() == (0, 0)
+    request = S.Request(S.Quit(); token = 92, controller = CONTROLLER)
+    for setup in (ready_machine, running_machine), installed in (false, true)
+        quit_roundtrip_allocations(setup(; installed), request)
+        @test quit_roundtrip_allocations(setup(; installed), request) == (0, 0)
+    end
 end
 
 function check_payload_ticket(ticket, request, serial, epoch, session)
