@@ -6,6 +6,10 @@ Julia 1.13.4, and the standard system image. The RTC was pinned to CPU 13 and
 the publisher to CPU 15 in both installations. The host YAML supplied publisher
 placement and the installed admission verified the actual process placement.
 
+The default-optimization and precompilation changes were evaluated together
+on the experimental branch. The publisher placement change was reviewed
+for delivery independently of that experiment.
+
 ## Ready timing
 
 | RTC configuration | Fastest (s) | Median (s) | Slowest (s) | Over 10 s |
