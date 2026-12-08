@@ -343,16 +343,23 @@ function _cancel!(gate, ticket, message)
     _finish!(gate, ticket, _failure(gate, ticket, message))
     return nothing
 end
+_check!(gate, ::Nothing) = nothing
+function _check!(gate, ticket::AbstractTicket)
+    if _controller(gate, ticket.header) === nothing
+        _cancel!(gate, ticket, "Session controller disappeared or changed")
+    elseif _now(gate) >= ticket.deadline
+        _cancel!(gate, ticket, "Session request expired")
+    end
+    return nothing
+end
 function _check!(gate)
+    _check!(gate, gate.pending)
     # After Stop supersedes a group mutation, its retired request is retained
     # solely for the cancellation reply. Only Stop still owns the operation.
-    retired = Hsm.current(gate) === :Closing ? gate.retired : nothing
-    for attempt in (gate.pending, retired)
-        attempt === nothing && continue
-        _controller(gate, attempt.header) === nothing &&
-            (_cancel!(gate, attempt, "Session controller disappeared or changed"); continue)
-        _now(gate) >= attempt.deadline && _cancel!(gate, attempt, "Session request expired")
+    if Hsm.current(gate) === :Closing
+        _check!(gate, gate.retired)
     end
+    return nothing
 end
 # An absent controller loses authority. A native removal proof frees its record.
 function _update_controllers!(gate, observed::Vector{Controller})

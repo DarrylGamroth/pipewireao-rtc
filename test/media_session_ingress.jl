@@ -296,6 +296,18 @@ end
     @test only(admit!(g, request(3))) isa I.PublishRecords
     @test rejection(g).result == -Base.Libc.ESHUTDOWN && g.completion == failed
 end
+tick_bytes(g) = @allocated I.tick!(g)
+@testset "Polling live ingress requests allocates zero bytes" begin
+    g, _ = gate()
+    property = only(admit!(g, write_request(1))).ticket
+    tick_bytes(g)
+    @test tick_bytes(g) == 0
+    @test g.pending === property && isempty(I.take_actions!(g))
+    quit = only(admit!(g, request(2, :quit))).ticket
+    tick_bytes(g)
+    @test tick_bytes(g) == 0
+    @test g.pending === quit && g.retired === property && isempty(I.take_actions!(g))
+end
 @testset "Stop supersedes only a pending execution-group mutation" begin
     for operation in (:start_group, :stop_group)
         g, clock = gate()

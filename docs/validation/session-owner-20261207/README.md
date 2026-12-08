@@ -103,3 +103,42 @@ The registered-installation selector includes the direct-session fixture
 when invoked with `--direct-session`. It builds from Git and uses a Linux
 user systemd manager, a private PipeWire core and a software detector.
 [Registered installation](../../../test/runtime_install_registry.jl) · [Direct session](../../../test/integration/portable_direct_session.jl)
+
+## Two-state command ingress
+
+On `experiment/rtc-two-state-ingress`, the gate enters `Closing` when it
+accepts Quit for dispatch. The pending and superseded requests retain their
+own identities and deadlines. Compared with main at `3a96d006`, replaying
+the same ingress cases produced identical ordered actions and published POD
+bytes. The comparison mapped the former idle and busy substates to their
+respective admission phase. The lifecycle replay also matched all 6,485
+state observations and 587 replies across 22 cases. All 314 focused ingress
+assertions and 171 private PipeWire core host assertions passed.
+
+Warmed measurements used Julia 1.13.4 on x86-64 Linux, one thread, the
+standard system image, and a cached clock before either deadline. Each cell
+gives heap bytes / allocations for one call.
+
+| Call and outstanding work | Main | Two-state prototype |
+| --- | ---: | ---: |
+| Timer tick, property write | 336 / 5 | 0 / 0 |
+| Timer tick, Quit | 320 / 5 | 0 / 0 |
+| Timer tick, Quit and superseded property write | 784 / 10 | 0 / 0 |
+| Receive a pre-encoded native Quit, empty gate | 32,256 / 619 | 32,256 / 619 |
+| Receive a pre-encoded native Quit, pending property write | 32,480 / 621 | 32,480 / 621 |
+
+The tick now checks each request at its concrete type. The allocation
+regression exercises the public `tick!` entry point and checks the retained
+requests and queued actions. Run it with
+`julia +1.13 --startup-file=no --threads=1 --project=test test/media_session_ingress.jl`
+from the RTC checkout. In the separate lifecycle fixture, all eight
+warmed Stop/Quit cases from owner submission through reply delivery used
+zero heap bytes. [Ingress tests](../../../test/media_session_ingress.jl)
+
+A direct gate caller can observe a difference after a malformed completion.
+If Stop expires while the caller submits a mismatched reply for the
+superseded group, both gates throw. A caller that catches the error and
+immediately submits another ordinary command sees `EBUSY` on main and
+admission on the prototype because the pending slot is empty. The session
+owner constructs replies from the correlated request and closes the session
+if an exception escapes. [Owner implementation](../../../src/media_session/session.jl)
