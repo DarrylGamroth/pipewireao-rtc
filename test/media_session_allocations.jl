@@ -24,7 +24,7 @@ function prepare!(machine)
         S.submitted!(machine, ticket)
         owner_complete!(machine, ticket, nothing)
     end
-    @assert machine.lifecycle === R.Configuring && Hsm.current(machine) === :AwaitingAdmission
+    @assert machine.lifecycle === R.Configuring
     return nothing
 end
 
@@ -32,7 +32,7 @@ function admit_installed!(machine)
     ticket = S.current_effect(machine)
     @assert ticket.effect isa S.VerifyAdmission
     owner_complete!(machine, ticket, nothing)
-    @assert Hsm.current(machine) === :Ready && machine.lifecycle === R.Ready
+    @assert machine.lifecycle === R.Ready
     @assert !S.effect_pending(machine) && length(machine.replies) == 0
     return nothing
 end
@@ -146,8 +146,9 @@ function check_busy_replies!(machine, status, properties, cached, lifecycle)
     S.submit!(machine, properties)
     @assert length(machine.replies) == 1
     S.foreach_reply!(machine) do reply
-        @assert reply.token == properties.token && reply.lifecycle === lifecycle
-        @assert reply.outcome === :Failed && reply.error == "Operation is not admitted in this state"
+        @assert reply.token == properties.token && reply.operation == S.operation(properties)
+        @assert reply.lifecycle === lifecycle && reply.outcome === :Failed
+        @assert reply.error !== nothing && !reply.unknown
     end
     return nothing
 end

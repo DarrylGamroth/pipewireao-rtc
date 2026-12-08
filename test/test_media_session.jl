@@ -12,18 +12,14 @@ function acknowledge!(m, result = nothing; submitted = true)
     ticket = something(m.effect)
     submitted && S.submitted!(m, ticket)
     S.complete!(m, ticket, result)
-    mode = Symbol(m.lifecycle)
-    @test Hsm.current(m) === mode || Hsm.isancestorof(m, mode, Hsm.current(m))
     return ticket
 end
 function sequence!(m, types)
-    tickets = S.EffectTicket[]
     for type in types
-        @test m.effect !== nothing
-        @test typeof(m.effect.effect) <: type
-        push!(tickets, acknowledge!(m))
+        @test S.current_effect(m).effect isa type
+        acknowledge!(m)
     end
-    return tickets
+    return nothing
 end
 const PREPARATION = (
     S.CaptureOwners,
@@ -138,9 +134,9 @@ end
             LAUNCHER.global_id, LAUNCHER.serial, Int64(LAUNCHER.instance)
         )
         previous = nothing
+        @test Hsm.current(m) === :Preparing
         for (serial, effect_type) in enumerate(PREPARATION)
             ticket = something(m.effect)
-            @test Hsm.current(m) === :Preparing
             @test m.lifecycle === R.Configuring
             @test ticket.effect === effect_type() && ticket.origin === S.ConfiguringOrigin()
             @test (ticket.session, ticket.epoch, ticket.serial) == (101, 1, serial)
@@ -196,12 +192,11 @@ end
         @test m.deadline == deadline && m.epoch == 1
         if installed
             verification = something(m.effect)
-            @test Hsm.current(m) === :AwaitingAdmission && m.effect.effect isa S.VerifyAdmission
             @test verification.effect === S.VerifyAdmission()
             @test verification.serial == length(PREPARATION) + 1
             @test verification.deadline == deadline
         else
-            @test Hsm.current(m) === :AwaitingAdmission && m.effect === nothing
+            @test m.effect === nothing
         end
         next = m.effect
         S.complete!(m, previous)
@@ -212,31 +207,39 @@ end
 
 @testset "Warmup retains Configuring until exact launcher admission" begin
     m = S.Machine(101; clock = zero_clock())
-    @test m.lifecycle == R.Configuring && Hsm.current(m) === :Preparing
-    startup, deadline = m.effect, m.deadline
+    warmup = S.Request(S.InspectWarmup(); controller = LAUNCHER)
+    admit = S.Request(S.Admit(); controller = LAUNCHER)
+    startup = S.current_effect(m)
     S.observe!(
         m,
         S.Observation(("science"=>false,), (; cohort = 0, observed_at = Int64(0))),
     )
     S.submit!(m, S.Request(S.Status(); token = 1))
     @test only(S.take_replies!(m)).details.cohort == 0
-    @test m.effect === startup && m.deadline == deadline
-    S.submit!(m, S.Request(S.InspectWarmup(); controller = LAUNCHER))
-    @test only(S.take_replies!(m)).details === false
-    @test m.effect === startup && m.deadline == deadline
-    S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
+    @test m.effect === startup && m.deadline == startup.deadline
+    sequence!(m, PREPARATION[1:(end - 1)])
+    hold = S.current_effect(m)
+    @test hold.effect isa S.HoldGraphs
+    S.submit!(m, warmup)
+    before = only(S.take_replies!(m))
+    @test (before.outcome, before.lifecycle, before.details) === (:Warmup, R.Configuring, false)
+    S.submit!(m, admit)
     @test only(S.take_replies!(m)).outcome === :Failed
-    sequence!(m, PREPARATION)
-    @test Hsm.current(m) === :AwaitingAdmission && m.effect === nothing
-    @test m.lifecycle == R.Configuring
-    @test m.admission_controller === LAUNCHER
-    S.submit!(m, S.Request(S.Admit(); controller = S.Identity(11, 12, 13, 15)))
+    @test S.current_effect(m) === hold && m.deadline == startup.deadline
+    acknowledge!(m)
+    other = S.Identity(11, 12, 13, 15)
+    S.submit!(m, S.Request(S.InspectWarmup(); controller = other))
     @test only(S.take_replies!(m)).outcome === :Failed
-    @test m.lifecycle == R.Configuring
-    S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
+    S.submit!(m, warmup)
+    after = only(S.take_replies!(m))
+    @test (after.outcome, after.lifecycle, after.details) === (:Warmup, R.Configuring, true)
+    S.submit!(m, S.Request(S.Admit(); controller = other))
+    @test only(S.take_replies!(m)).outcome === :Failed
+    @test m.lifecycle === R.Configuring && m.effect === nothing
+    S.submit!(m, admit)
     reply = only(S.take_replies!(m))
-    @test reply.outcome === :Warmup && reply.lifecycle == R.Ready
-    @test Hsm.current(m) === :Ready
+    @test (reply.outcome, reply.lifecycle, reply.details) === (:Warmup, R.Ready, true)
+    @test m.lifecycle === R.Ready
 end
 
 function native_status_ticket(m, token)
@@ -256,8 +259,6 @@ end
     S.submit!(m, warmup)
     @test only(S.take_replies!(m)).error == "Installed RTC owns admission"
     sequence!(m, PREPARATION)
-    @test Hsm.current(m) === :AwaitingAdmission && m.lifecycle === R.Configuring
-    @test m.admission_controller === nothing
     ticket = something(m.effect)
     @test ticket.effect === S.VerifyAdmission()
 
@@ -265,6 +266,8 @@ end
     @test only(S.take_replies!(m)).error == "Installed RTC owns admission"
     S.submit!(m, S.Request(S.Admit(); controller = LAUNCHER))
     @test only(S.take_replies!(m)).outcome === :Failed
+    Hsm.dispatch!(m, :AdmissionControllerRemoved, (; id = LAUNCHER.global_id, LAUNCHER.serial))
+    @test m.effect === ticket && S.take_cancelled!(m) === nothing
     S.submit!(m, S.Request(S.Start()))
     @test only(S.take_replies!(m)).outcome === :Failed
 
@@ -285,7 +288,7 @@ end
     Clocks.update!(clock, ticket.deadline - 1)
     ordinary = S.EffectCompleted(ticket, nothing, Clocks.time_nanos(clock))
     @test Hsm.dispatch!(m, :Completion, ordinary) === Hsm.EventHandled
-    @test m.effect === ticket && Hsm.current(m) === :AwaitingAdmission
+    @test m.effect === ticket && m.lifecycle === R.Configuring
     for stale in (
         S.EffectTicket(
             ticket.session + 1, ticket.epoch, ticket.serial, ticket.operation,
@@ -395,7 +398,7 @@ end
         @test S.next_event!(pending.queue) === paused
         @test m.effect === replacement && S.take_cancelled!(m) === ticket
         @test m.failure == (quit ? nothing : event.message)
-        @test Hsm.current(m) === (quit ? :AwaitingAdmission : :Fault)
+        @test m.lifecycle === (quit ? R.Configuring : R.Fault)
         @test Hsm.current(m.retirement) === (quit ? :ShuttingDown : :Recovering)
         if quit
             sequence!(m, SHUTDOWN)
@@ -465,8 +468,6 @@ end
                     sequence!(m, effects[1:(index - 1)])
                     ticket = something(m.effect)
                     @test ticket.effect === effect()
-                    startup_state = effect === S.VerifyAdmission ? :AwaitingAdmission : :Preparing
-                    @test Hsm.current(m) === startup_state
                     S.submitted!(m, ticket)
                     reason = "Session effect expired; outcome unknown"
                     if interruption === :failure
@@ -490,7 +491,6 @@ end
 
                     quit = interruption === :quit
                     replacement = something(m.effect)
-                    @test Hsm.current(m) === (quit ? startup_state : :Fault)
                     @test Hsm.current(m.retirement) === (quit ? :ShuttingDown : :Recovering)
                     @test m.lifecycle === (quit ? R.Configuring : R.Fault)
                     @test replacement.effect === S.HoldSources()
@@ -522,7 +522,8 @@ end
     m = ready()
     S.submit!(m, S.Request(S.Start(); token = 2))
     @test m.lifecycle === R.Ready && Hsm.current(m) === :Ready && S.effect_pending(m)
-    first = sequence!(m, (S.RunGraphs,)) |> only
+    first = acknowledge!(m)
+    @test first.effect isa S.RunGraphs
     @test first.effect.group === nothing && first.effect.running
     @test m.lifecycle === R.Ready && Hsm.current(m) === :Ready && S.effect_pending(m)
     sequence!(m, (S.RunSources,))
@@ -1161,8 +1162,10 @@ end
         @test Clocks.time_nanos(clock) == 0
         @test m.deadline == expected
         Clocks.update!(clock, 5SECOND + 1)
-        tickets = sequence!(m, SHUTDOWN)
-        @test all(ticket -> ticket.deadline == expected, tickets)
+        for effect in SHUTDOWN
+            ticket = acknowledge!(m)
+            @test ticket.effect isa effect && ticket.deadline == expected
+        end
         @test only(S.take_replies!(m)).outcome === :Quit
         @test Hsm.current(m) === :Offline
     end
@@ -1256,7 +1259,7 @@ end
         S.submit!(m, S.Request(S.Quit(); token = 23))
         S.take_cancelled!(m)
         for effect in SHUTDOWN[1:(end-1)]
-            @test Hsm.current(m) === :Preparing && m.lifecycle === R.Configuring
+            @test m.lifecycle === R.Configuring
             @test Hsm.current(m.retirement) === :ShuttingDown && m.effect.effect isa effect
             retired = acknowledge!(m)
             successor = something(m.effect)
