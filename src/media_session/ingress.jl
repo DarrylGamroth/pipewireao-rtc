@@ -130,13 +130,9 @@ end
     actions::Vector{AbstractAction}
 end
 @statedef Gate :Open
-@statedef Gate :Idle :Open
-@statedef Gate :Applying :Open
 @statedef Gate :Closing
-@statedef Gate :QuitApplying :Closing
-@statedef Gate :Closed :Closing
 @on_initial function (gate::Gate, ::Root)
-    return Hsm.transition!(gate, :Idle)
+    return Hsm.transition!(gate, :Open)
 end
 _struct(values::Pod...) = SPA.Struct(Pod[values...])
 _now(gate)::Int64 = Clocks.time_nanos(gate.clock)
@@ -297,7 +293,7 @@ function _candidate!(gate, pod, received::Int64)
     end
 end
 _group_operation(operation) = operation in (START_GROUP_OPERATION, STOP_GROUP_OPERATION)
-function _accept!(gate, ticket; supersede = false)
+function _accept!(gate, ticket)
     if ticket.header.token <= gate.last_token
         _reject!(gate, ticket.header, -Base.Libc.ESTALE, "Session token already used or superseded")
         return false
@@ -308,7 +304,7 @@ function _accept!(gate, ticket; supersede = false)
         )
         return false
     end
-    if supersede
+    if gate.pending !== nothing
         gate.retired === nothing ||
             throw(ArgumentError("retired public request slot is occupied"))
         gate.retired = gate.pending
@@ -350,7 +346,7 @@ end
 function _check!(gate)
     # After Stop supersedes a group mutation, its retired request is retained
     # solely for the cancellation reply. Only Stop still owns the operation.
-    retired = _closing(gate) ? gate.retired : nothing
+    retired = Hsm.current(gate) === :Closing ? gate.retired : nothing
     for attempt in (gate.pending, retired)
         attempt === nothing && continue
         _controller(gate, attempt.header) === nothing &&
@@ -358,11 +354,7 @@ function _check!(gate)
         _now(gate) >= attempt.deadline && _cancel!(gate, attempt, "Session request expired")
     end
 end
-_closing(gate) = Hsm.current(gate) in (:QuitApplying, :Closed)
-function _state_after(gate; closing = _closing(gate))
-    gate.pending === nothing && return closing ? :Closed : :Idle
-    return closing ? :QuitApplying : :Applying
-end
+# An absent controller loses authority. A native removal proof frees its record.
 function _update_controllers!(gate, observed::Vector{Controller})
     length(unique(facts.identity.global_id for facts in observed)) == length(observed) ||
         throw(ArgumentError("duplicate controller global ID"))
@@ -387,44 +379,27 @@ function _update_controllers!(gate, observed::Vector{Controller})
     _publish!(gate)
 end
 
-# Hsm requires literal transition targets inside each handler. Controller absence
-# retires authority; only a native removal proof reclaims its bounded record.
 @on_event function (gate::Gate, ::Root, ::Boot, _)
     _publish!(gate)
     return Hsm.EventHandled
 end
-@on_event function (gate::Gate, ::Idle, ::Received, event)
-    ticket = _candidate!(gate, event.pod, event.received)
-    ticket === nothing && return Hsm.EventHandled
-    accepted = _accept!(gate, ticket)
-    nextstate = _state_after(
-        gate; closing = accepted && ticket.header.operation == QUIT_OPERATION
-    )
-    nextstate == Hsm.current(gate) && return Hsm.EventHandled
-    if nextstate === :Idle
-        return Hsm.transition!(gate, :Idle)
-    elseif nextstate === :Applying
-        return Hsm.transition!(gate, :Applying)
-    elseif nextstate === :QuitApplying
-        return Hsm.transition!(gate, :QuitApplying)
-    else
-        return Hsm.transition!(gate, :Closed)
-    end
-end
-@on_event function (gate::Gate, ::Applying, ::Received, event)
+@on_event function (gate::Gate, ::Open, ::Received, event)
     ticket = _candidate!(gate, event.pod, event.received)
     ticket === nothing && return Hsm.EventHandled
     operation = ticket.header.operation
     quitting = operation == QUIT_OPERATION
-    stopping_group = operation == SESSION_STOP_OPERATION &&
-                     gate.lifecycle == RunnerCodec.Running &&
-                     _group_operation(something(gate.pending).header.operation)
-    if !(quitting || stopping_group)
-        _reject!(gate, ticket.header, -Base.Libc.EBUSY, "Session operation already pending")
-        return Hsm.EventHandled
+    pending = gate.pending
+    if pending !== nothing && !quitting
+        stopping_group = operation == SESSION_STOP_OPERATION &&
+                         gate.lifecycle == RunnerCodec.Running &&
+                         _group_operation(pending.header.operation)
+        if !stopping_group
+            _reject!(gate, ticket.header, -Base.Libc.EBUSY, "Session operation already pending")
+            return Hsm.EventHandled
+        end
     end
-    if _accept!(gate, ticket; supersede = true) && quitting
-        return Hsm.transition!(gate, :QuitApplying)
+    if _accept!(gate, ticket) && quitting
+        return Hsm.transition!(gate, :Closing)
     end
     return Hsm.EventHandled
 end
@@ -436,17 +411,7 @@ end
 end
 @on_event function (gate::Gate, ::Root, ::Controllers, observed)
     _update_controllers!(gate, observed)
-    nextstate = _state_after(gate)
-    nextstate == Hsm.current(gate) && return Hsm.EventHandled
-    if nextstate === :Idle
-        return Hsm.transition!(gate, :Idle)
-    elseif nextstate === :Applying
-        return Hsm.transition!(gate, :Applying)
-    elseif nextstate === :QuitApplying
-        return Hsm.transition!(gate, :QuitApplying)
-    else
-        return Hsm.transition!(gate, :Closed)
-    end
+    return Hsm.EventHandled
 end
 @on_event function (gate::Gate, ::Root, ::ControllerRemoved, event)
     filter!(
@@ -458,17 +423,7 @@ end
     )
     _check!(gate)
     _publish!(gate)
-    nextstate = _state_after(gate)
-    nextstate == Hsm.current(gate) && return Hsm.EventHandled
-    if nextstate === :Idle
-        return Hsm.transition!(gate, :Idle)
-    elseif nextstate === :Applying
-        return Hsm.transition!(gate, :Applying)
-    elseif nextstate === :QuitApplying
-        return Hsm.transition!(gate, :QuitApplying)
-    else
-        return Hsm.transition!(gate, :Closed)
-    end
+    return Hsm.EventHandled
 end
 @on_event function (gate::Gate, ::Root, ::LifecycleObserved, state)
     gate.lifecycle = state
@@ -477,17 +432,7 @@ end
 end
 @on_event function (gate::Gate, ::Root, ::Tick, _)
     _check!(gate)
-    nextstate = _state_after(gate)
-    nextstate == Hsm.current(gate) && return Hsm.EventHandled
-    if nextstate === :Idle
-        return Hsm.transition!(gate, :Idle)
-    elseif nextstate === :Applying
-        return Hsm.transition!(gate, :Applying)
-    elseif nextstate === :QuitApplying
-        return Hsm.transition!(gate, :QuitApplying)
-    else
-        return Hsm.transition!(gate, :Closed)
-    end
+    return Hsm.EventHandled
 end
 @on_event function (gate::Gate, ::Root, ::Completed, event)
     _check!(gate)
@@ -513,17 +458,7 @@ end
             ) : event.pod
         _finish!(gate, attempt, record)
     end
-    nextstate = _state_after(gate)
-    nextstate == Hsm.current(gate) && return Hsm.EventHandled
-    if nextstate === :Idle
-        return Hsm.transition!(gate, :Idle)
-    elseif nextstate === :Applying
-        return Hsm.transition!(gate, :Applying)
-    elseif nextstate === :QuitApplying
-        return Hsm.transition!(gate, :QuitApplying)
-    else
-        return Hsm.transition!(gate, :Closed)
-    end
+    return Hsm.EventHandled
 end
 function Gate(
     instance::Integer;

@@ -170,6 +170,12 @@ actions in that order. Replies queued by a delivery callback wait for the
 next drain.
 [Owner dispatch and verification](validation/session-owner-20261207/README.md)
 
+The session ingress gate starts `Open`. While a request is pending, Quit
+may supersede it, and Stop may supersede a group command while Running.
+Admitting Quit for dispatch moves the gate to `Closing` for the rest of the
+session. Correlated replies can still finish in either order. A duplicate
+request republishes the retained records.
+
 | Component | Selected responsibility |
 | --- | --- |
 | Headless RTC application | Own lifecycle, exact admission, explicit application links, source-first stop, reset/update sequencing, deadlines, required-loss handling, cleanup and fresh readmission. The Julia `MediaSession` owner uses PipeWireAO.jl's public interfaces. |

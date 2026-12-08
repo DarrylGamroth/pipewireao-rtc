@@ -267,8 +267,34 @@ end
         I.take_actions!(g)
         @test completion(g).token == 2
         @test g.pending === nothing && g.retired === nothing
-        @test isempty(select_actions(I.DispatchRequest, admit!(g, request(2, :quit))))
+        retained, prior_rejection = g.completion, g.rejection
+        duplicate = only(admit!(g, request(2, :quit)))
+        @test duplicate isa I.PublishRecords && duplicate.completion == retained
+        @test duplicate.rejection == prior_rejection
+        @test only(admit!(g, request(3))) isa I.PublishRecords
+        @test rejection(g).result == -Base.Libc.ESHUTDOWN && g.completion == retained
     end
+end
+@testset "Only an admitted Quit closes ingress, including after its deadline" begin
+    g, clock = gate()
+    now = Clocks.time_nanos(clock)
+    expired = only(admit!(g, request(1, :quit; budget = Int64(1)); received = now - 1))
+    @test expired isa I.PublishRecords && rejection(g).result == -Base.Libc.ETIMEDOUT
+    old = only(admit!(g, write_request(1; budget = Int64(1)))).ticket
+    quit = only(admit!(g, request(2, :quit; budget = Int64(2)))).ticket
+    Clocks.update!(clock, old.deadline)
+    I.tick!(g)
+    @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == 1
+    @test g.pending === quit && g.retired === nothing && completion(g).token == 1
+    Clocks.update!(clock, quit.deadline)
+    I.tick!(g)
+    @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == 1
+    @test g.pending === nothing && completion(g).token == 2 && completion(g).result < 0
+    failed = g.completion
+    I.complete!(g, quit, reply(quit; quit = true); terminal = true)
+    @test isempty(I.take_actions!(g)) && g.completion == failed
+    @test only(admit!(g, request(3))) isa I.PublishRecords
+    @test rejection(g).result == -Base.Libc.ESHUTDOWN && g.completion == failed
 end
 @testset "Stop supersedes only a pending execution-group mutation" begin
     for operation in (:start_group, :stop_group)
