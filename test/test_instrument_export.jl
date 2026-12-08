@@ -490,6 +490,15 @@ end
     end
     @test E.profile!(application_spec(), profile, bindings)["placement"] ==
         profile["placement"]
+    split = deepcopy(profile)
+    split["placement"]["parameters"] = merge(
+        split["placement"]["session"], Dict("cpus" => [7], "leader-cpu" => 7, "threads" => [])
+    )
+    placement = E.profile!(application_spec(), split, bindings)["placement"]
+    @test placement["parameters"]["leader-cpu"] == 7
+    @test placement["session"] == profile["placement"]["session"]
+    split["placement"]["parameters"]["leader-cpu"] = 8
+    @test_throws D.DeploymentError E.profile!(application_spec(), split, bindings)
     for invalid in (
         merge(profile, Dict("unknown" => true)),
         merge(profile, Dict("placement" => Dict("missing" => Dict()))),

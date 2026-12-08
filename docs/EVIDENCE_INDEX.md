@@ -2,6 +2,8 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Does the shared RTC start in under 10 s with default optimization and cached admission? | [GPI2 restart timings and JIT attribution](validation/gpi2-default-admission-20261208/README.md) |
+| Does a dedicated CPU for the parameter publisher bring GPI2 under 10 s to Ready? | [Matched affinity trials and startup CPU profiles](validation/gpi2-publisher-affinity-20261208/README.md) |
 | Does the five-mode RTC preserve Stop, cooperative Quit and native withdrawal on shared main? | [Rebase and verification](validation/session-owner-20261207/rebase.md) |
 | Can one RTC task own dispatch and scientific write authorization? | [Single-owner handoff, cancellation order and allocations](validation/session-owner-20261207/README.md) |
 | Which installed admission checks belong in the lifecycle HSM? | [Direct admission, cancellation and warmed allocation checks](validation/lifecycle-protocols-20261206/direct-admission.md) |

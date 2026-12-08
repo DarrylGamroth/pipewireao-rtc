@@ -375,7 +375,7 @@ function render_inputs!(request, spec, bindings, runtime; graphs = graph_templat
             D.substitute(read(source, String), bindings; quoted = true)
         end
     end
-    for role in keys(spec["placement"])
+    for role in intersect(keys(spec["placement"]), keys(spec["client"]))
         directory = joinpath(runtime, role)
         mkdir(directory; mode = 0o700)
         write(joinpath(directory, "client.conf"), configuration(spec["client"][role]))
@@ -412,7 +412,7 @@ end
 
 function parameter_owner!(request, spec, session, declared_links, bindings, runtime; project = nothing)
     sources = filter(
-        source -> get(source, "factory", nothing) == "pipewireao.runtime-parameter",
+        D.is_runtime_parameter,
         session["sources"],
     )
     isempty(sources) && return nothing
@@ -818,18 +818,7 @@ function prepare!(
     parameters = parameter_owner!(request, spec, session, declared_links, bindings, runtime; project)
     if parameters !== nothing
         push!(spec["owners"], parameters)
-        spec["placement"]["parameters"] = deepcopy(spec["placement"]["session"])
-        contract = spec["placement"]["parameters"]
-        push!(
-            contract["threads"],
-            Dict(
-                "cpus" => [contract["leader-cpu"]],
-                "policy" => "other",
-                "priority" => 0,
-                "name" => "rtc-bootstrap",
-                "count" => 1,
-            ),
-        )
+        spec["placement"]["parameters"] = parameter_placement(spec["placement"])
     end
     !isempty(fgn_graphs(session)) &&
         any(owner -> owner["role"] == "fgn", spec["owners"]) &&

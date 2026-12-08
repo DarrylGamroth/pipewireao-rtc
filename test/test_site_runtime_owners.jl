@@ -331,7 +331,10 @@ end
             "name" => "instrument", "source-owner" => "detector",
             "runtime" => Dict("kind" => "registered", "project" => "."),
             "owners" => [Dict("role" => "detector"), controller],
-            "placement" => Dict("controller" => placement, "session" => placement),
+            "placement" => Dict(
+                "controller" => placement, "session" => placement,
+                "parameters" => merge(placement, Dict("cpus" => [7], "leader-cpu" => 7)),
+            ),
             "artifacts" => Dict("client.conf" => nothing, "graph.conf" => nothing),
             "client" => Dict(role => "client.conf" for role in ("controller", "rtc", "analysis")),
             "environment" => Dict{String,String}(),
@@ -348,6 +351,9 @@ end
             "links" => [Dict("output" => "parameter:output_1", "input" => "controller:reference")],
         )
         parameters = Launch.install_direct_parameters!(package, prefix, package, spec, session, external, julia; site_runtime)
+        @test occursin("CPUAffinity=7\n", read(parameters.service["fragment"], String))
+        @test only(parameters.placement["threads"])["cpus"] == [7]
+        @test spec["placement"]["session"] == placement
         analysis = Install.install_direct_analysis!(package, prefix, julia, package, spec, external; site_runtime)
         analysis_fragment = joinpath(systemd, replace(only(analysis.units), "@%i." => "@."))
         for path in (graph["fragment"], parameters.service["fragment"], analysis_fragment)

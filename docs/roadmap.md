@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-07. The active scope is the non-actuating development RTC.
+Updated 2026-12-08. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -69,6 +69,18 @@ qualification item.
 [Controller priming evidence](validation/controller-primed-20261202/README.md)
 
 ### Installed session and retained graph lifecycle
+
+The shared RTC now accepts an optional host CPU placement for the NDArray
+publisher. A separate default-optimization and admission-precompilation
+experiment measured 13.34–15.39 s to Ready with separate physical cores.
+All eight starts exceeded 10 s. The simulator and graph were ready before
+the RTC starts. [Default Julia startup timings and JIT attribution](validation/gpi2-default-admission-20261208/README.md)
+
+The December 8 GPI2 comparison on RTC main moved the NDArray publisher to a
+different physical core. Median Start to Ready fell from 21.41 s to 12.04 s
+on the shared test host. All six split starts exceeded 10 s. CPU profiles
+found Julia compilation before and after the dispatch preparation log.
+[Affinity trials and CPU attribution](validation/gpi2-publisher-affinity-20261208/README.md)
 
 The Julia operator app exports instrument definitions in a selected
 registered environment and installs the resulting service. The site

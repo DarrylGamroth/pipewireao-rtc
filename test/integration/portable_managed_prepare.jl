@@ -18,7 +18,7 @@ function document(path, value)
     return path
 end
 
-function fixture(package, plugin, prefix, cpu, julia, project)
+function fixture(package, plugin, prefix, cpu, publisher_cpu, julia, project)
     client = Dict(
         "context.properties" => Dict(
             "support.dbus" => false,
@@ -199,6 +199,9 @@ function fixture(package, plugin, prefix, cpu, julia, project)
             "environment" => Dict(),
         ),
     )
+    spec["placement"]["parameters"] = merge(
+        spec["placement"]["session"], Dict("cpus" => [publisher_cpu], "leader-cpu" => publisher_cpu)
+    )
     return C.write_json(
         joinpath(package, "activation.json"),
         Dict(
@@ -273,11 +276,12 @@ function check_managed_prepare(plugin)
         prefix = String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir)
         julia = realpath(Base.julia_cmd().exec[1])
         project = dirname(Base.active_project())
-        cpu = maximum(RTC.Placement.inherited_cpus())
+        cpus = filter(>=(2), RTC.Placement.inherited_cpus())
+        cpu, publisher_cpu = maximum(cpus), minimum(cpus)
         name = "rtc-managed-" * first(string(uuid4()), 8)
         unit = name * ".service"
         root = joinpath(ENV["XDG_RUNTIME_DIR"], name)
-        fixture(package, plugin, prefix, cpu, julia, project)
+        fixture(package, plugin, prefix, cpu, publisher_cpu, julia, project)
         coverage = filter(startswith("--code-coverage="), Base.julia_cmd().exec)
         julia_cleanup = join(D.shell_quote.([julia; coverage]), ' ')
         launcher = joinpath(package, "cleanup")
@@ -351,6 +355,10 @@ ExecStopPost=$launcher cleanup --invocation \${INVOCATION_ID} --runtime-root $ro
             @test issubset(required, keys(owners))
             @test issubset(keys(owners), union(required, optional))
             @test all(get(owners[role], "optional", false) for role in intersect(keys(owners), optional))
+            publisher = owners["parameters"]
+            @test publisher["placement"]["leader-cpu"] == publisher_cpu
+            affinity = RTC.Placement.proc_field("/proc/$(publisher["pid"])/status", "Cpus_allowed_list")
+            @test RTC.Placement.cpus_from_list(affinity) == [publisher_cpu]
             detector_pid = owners["detector"]["pid"]
             detector_environment = split(read("/proc/$detector_pid/environ", String), '\0')
             @test "CUDA_CACHE_PATH=$(joinpath(root, "cuda-cache"))" in detector_environment

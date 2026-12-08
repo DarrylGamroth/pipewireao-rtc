@@ -780,6 +780,18 @@ function validate_owner_pins(owner, placement)
     return nothing
 end
 
+is_runtime_parameter(source) = get(source, "factory", nothing) == "pipewireao.runtime-parameter"
+
+# The RTC creates the parameter publisher from its declared parameter sources.
+function deployment_placement_roles(placements::AbstractDict, roles)
+    if "session" in roles && haskey(placements, "parameters")
+        return union(roles, ("parameters",))
+    end
+    return roles
+end
+
+deployment_placement_roles(placements, roles) = roles
+
 "Validate the existing process and thread placement contracts without reading an application."
 validate_placements(placements, roles) =
     fail("each owned process requires an explicit placement contract")
@@ -922,7 +934,9 @@ function validate_application(value::AbstractDict, path, prefix)
             ),
         "detector observation requires an admitted native source owner",
     )
-    validate_placements(value["placement"], roles)
+    placements = value["placement"]
+    validate_placements(placements, deployment_placement_roles(placements, roles))
+    publisher_placement = haskey(placements, "parameters") && !("parameters" in roles)
     for owner in owners
         uses_bootstrap_protocol(owner) &&
             validate_owner_pins(owner, value["placement"][owner["role"]])
@@ -944,6 +958,12 @@ function validate_application(value::AbstractDict, path, prefix)
     session = decode(relative_asset(dirname(path), value["session"]), prefix)
     links = validate_session_links(session)
     validate_execution_groups(session, links)
+    if publisher_placement
+        require(
+            any(is_runtime_parameter, get(session, "sources", [])),
+            "parameter publisher placement requires a declared runtime parameter source",
+        )
+    end
     if haskey(value, "node-owners")
         mapping = value["node-owners"]
         mapping = node_owners(mapping)
