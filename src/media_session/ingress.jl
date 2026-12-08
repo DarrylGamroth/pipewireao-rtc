@@ -128,7 +128,6 @@ end
     completion::Pod
     rejection::Pod
     actions::Vector{AbstractAction}
-    delivery::Vector{AbstractAction}
 end
 @statedef Gate :Open
 @statedef Gate :Idle :Open
@@ -526,11 +525,6 @@ end
         return Hsm.transition!(gate, :Closed)
     end
 end
-@on_event function (gate::Gate, ::Root, ::TakeActions, _)
-    gate.delivery = copy(gate.actions)
-    empty!(gate.actions)
-    return Hsm.EventHandled
-end
 function Gate(
     instance::Integer;
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
@@ -561,7 +555,6 @@ function Gate(
         nothing,
         completion,
         rejection,
-        AbstractAction[],
         AbstractAction[],
     )
     Hsm.dispatch!(gate, :Boot)
@@ -618,6 +611,10 @@ complete!(gate::Gate, ticket::AbstractTicket, pod::Pod; unknown = false, termina
 
 Take the effects the gate has queued for its owner to execute.
 """
-take_actions!(gate::Gate) = (Hsm.dispatch!(gate, :TakeActions); gate.delivery)
+function take_actions!(gate::Gate)
+    actions = copy(gate.actions)
+    empty!(gate.actions)
+    return actions
+end
 
 end

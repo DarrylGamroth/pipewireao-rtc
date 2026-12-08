@@ -12,16 +12,16 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### RTC lifecycle and protocols
 
-Continue RTC lifecycle work on `experiment/rtc-owner-dispatch`, rebased onto
-shared main at `2873903`. The parent has five confirmed modes (Offline,
-Configuring, Ready, Running and Fault). Both startup paths enter Ready through
-one admission transition. An outstanding effect identifies pending command
-work. The retirement machine handles shutdown and fault recovery.
+The single-owner lifecycle merged at `9e23f865`. The parent has five confirmed
+modes (Offline, Configuring, Ready, Running and Fault). Both startup paths
+enter Ready through one admission transition. An outstanding effect identifies
+pending command work. The retirement machine handles shutdown and fault recovery.
 
 One Agent task dispatches the session state machines. It processes native
 observations and checks the deadline before approving a worker's write.
 Stop can supersede a pending group operation, and the lifecycle tells systemd
-whether it accepted Quit.
+whether it accepted Quit. The owner drains cancellations, replies and
+ingress actions directly after dispatch.
 [Rebase and verification](validation/session-owner-20261207/rebase.md) ·
 [Lifecycle diagrams](validation/lifecycle-protocols-20261206/five-mode-parent.md) ·
 [Earlier design comparisons](EVIDENCE_INDEX.md)

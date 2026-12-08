@@ -602,9 +602,7 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     fault_request::Union{Nothing,PendingRequest}
     effect::EffectTicket
     cancelled::EffectTicket
-    cancellation_delivery::EffectTicket
     replies::Replies
-    reply_delivery::Replies
     deadline::Int64
     mutated::Bool
     failure::Union{Nothing,String}
@@ -623,7 +621,7 @@ end
     name === :lifecycle_origin && return _mode_origin(Hsm.current(m))
     name === :lifecycle && return _wire_id(_mode_origin(Hsm.current(m)))
     value = getfield(m, name)
-    if name === :effect || name === :cancelled || name === :cancellation_delivery
+    if name === :effect || name === :cancelled
         return value.serial == 0 ? nothing : value
     end
     return value
@@ -633,7 +631,7 @@ Base.propertynames(m::Machine, private::Bool = false) =
     (fieldnames(typeof(m))..., :lifecycle, :lifecycle_origin)
 
 @inline function Base.setproperty!(m::Machine, name::Symbol, value)
-    if name === :effect || name === :cancelled || name === :cancellation_delivery
+    if name === :effect || name === :cancelled
         return setfield!(m, name, value === nothing ? EMPTY_EFFECT_TICKET : value)
     end
     return setfield!(m, name, convert(fieldtype(typeof(m), name), value))
@@ -879,15 +877,6 @@ end
     m.deadline = _deadline(m, m.startup_timeout_ns)
     _issue!(m, CaptureOwners())
     return Hsm.transition!(m, :Configuring)
-end
-@on_event function (m::Machine, ::Root, ::TakeCancellation, _)
-    m.cancellation_delivery, m.cancelled = getfield(m, :cancelled), nothing
-    return Hsm.EventHandled
-end
-@on_event function (m::Machine, ::Root, ::TakeReplies, _)
-    m.reply_delivery = m.replies
-    m.replies = Replies()
-    return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Root, ::Submitted, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
@@ -1349,8 +1338,6 @@ function Machine(
         nothing,
         EMPTY_EFFECT_TICKET,
         EMPTY_EFFECT_TICKET,
-        EMPTY_EFFECT_TICKET,
-        Replies(),
         Replies(),
         typemax(Int64),
         false,
@@ -1389,10 +1376,14 @@ fail!(m::Machine, event::EffectFailed) = (Hsm.dispatch!(m, :Failure, event); not
 tick!(m::Machine) = (Hsm.dispatch!(m, :Tick); nothing)
 required_lost!(m::Machine, reason::AbstractString) =
     (Hsm.dispatch!(m, :RequiredLost, String(reason)); nothing)
-take_cancelled!(m::Machine) = (Hsm.dispatch!(m, :TakeCancellation); m.cancellation_delivery)
+function take_cancelled!(m::Machine)
+    ticket = m.cancelled
+    m.cancelled = nothing
+    return ticket
+end
 function foreach_reply!(visit::F, m::Machine) where {F}
-    Hsm.dispatch!(m, :TakeReplies)
-    replies = m.reply_delivery
+    replies = m.replies
+    m.replies = Replies()
     replies.count >= 1 && _visit_reply(visit, replies.first)
     replies.count == 2 && _visit_reply(visit, replies.second)
     return nothing

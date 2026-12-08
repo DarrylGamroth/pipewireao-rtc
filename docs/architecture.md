@@ -165,6 +165,9 @@ native observations and pass scientific write requests to that owner. The
 owner handles pending native observations, checks the current request and
 deadline, records submission, and calls the native setter. An acknowledged
 Quit target is recorded before a later loss can retire the operation.
+After dispatch, the same task drains cancellations, replies and ingress
+actions in that order. Replies queued by a delivery callback wait for the
+next drain.
 [Owner dispatch and verification](validation/session-owner-20261207/README.md)
 
 | Component | Selected responsibility |

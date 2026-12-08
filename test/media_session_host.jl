@@ -336,6 +336,8 @@ function supersede_group!(
     end
 end
 
+idle_drain_bytes(session) = @allocated S.drain!(session)
+
 @testset "Native Stop and controller capacity preserve external detector publication" begin
     with_control_private_core() do socket, directory, daemon
         chmod(dirname(socket), 0o700)
@@ -344,6 +346,8 @@ end
         markers = Filter[]
         try
             prepare_host!(session)
+            idle_drain_bytes(session)
+            @test idle_drain_bytes(session) == 0
             session.groups["science"] = S.Group(String[], String[], false)
             operator = await_host(session, @async connect_host(socket))
             stop_client = await_host(session, @async connect_host(socket))
