@@ -76,7 +76,7 @@ function copy_locked_sources(depot, manifest, package)
         haskey(record, "git-tree-sha1") || continue # Julia supplies its bundled stdlibs.
         dependency = installed[UUID(record["uuid"])]
         dependency.tree_hash == record["git-tree-sha1"] || error(
-            "instantiate the checked-out manifest before running this selector ($name)"
+            "instantiate the workspace before running this selector ($name)"
         )
         source = dependency.source
         isfile(joinpath(source, "Project.toml")) ||
@@ -129,7 +129,7 @@ function registered_runtime_install(root, report; direct_session = false)
     commit = readchomp(`git -C $root rev-parse HEAD`)
     tree = readchomp(`git -C $root rev-parse $(commit * "^{tree}")`)
     package = TOML.parse(read(`git -C $root show $(commit * ":Project.toml")`, String))
-    manifest = TOML.parse(read(`git -C $root show $(commit * ":Manifest.toml")`, String))
+    manifest = TOML.parsefile(joinpath(root, "Manifest.toml"))
     success(`git -C $root diff --quiet $commit -- src ext assets Project.toml`) ||
         error("runtime source and package metadata must match the checked-out commit")
     prefix = get(

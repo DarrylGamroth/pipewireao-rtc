@@ -22,16 +22,8 @@ const P = PipeWireAORTC
 end
 
 @testset "callable package modules and operational scripts" begin
-    @test Base.PkgId(P).uuid == Base.UUID("a3e2c7da-f73f-4284-8482-36ac422b34e6")
-    manifest = TOML.parsefile(joinpath(P.package_root(), "Manifest.toml"))
-    self = filter(
-        row -> row["uuid"] == string(Base.PkgId(P).uuid),
-        [
-            merge(item, Dict("name" => name)) for (name, rows) in manifest["deps"] for
-            item in rows
-        ],
-    )
-    @test only(self)["name"] == "PipeWireAORTC"
+    @test Base.PkgId(P) ==
+          Base.PkgId(Base.UUID("a3e2c7da-f73f-4284-8482-36ac422b34e6"), "PipeWireAORTC")
     @test P.MediaSession.SessionAdmission === P.SessionAdmission
     @test !isdefined(P.MediaSession, :SessionCLI)
     @test P.SessionAdmission.SessionConfiguration === P.SessionConfiguration

@@ -8,7 +8,7 @@ selector uses the SDK from its own manifest for native configuration parsing.
 
 From the repository root, add the General and
 [DarrylGamroth registries](https://github.com/DarrylGamroth/PackageRegistry),
-instantiate the lock, then verify the RTC graph-owner interface.
+instantiate the project, then verify the RTC graph-owner interface.
 
 ```sh
 julia --startup-file=no --project=test/graph -e 'using Pkg; Pkg.instantiate()'
