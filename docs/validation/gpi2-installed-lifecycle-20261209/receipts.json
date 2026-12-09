@@ -193,6 +193,23 @@
           "MainPID": "0",
           "ActiveState": "inactive"
         }
+      },
+      "pupil_flux_journal": {
+        "_BOOT_ID": "d196ab35c6b54d8ca339dc1cfe70609e",
+        "USER_UNIT": "pipewireao-analysis-pupil-flux-gpi2-577736568f92@g2main-rmpmhneg.service",
+        "USER_INVOCATION_ID": "0a3924dc1e534cfd81bbd2c42fdc5440",
+        "jobs": [
+          {
+            "JOB_TYPE": "start",
+            "JOB_RESULT": "done",
+            "__MONOTONIC_TIMESTAMP": "1696324277926"
+          },
+          {
+            "JOB_TYPE": "stop",
+            "JOB_RESULT": "done",
+            "__MONOTONIC_TIMESTAMP": "1696332583402"
+          }
+        ]
       }
     },
     {
@@ -373,7 +390,24 @@
       },
       "exit_verified_ns": 1696488655750798,
       "locator_withdrawn": true,
-      "quit_to_verified_exit_upper_s": 1.575878318
+      "quit_to_verified_exit_upper_s": 1.575878318,
+      "pupil_flux_journal": {
+        "_BOOT_ID": "d196ab35c6b54d8ca339dc1cfe70609e",
+        "USER_UNIT": "pipewireao-analysis-pupil-flux-gpi2-577736568f92@g2main-rmpmhneg.service",
+        "USER_INVOCATION_ID": "59f86cdeba9a442da162d59d059fb131",
+        "jobs": [
+          {
+            "JOB_TYPE": "start",
+            "JOB_RESULT": "done",
+            "__MONOTONIC_TIMESTAMP": "1696482337978"
+          },
+          {
+            "JOB_TYPE": "stop",
+            "JOB_RESULT": "done",
+            "__MONOTONIC_TIMESTAMP": "1696488520517"
+          }
+        ]
+      }
     }
   ]
 }
