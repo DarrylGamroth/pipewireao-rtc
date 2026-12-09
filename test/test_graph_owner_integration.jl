@@ -158,6 +158,12 @@ end
         @test low_order.ready[]
         low_order(Val(:frame), outputs, metadata, (; low_order = false), (; offset = false, valid = false))
         @test low_order.ready[]
+        FilterGraphs.replace_properties!(graph, Symbol("correction:closed") => true)
+        low_order(Val(:frame), outputs, metadata, (; low_order = false), (; offset = false, valid = false))
+        @test !low_order.ready[]
+        FilterGraphs.replace_properties!(graph, Symbol("correction:closed") => false)
+        low_order(Val(:frame), outputs, metadata, (; low_order = true), available)
+        @test low_order.ready[]
         outputs.valid[1] = false
         low_order(Val(:frame), outputs, metadata, (; low_order = true), available)
         @test !low_order.ready[]
@@ -207,6 +213,19 @@ end
                 @test status[canonical].data == status[alias].data
             end
             @test check_allocations(callback, native_storage, metadata) == 0
+            observe_properties = observation.property_observer
+            closure_props(closed, requested, active) = SPA.Props(
+                "correction:closed" => closed, "correction:requested-generation" => Int64(requested),
+                "correction:active-generation" => Int64(active))
+            observe_properties(Val(:observed), open)
+            observe_properties(Val(:requested), closure_props(true, 1, 0))
+            observe_properties(Val(:observed), closure_props(true, 1, 1))
+            @test !observer.ready[]
+            observe_properties(Val(:requested), closure_props(false, 2, 1))
+            observe_properties(Val(:observed), closure_props(false, 2, 2))
+            @test !observer.ready[]
+            observe(sample)
+            @test observer.ready[]
         finally
             close(loops)
         end

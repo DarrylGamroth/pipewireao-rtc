@@ -186,8 +186,10 @@ end
 
 function (observer::CorrectionPriming{Port,Camera,Validity})(phase::Val{:frame}, outputs, metadata,
                                                              arrivals, availability) where {Port,Camera,Validity}
-    getproperty(arrivals, Camera) || return nothing
-    if getproperty(availability, Port) &&
+    if !getproperty(arrivals, Camera)
+        FilterGraphAlgorithms.property_values(observer.controller.plan).closed &&
+            (observer.ready[] = false)
+    elseif getproperty(availability, Port) &&
         (Validity === nothing || getproperty(availability, Validity))
         observer(phase, outputs, metadata)
     else
@@ -215,6 +217,18 @@ function correction_observation(loops, supervision,
             params = true, flags = PipeWireAO.SPA.PROPERTY_READONLY,
         )
     end
+    controls = map(observer -> String(chop(observer.property; tail=length(".primed"))), priming)
+    function observe_properties(phase, props)
+        loops(phase, props)
+        if phase === Val(:observed)
+            for (observer, control) in zip(priming, controls)
+                # Adoption can occur on the data loop while both cameras are
+                # silent. The authoritative closed readback retires the evidence.
+                CorrectionLoops.prop_value(Bool, props, control) && (observer.ready[] = false)
+            end
+        end
+        return nothing
+    end
     function status(props, available)
         result = observation.property_getter(props, available)
         # A failed frame callback may leave its last measurement in ready.
@@ -235,7 +249,7 @@ function correction_observation(loops, supervision,
         return nothing
     end
     return (;
-        property_observer = loops,
+        property_observer = observe_properties,
         property_info = [observation.property_info; info],
         property_getter = status,
         frame_observer = observe,
