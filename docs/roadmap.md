@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-08. The active scope is the non-actuating development RTC.
+Updated 2026-12-09. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -73,6 +73,11 @@ qualification item.
 [Controller priming evidence](validation/controller-primed-20261202/README.md)
 
 ### Installed session and retained graph lifecycle
+
+Two GPI2 starts on the merged lifecycle reached systemd Ready in 9.82 s and
+8.35 s from process start. External native Status reported Ready in 11.03 s
+and 9.40 s. Both runs completed Start, Stop and native Quit.
+[Installed lifecycle and cleanup receipts](validation/gpi2-installed-lifecycle-20261209/README.md)
 
 The shared RTC now accepts an optional host CPU placement for the NDArray
 publisher. A separate default-optimization and admission-precompilation
