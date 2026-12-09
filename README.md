@@ -371,7 +371,7 @@ See [headless artifact registration](docs/JULIA_DEPLOYMENT_USAGE.md#headless-art
 
 | Path | Responsibility |
 | --- | --- |
-| `Project.toml`, `Manifest.toml` | Julia package identity and pinned operational environment |
+| `Project.toml` | Julia package identity, dependencies and compatibility bounds |
 | `src/control/` | Control codecs, clients, endpoints and cold admission |
 | `src/correction/` | Correction-loop control, recovery, supervision and physical offsets |
 | `src/graphs/` | Scientific graph preparation and execution entry point |

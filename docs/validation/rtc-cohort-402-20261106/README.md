@@ -96,7 +96,7 @@ installation/relocation selector then passed against public registry metadata.
 
 The [generated package/artifact receipt](registered-cohort.toml) records actual
 versions, source trees and loaded artifact. The [consumer Project](consumer/Project.toml)
-and [Manifest](consumer/Manifest.toml) reproduce the exact selected environment.
+and [archived Manifest](https://github.com/DarrylGamroth/pipewireao-rtc/blob/0048cfc41f7605d125ffcdda05479b40a0e68e18/docs/validation/rtc-cohort-402-20261106/consumer/Manifest.toml) reproduce the exact selected environment.
 There are no path/repository tracking overrides, SDK preferences or artifact
 Overrides.toml files. Every selected package tree and the complete JLL artifact
 tree matches its immutable hash. Core import stays science-independent; optional

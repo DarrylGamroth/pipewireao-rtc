@@ -3,8 +3,8 @@
 This project runs RTC's optional science extensions with registered CPU-only
 dependencies. Use Julia 1.13.4 and a Linux host supported by the PipeWireAO
 artifact. The HIL package uses a system C compiler to build its command
-receiver. The manifest locks the dependency trees and uses the current RTC
-checkout as its package source.
+receiver. The project selects the current RTC checkout. Instantiation writes
+the resolved dependency trees to a local manifest.
 It requires authenticated Git access to `AdaptiveOpticsCalibration.jl`,
 `AdaptiveOpticsSimPipeWireHIL.jl`, and `JuliaFilterGraph.jl`. These repositories
 must be accessible when instantiating the full project.
