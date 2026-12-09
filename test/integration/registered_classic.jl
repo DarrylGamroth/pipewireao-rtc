@@ -70,6 +70,17 @@ function source_snapshot(graph)
     )
 end
 
+function correction_graph(application, prefix)
+    D = R.DeploymentConfiguration
+    deployment = D.decode(joinpath(application, "deployment.conf"), prefix)
+    session = D.decode(D.relative_asset(application, deployment["session"]), prefix)
+    return only(
+        graph["node.name"] for graph in session["graphs"] if
+        any(port -> get(port, "parameter", false) && port["name"] == "engineering-offset",
+            graph["ports"])
+    )
+end
+
 function saved_report(handle, stage, name, snapshot)
     ledger = C.read_json(joinpath(handle.runtime_root, handle.invocation, "launch.json"))
     path = joinpath(dirname(ledger["remote"]), "simulator-wfs-report.json")
@@ -324,7 +335,7 @@ function main(application, stage, prefix)
             "source published frames before explicit release",
         )
         saved_report(handle, stage, "initial", initial)
-        graph = "revolt-classic-jfg-frame-graph"
+        graph = correction_graph(application, prefix)
         properties = request(handle, stage, "properties", ["properties", graph])
         start_before = time_ns()
         start = request(handle, stage, "start", ["session-start"])
