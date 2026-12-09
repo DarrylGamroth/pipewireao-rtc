@@ -752,7 +752,6 @@ function _mode_origin(mode::Symbol)
     error("Unknown RTC lifecycle mode: $mode")
 end
 
-_retiring(m) = Hsm.current(m.retirement) !== :Inactive
 fault_settled(m) = Hsm.current(m) === :Fault && !_retiring(m)
 
 function _matches(m::Machine, t::EffectTicket)
@@ -917,27 +916,15 @@ function _start_recovery!(m, reason; initial_effect = HoldSources())
     return nothing
 end
 
-_fault_mode_required(m, phase) =
-    Hsm.current(m) !== :Fault && phase in (:Recovering, :EmergencyDisconnect)
-
-# The protocol consumes its receipt before the parent commits any mode change.
-function _retirement_event!(m, event, arg)
-    Hsm.dispatch!(m.retirement, event, (m, arg))
-    return Hsm.current(m.retirement)
-end
-
 @on_event function (m::Machine, ::Root, ::RequiredLost, reason)
     if _retiring(m)
-        phase = _retirement_event!(m, :RequiredLost, reason)
-        if _fault_mode_required(m, phase)
-            return Hsm.transition!(m, :Fault)
-        end
-        return Hsm.EventHandled
+        _retirement_outcome!(m, :RequiredLost, reason) === RunnerCodec.Fault || return Hsm.EventHandled
+    else
+        Hsm.current(m) === :Offline && return Hsm.EventNotHandled
+        Hsm.current(m) === :Fault && return Hsm.EventHandled
+        revoke = Hsm.isancestorof(m, :Admitted, Hsm.current(m))
+        _start_recovery!(m, reason; initial_effect = HoldSources(revoke))
     end
-    Hsm.current(m) === :Offline && return Hsm.EventNotHandled
-    Hsm.current(m) === :Fault && return Hsm.EventHandled
-    revoke = Hsm.isancestorof(m, :Admitted, Hsm.current(m))
-    _start_recovery!(m, reason; initial_effect = HoldSources(revoke))
     return Hsm.transition!(m, :Fault)
 end
 
@@ -1017,10 +1004,10 @@ _expiry_reason(m) = m.lifecycle === RunnerCodec.Configuring || m.mutated ?
 
 @on_event function (m::Machine, ::Root, ::Completion, event)
     if _retiring(m)
-        phase = _retirement_event!(m, :Completion, event)
-        if phase === :PublishingQuit && Hsm.current(m) !== :Offline
+        outcome = _retirement_outcome!(m, :Completion, event)
+        if outcome === RunnerCodec.Offline
             return Hsm.transition!(m, :Offline)
-        elseif _fault_mode_required(m, phase)
+        elseif outcome === RunnerCodec.Fault
             return Hsm.transition!(m, :Fault)
         end
         return Hsm.EventHandled
@@ -1060,32 +1047,22 @@ end
 
 @on_event function (m::Machine, ::Root, ::Failure, event)
     if _retiring(m)
-        phase = _retirement_event!(m, :Failure, event)
-        if _fault_mode_required(m, phase)
-            return Hsm.transition!(m, :Fault)
-        end
-        return Hsm.EventHandled
+        _retirement_outcome!(m, :Failure, event) === RunnerCodec.Fault || return Hsm.EventHandled
+    else
+        _receive_failure!(m, event) || return Hsm.EventHandled
+        _operation_failed!(m, event.reason) || return Hsm.EventHandled
     end
-    _receive_failure!(m, event) || return Hsm.EventHandled
-    if _operation_failed!(m, event.reason)
-        return Hsm.transition!(m, :Fault)
-    end
-    return Hsm.EventHandled
+    return Hsm.transition!(m, :Fault)
 end
 
 @on_event function (m::Machine, ::Root, ::Tick, _)
     if _retiring(m)
-        phase = _retirement_event!(m, :Tick, nothing)
-        if _fault_mode_required(m, phase)
-            return Hsm.transition!(m, :Fault)
-        end
-        return Hsm.EventHandled
+        _retirement_outcome!(m, :Tick, nothing) === RunnerCodec.Fault || return Hsm.EventHandled
+    else
+        effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventHandled
+        _operation_failed!(m, _expiry_reason(m)) || return Hsm.EventHandled
     end
-    effect_pending(m) && _now(m) >= m.deadline || return Hsm.EventHandled
-    if _operation_failed!(m, _expiry_reason(m))
-        return Hsm.transition!(m, :Fault)
-    end
-    return Hsm.EventHandled
+    return Hsm.transition!(m, :Fault)
 end
 
 @on_event function (m::Machine, ::Root, ::QuitRequested, event)
@@ -1365,9 +1342,10 @@ end
 submit!(m::Machine, r::Request) = (Hsm.dispatch!(m, _event(r.command), r); nothing)
 submit!(m::Machine, request::Request{Quit}) = submit!(m, request, _now(m))
 function submit!(m::Machine, request::Request{Quit}, admitted_at::Int64)
-    previous = Hsm.current(m.retirement)
+    serial = m.serial
     Hsm.dispatch!(m, :QuitRequested, (; request, admitted_at))
-    return previous !== :ShuttingDown && Hsm.current(m.retirement) === :ShuttingDown
+    # Acceptance issues the first Quit effect. Refusal only queues a reply.
+    return m.serial != serial && _is_quit(m.request)
 end
 submitted!(m::Machine, t::EffectTicket) =
     (Hsm.dispatch!(m, :Submitted, EffectSubmitted(t)); nothing)

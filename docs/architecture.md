@@ -165,6 +165,9 @@ native observations and pass scientific write requests to that owner. The
 owner handles pending native observations, checks the current request and
 deadline, records submission, and calls the native setter. An acknowledged
 Quit target is recorded before a later loss can retire the operation.
+Retirement reports a lifecycle change when Quit queues its publication or
+starts fault recovery. The lifecycle handler then takes its own transition
+to Offline or Fault in the same run-to-completion step.
 After dispatch, the same task drains cancellations, replies and ingress
 actions in that order. Replies queued by a delivery callback wait for the
 next drain.
