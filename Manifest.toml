@@ -2,7 +2,7 @@
 
 julia_version = "1.13.4"
 manifest_format = "2.1"
-project_hash = "662b6c151048332929c240b29f3199f68da1093f"
+project_hash = "bf546433a7d5f1bc082e60caf3cb43e78348248d"
 
 [[deps.Agent]]
 deps = ["StableTasks"]
@@ -136,11 +136,11 @@ uuid = "7b1f6079-737a-58dc-b8bc-7a2ca5c1b5ee"
 version = "1.11.0"
 
 [[deps.Hsm]]
-deps = ["ValSplit"]
-git-tree-sha1 = "f576e2747a2b03cb335907c4bbbe578696cc8031"
+deps = ["ExprTools", "Tricks"]
+git-tree-sha1 = "fdaa2260236d3b5457da85b8e13227c8a6b4db10"
 registries = "DarrylGamrothRegistry"
 uuid = "ae4ab49b-60bf-4949-b8fd-fb49b1a0d067"
-version = "0.3.3"
+version = "0.3.4"
 
 [[deps.Hwloc]]
 deps = ["CEnum", "Hwloc_jll", "Printf"]
@@ -529,13 +529,6 @@ git-tree-sha1 = "c63023bd84f46f9df786c90180d4f79dbfdafa2a"
 registries = "General"
 uuid = "c4a57d5a-5b31-53a6-b365-19f8c011fbd6"
 version = "1.0.9"
-
-[[deps.ValSplit]]
-deps = ["ExprTools", "Tricks"]
-git-tree-sha1 = "e00dde2141485abeca9d94c07abbd8f38da5c81d"
-registries = "General"
-uuid = "0625e100-946b-11ec-09cd-6328dd093154"
-version = "0.1.2"
 
 [[deps.WeakRefStrings]]
 deps = ["DataAPI", "InlineStrings"]

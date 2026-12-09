@@ -168,3 +168,53 @@ eight Stop/Quit owner-side submission-through-delivery cases used zero
 heap bytes. Cached Status delivery and refusal of a busy property request
 also used zero bytes and zero allocations in both admitted modes, with the
 original request still pending. [Allocation fixtures](../../../test/media_session_allocations.jl)
+
+## Retirement outcomes and package-image dispatch
+
+The December 8 comparison used RTC main at `86517cf6` and the same source
+with the retirement handoff, session workloads and Hsm 0.3.4 (package tree
+`fdaa2260236d3b5457da85b8e13227c8a6b4db10`). The lifecycle still owns
+the static transitions to Offline and Fault. Retirement reports Offline when
+it queues the successful Quit reply and publication effect. A failed or
+expired Quit, or a required owner loss during Quit, can report Fault.
+Stale receipts, fault compensation and the final publication acknowledgement
+leave the confirmed mode alone. The handoff uses no additional instance field.
+
+The two revisions produced byte-identical lifecycle observations (6,485),
+ordered replies (587) and case markers (22). The [policy replay](../session-policy-20261206/replay.jl)
+also matched all 438 records, and the ingress fixture matched all 699 wire
+and action records in this run. The existing owner-side allocation fixtures
+covered Stop, Quit, busy commands and payload-bearing command delivery.
+The ten successful preparation and admission receipts consumed zero warmed
+heap bytes in all five measured traversals per revision.
+
+The following first-call measurements used fresh Julia 1.13.4 processes on
+Linux x86-64 with one Julia thread, the standard system image, stock Julia
+command-line options for optimization and the repository's MediaSession
+optimization setting. Each process loaded an existing RTC native image.
+The values are milliseconds of compilation inside the standalone call.
+Construction includes Boot. Native effects were supplied as in-memory receipts.
+
+| RTC source and Hsm | Lifecycle construction | Ingress construction | Ingress tick | Quit submission with receipt time |
+| --- | ---: | ---: | ---: | ---: |
+| Main, registered 0.3.3 | 70.84 | 55.34 | 4.19 | 5.89 |
+| Main, Hsm `a3a3d68` | 5.12 | 4.31 | 2.82 | 4.38 |
+| Revised RTC, registered 0.3.3 | 71.82 | 60.64 | 0 | 0 |
+| Revised RTC, 0.3.4 | 0 | 0 | 0 | 0 |
+
+The nine preparation receipts and the installed admission receipt showed
+zero first-call compilation in all four runs. The RTC native image was
+107,321,208 bytes on main and 104,937,792 bytes with the complete change.
+One package build and import with cached dependencies took 89.8 s and
+118.8 s respectively. Other host activity overlapped these single builds,
+so the timings do not isolate the cost of the added workloads. The check
+covers the session methods in the table. Live service startup through Ready
+has a separate [deployment measurement](../gpi2-default-admission-20261208/README.md).
+
+To repeat the [native image test](../../../test/media_session_pkgimage.jl)
+from the RTC checkout, run the following in separate processes.
+
+```sh
+julia +1.13 --startup-file=no --threads=1,0 --project=. -e 'using PipeWireAORTC'
+julia +1.13 --startup-file=no --threads=1,0 --compiled-modules=strict --pkgimages=existing --project=. test/media_session_pkgimage.jl
+```
