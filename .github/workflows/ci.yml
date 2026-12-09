@@ -44,6 +44,10 @@ jobs:
             Pkg.instantiate(; workspace=true)'
       - name: Test the RTC and run Aqua
         run: julia --startup-file=no --code-coverage=@ --project=test test/runtests.jl
+      - name: Load session dispatch from the native package image
+        run: |
+          julia --startup-file=no --threads=1,0 --project=. -e 'using PipeWireAORTC'
+          julia --startup-file=no --threads=1,0 --compiled-modules=strict --pkgimages=existing --project=. test/media_session_pkgimage.jl
       - name: Verify the RTC package precompilation workloads offline
         run: julia --startup-file=no --compiled-modules=no --threads=1,0 --code-coverage=@ --project=. test/precompile_workloads.jl
       - name: Test native RTC controls on disposable PipeWire cores

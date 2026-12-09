@@ -9,6 +9,23 @@ end
 @statedef Retirement :Recovering
 @statedef Retirement :EmergencyDisconnect
 
+_retiring(m) = Hsm.current(m.retirement) !== :Inactive
+
+# Quit can publish Offline or start fault recovery. Report that edge once,
+# after the child queues the successful reply or the first compensation effect.
+function _retirement_outcome!(m, event, arg)
+    h = m.retirement
+    previous = Hsm.current(h)
+    Hsm.dispatch!(h, event, (m, arg))
+    previous === :ShuttingDown || return nothing
+    phase = Hsm.current(h)
+    phase === :PublishingQuit && return RunnerCodec.Offline
+    if phase in (:Recovering, :EmergencyDisconnect) && m.lifecycle !== RunnerCodec.Fault
+        return RunnerCodec.Fault
+    end
+    return nothing
+end
+
 @on_initial function (h::Retirement, ::Root)
     return Hsm.transition!(h, :Inactive)
 end

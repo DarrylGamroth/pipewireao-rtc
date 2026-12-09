@@ -1258,12 +1258,13 @@ end
 
 function precompile_ingress()
     clock = Clocks.CachedNanoClock(Int64(0))
-    gate = Ingress.Gate(1; clock, owner_pid = 2)
+    # Capture the same standalone constructor and tick signatures used by Session.
+    gate = Base.invokelatest(Ingress.Gate, 1; clock)
     Ingress.take_actions!(gate)
     identity = Identity(3, 4, 5, 6)
     Ingress.controllers!(gate, [Ingress.Controller(identity, "precompile")])
     Ingress.state!(gate, RunnerCodec.Configuring)
-    Ingress.tick!(gate)
+    Base.invokelatest(Ingress.tick!, gate)
     Ingress.take_actions!(gate)
 
     controller = ControlCodec.ControllerIdentity(identity.global_id, identity.serial, Int64(identity.instance))
@@ -1355,13 +1356,26 @@ end
     end
 end
 
-# Experiment only: compile the installed controller's nine preparation receipts.
+# Exercise the installed lifecycle locally, from Boot through admission and Quit.
 @compile_workload begin
-    machine = Machine(101; clock = Clocks.CachedNanoClock(Int64(0)),
-                      installed = true, source_end_supported = true)
+    now = Int64(0)
+    machine = Base.invokelatest(
+        Machine,
+        101;
+        clock = Clocks.CachedNanoClock(now),
+        source_end_supported = true,
+        installed = true,
+        startup_timeout_ns = DEFAULT_STARTUP_TIMEOUT_NS,
+    )
+    @assert Hsm.current(machine) === :Preparing
     for _ in 1:9
         ticket = current_effect(machine)
-        complete!(machine, EffectCompleted(ticket, nothing, Int64(0)))
+        complete!(machine, EffectCompleted(ticket, nothing, now))
     end
-    @assert Hsm.current(machine) === :AwaitingAdmission && current_effect(machine).effect isa VerifyAdmission
+    @assert Hsm.current(machine) === :AwaitingAdmission
+    ticket = current_effect(machine)
+    @assert ticket.effect isa VerifyAdmission
+    complete!(machine, EffectCompleted(ticket, nothing, now))
+    @assert Hsm.current(machine) === :Ready && !effect_pending(machine)
+    @assert Base.invokelatest(submit!, machine, Request(Quit()), now)
 end

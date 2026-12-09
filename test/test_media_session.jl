@@ -1530,7 +1530,7 @@ end
     S.required_lost!(m, "required graph Link removed")
     sequence!(m, (S.HoldSources, S.HoldGraphs, S.WithdrawLinks))
     @test S.fault_settled(m)
-    S.submit!(m, S.Request(S.Quit(); token = 69, controller = LAUNCHER))
+    @test S.submit!(m, S.Request(S.Quit(); token = 69, controller = LAUNCHER))
     sequence!(m, (S.HoldSources,))
     ticket = m.effect
     @test ticket.effect isa S.HoldGraphs
@@ -1552,6 +1552,10 @@ end
     end
     @test err == ArgumentError("required object is absent")
     S.fail!(m, ticket, sprint(showerror, err))
+    @test m.lifecycle === R.Fault && Hsm.current(m.retirement) === :EmergencyDisconnect
+    disconnect = something(m.effect)
+    S.complete!(m, ticket)
+    @test m.effect === disconnect && m.lifecycle === R.Fault
     attempts = m.quit_failure.targets
     @test [attempt.target.name for attempt in attempts] == ["left", "right"]
     @test [attempt.target.serial for attempt in attempts] == [101, 102]

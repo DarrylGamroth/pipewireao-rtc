@@ -24,9 +24,13 @@ whether it accepted Quit. The owner drains cancellations, replies and
 ingress actions directly after dispatch.
 The [two-state ingress prototype](validation/session-owner-20261207/README.md#two-state-command-ingress) tracks
 admission as Open or Closing and keeps pending work in its existing request slot.
-The lifecycle hierarchy prototype places `Ready` and `Running` under
+The lifecycle hierarchy places `Ready` and `Running` under
 `Admitted` and represents preparation and admission as children of
 `Configuring`. [Lifecycle comparison](validation/session-owner-20261207/README.md#lifecycle-hierarchy)
+Retirement reports the public mode change to the lifecycle handler.
+A fresh-process test loads the session dispatch paths from the native package
+image with Hsm 0.3.4. [Dispatch verification](validation/session-owner-20261207/README.md#retirement-outcomes-and-package-image-dispatch)
+
 [Rebase and verification](validation/session-owner-20261207/rebase.md) ·
 [Lifecycle diagrams](validation/lifecycle-protocols-20261206/five-mode-parent.md) ·
 [Earlier design comparisons](EVIDENCE_INDEX.md)
