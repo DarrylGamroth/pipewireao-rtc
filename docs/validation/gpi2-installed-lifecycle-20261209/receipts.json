@@ -1,0 +1,413 @@
+{
+  "rtc_revision": "ef13e97299ccac0f87dcec5e5ec9fc960138c004",
+  "instrument_revision": "865b1113b008ed150fe134a5a0cb5b988529d61a",
+  "julia": "julia version 1.13.4",
+  "calibration_identity": "sha256:150b121ff1d20a10d3f67e4a4543b1878f6c2d10e53ba40c0ff60d0891ba085a",
+  "pacing_rate_hz": 1,
+  "packages": {
+    "PipeWireAORTC": {
+      "version": "0.7.44",
+      "git-tree-sha1": "acd74ebe5bd5ef247fcfab8f61d40746992a245d"
+    },
+    "Hsm": {
+      "version": "0.3.4",
+      "git-tree-sha1": "fdaa2260236d3b5457da85b8e13227c8a6b4db10"
+    },
+    "PipeWireAO": {
+      "version": "0.9.9",
+      "git-tree-sha1": "2ca78c1453380073e01530218dce91b59bc9fe67"
+    },
+    "PipeWireAO_jll": {
+      "version": "4.0.12+0",
+      "git-tree-sha1": "083fceab41a48be0e6fd3b661439896d048a315d"
+    },
+    "AdaptiveOpticsSim": {
+      "version": "0.3.33",
+      "git-tree-sha1": "31e5a956493dc374fb364b27efa8a151749061e1"
+    },
+    "AdaptiveOpticsSimPipeWireHIL": {
+      "version": "0.5.14",
+      "git-tree-sha1": "740f1c7fbe989e087909900fd1291e3a4cf3935d"
+    },
+    "FilterGraphs": {
+      "version": "0.11.2",
+      "git-tree-sha1": "b8d9ca48747ba1d42af566010b847cd7a90e3c7d"
+    },
+    "FilterGraphPipeWire": {
+      "version": "0.5.17",
+      "git-tree-sha1": "0bb3db7b627771d5e1a13456a2fcfb976c8905ba"
+    }
+  },
+  "clock": "Linux CLOCK_MONOTONIC; systemd timestamps in microseconds, observer timestamps in nanoseconds",
+  "runs": [
+    {
+      "run": 1,
+      "rtc_pid": 3023839,
+      "invocation": "60001c9d476f4733bf64995adcce7c63",
+      "session": "51ede4da-9b5a-4fd6-9313-34a70a90556d",
+      "simulator_process_to_publication_s": 103.96513406,
+      "graph_process_to_prepared_s": 19.611042,
+      "simulator_before": {
+        "host_monotonic_ns": 1696313453265960,
+        "pid": 3020651,
+        "instance": 3991015219752732766,
+        "generation": 1,
+        "sequence": 70
+      },
+      "simulator_after_quit": {
+        "host_monotonic_ns": 1696333423240488,
+        "pid": 3020651,
+        "instance": 3991015219752732766,
+        "generation": 1,
+        "sequence": 90
+      },
+      "graph_prepared": {
+        "ready": true,
+        "instance": 49578979359171655,
+        "lifecycle": "Prepared"
+      },
+      "rtc_cpu": [
+        13
+      ],
+      "parameter_cpu": [
+        15
+      ],
+      "host_load_at_notify": "7.54 5.93 5.82 11/1513 3024175",
+      "systemd": {
+        "MainPID": "3023839",
+        "Result": "success",
+        "ExecMainStartTimestampMonotonic": "1696314426481",
+        "ActiveState": "active",
+        "ActiveEnterTimestampMonotonic": "1696324248236",
+        "InvocationID": "60001c9d476f4733bf64995adcce7c63"
+      },
+      "service_request_to_notify_s": 9.889204428,
+      "process_to_notify_s": 9.821755,
+      "process_to_native_ready_s": 11.03477795,
+      "first_native_status": {
+        "op": "status",
+        "state": "Ready",
+        "token": 1,
+        "operation": 3,
+        "endpoint": 1696317354205522,
+        "controller_id": 284,
+        "controller_serial": 287,
+        "controller_instance": 1696311054241670,
+        "submitted_ns": 1696324594805304,
+        "received_ns": 1696325461258950
+      },
+      "replies": [
+        {
+          "op": "status",
+          "state": "Ready",
+          "token": 2,
+          "operation": 3,
+          "endpoint": 1696317354205522,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696311054241671,
+          "submitted_ns": 1696326169167527,
+          "received_ns": 1696326185884850
+        },
+        {
+          "op": "session_start",
+          "state": "Running",
+          "token": 4,
+          "operation": 10,
+          "endpoint": 1696317354205522,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696311054241671,
+          "submitted_ns": 1696327719986832,
+          "received_ns": 1696328324853478
+        },
+        {
+          "op": "status",
+          "state": "Running",
+          "token": 5,
+          "operation": 3,
+          "endpoint": 1696317354205522,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696311054241671,
+          "submitted_ns": 1696328324867134,
+          "received_ns": 1696328337815082
+        },
+        {
+          "op": "session_stop",
+          "state": "Ready",
+          "token": 15,
+          "operation": 9,
+          "endpoint": 1696317354205522,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696311054241671,
+          "submitted_ns": 1696329657239254,
+          "received_ns": 1696330330868190
+        },
+        {
+          "op": "status",
+          "state": "Ready",
+          "token": 16,
+          "operation": 3,
+          "endpoint": 1696317354205522,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696311054241671,
+          "submitted_ns": 1696330330915088,
+          "received_ns": 1696330355559098
+        },
+        {
+          "op": "quit",
+          "state": "Offline",
+          "token": 17,
+          "operation": 1,
+          "endpoint": 1696317354205522,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696311054241671,
+          "submitted_ns": 1696330355589264,
+          "received_ns": 1696332211960109
+        }
+      ],
+      "primed_with_correction_open": true,
+      "shutdown": true,
+      "teardown": {
+        "g2main-rmpmhneg-core.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        },
+        "g2main-rmpmhneg-source.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        },
+        "pipewireao-graph-gpi2-julia.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        },
+        "pipewireao-session@g2main-rmpmhneg.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        },
+        "pipewireao-parameters-gpi2-577736568f92@g2main-rmpmhneg.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        }
+      },
+      "pupil_flux_journal": {
+        "_BOOT_ID": "d196ab35c6b54d8ca339dc1cfe70609e",
+        "USER_UNIT": "pipewireao-analysis-pupil-flux-gpi2-577736568f92@g2main-rmpmhneg.service",
+        "USER_INVOCATION_ID": "0a3924dc1e534cfd81bbd2c42fdc5440",
+        "jobs": [
+          {
+            "JOB_TYPE": "start",
+            "JOB_RESULT": "done",
+            "__MONOTONIC_TIMESTAMP": "1696324277926"
+          },
+          {
+            "JOB_TYPE": "stop",
+            "JOB_RESULT": "done",
+            "__MONOTONIC_TIMESTAMP": "1696332583402"
+          }
+        ]
+      }
+    },
+    {
+      "run": 2,
+      "rtc_pid": 3026929,
+      "invocation": "ca5b3e83d5bb4b36a93b0daa3d4d33fa",
+      "session": "2b237b0e-c628-490e-8afb-7916c1eb1205",
+      "simulator_process_to_publication_s": 85.651205144,
+      "graph_process_to_prepared_s": 16.247292,
+      "simulator_before": {
+        "host_monotonic_ns": 1696473553278408,
+        "pid": 3025293,
+        "instance": 7057509553710418199,
+        "generation": 1,
+        "sequence": 24
+      },
+      "simulator_after_quit": {
+        "host_monotonic_ns": 1696489539079735,
+        "pid": 3025293,
+        "instance": 7057509553710418199,
+        "generation": 1,
+        "sequence": 40
+      },
+      "graph_prepared": {
+        "ready": true,
+        "instance": 883181089797190780,
+        "lifecycle": "Prepared"
+      },
+      "rtc_cpu": [
+        13
+      ],
+      "parameter_cpu": [
+        15
+      ],
+      "host_load_at_notify": "4.04 5.11 5.53 6/1452 3027125",
+      "systemd": {
+        "MainPID": "3026929",
+        "Result": "success",
+        "ExecMainStartTimestampMonotonic": "1696473946189",
+        "ActiveState": "active",
+        "ActiveEnterTimestampMonotonic": "1696482300697",
+        "InvocationID": "ca5b3e83d5bb4b36a93b0daa3d4d33fa"
+      },
+      "service_request_to_notify_s": 8.416026463,
+      "process_to_notify_s": 8.354508,
+      "process_to_native_ready_s": 9.397643225,
+      "first_native_status": {
+        "op": "status",
+        "state": "Ready",
+        "token": 1,
+        "operation": 3,
+        "endpoint": 1696476355585586,
+        "controller_id": 284,
+        "controller_serial": 287,
+        "controller_instance": 1696471491175654,
+        "submitted_ns": 1696482597794333,
+        "received_ns": 1696483343832225
+      },
+      "replies": [
+        {
+          "op": "status",
+          "state": "Ready",
+          "token": 2,
+          "operation": 3,
+          "endpoint": 1696476355585586,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696471491175655,
+          "submitted_ns": 1696483971444109,
+          "received_ns": 1696483981968704
+        },
+        {
+          "op": "session_start",
+          "state": "Running",
+          "token": 4,
+          "operation": 10,
+          "endpoint": 1696476355585586,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696471491175655,
+          "submitted_ns": 1696485071588982,
+          "received_ns": 1696485515346207
+        },
+        {
+          "op": "status",
+          "state": "Running",
+          "token": 5,
+          "operation": 3,
+          "endpoint": 1696476355585586,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696471491175655,
+          "submitted_ns": 1696485515360093,
+          "received_ns": 1696485528933524
+        },
+        {
+          "op": "session_stop",
+          "state": "Ready",
+          "token": 14,
+          "operation": 9,
+          "endpoint": 1696476355585586,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696471491175655,
+          "submitted_ns": 1696486703823605,
+          "received_ns": 1696487070025554
+        },
+        {
+          "op": "status",
+          "state": "Ready",
+          "token": 15,
+          "operation": 3,
+          "endpoint": 1696476355585586,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696471491175655,
+          "submitted_ns": 1696487070037417,
+          "received_ns": 1696487079858514
+        },
+        {
+          "op": "quit",
+          "state": "Offline",
+          "token": 16,
+          "operation": 1,
+          "endpoint": 1696476355585586,
+          "controller_id": 284,
+          "controller_serial": 289,
+          "controller_instance": 1696471491175655,
+          "submitted_ns": 1696487079872480,
+          "received_ns": 1696488216921328
+        }
+      ],
+      "primed_with_correction_open": true,
+      "shutdown": true,
+      "teardown": {
+        "g2main-rmpmhneg-core.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        },
+        "g2main-rmpmhneg-source.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        },
+        "pipewireao-graph-gpi2-julia.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        },
+        "pipewireao-session@g2main-rmpmhneg.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        },
+        "pipewireao-parameters-gpi2-577736568f92@g2main-rmpmhneg.service": {
+          "MainPID": "0",
+          "ActiveState": "inactive"
+        }
+      },
+      "final_ledger": {
+        "phase": "stopped",
+        "invocation": "ca5b3e83d5bb4b36a93b0daa3d4d33fa",
+        "unit": "pipewireao-session@g2main-rmpmhneg.service",
+        "session_pid": 3026929,
+        "cleanup_complete": true,
+        "cleanup_errors": [],
+        "cleanup_pid": 3026929,
+        "discovery_locator": "/run/user/1000/pipewireao-rtc/sessions/session-2b237b0e-c628-490e-8afb-7916c1eb1205.pod",
+        "direct_attach": true,
+        "cooperative_stop": true
+      },
+      "rtc_exit": {
+        "MainPID": "0",
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "parameter_exit": {
+        "MainPID": "0",
+        "Result": "success",
+        "ActiveState": "inactive"
+      },
+      "exit_verified_ns": 1696488655750798,
+      "locator_withdrawn": true,
+      "quit_to_verified_exit_upper_s": 1.575878318,
+      "pupil_flux_journal": {
+        "_BOOT_ID": "d196ab35c6b54d8ca339dc1cfe70609e",
+        "USER_UNIT": "pipewireao-analysis-pupil-flux-gpi2-577736568f92@g2main-rmpmhneg.service",
+        "USER_INVOCATION_ID": "59f86cdeba9a442da162d59d059fb131",
+        "jobs": [
+          {
+            "JOB_TYPE": "start",
+            "JOB_RESULT": "done",
+            "__MONOTONIC_TIMESTAMP": "1696482337978"
+          },
+          {
+            "JOB_TYPE": "stop",
+            "JOB_RESULT": "done",
+            "__MONOTONIC_TIMESTAMP": "1696488520517"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| How quickly does the installed GPI2 RTC report Ready and complete Start, Stop and Quit after PR 71? | [External timings, native replies and retirement](validation/gpi2-installed-lifecycle-20261209/README.md) |
 | Which session dispatch paths load from a native package image? | [Retirement outcomes, first-call JIT and allocations](validation/session-owner-20261207/README.md#retirement-outcomes-and-package-image-dispatch) |
 | Does the shared RTC start in under 10 s with default optimization and cached admission? | [GPI2 restart timings and JIT attribution](validation/gpi2-default-admission-20261208/README.md) |
 | Does a dedicated CPU for the parameter publisher bring GPI2 under 10 s to Ready? | [Matched affinity trials and startup CPU profiles](validation/gpi2-publisher-affinity-20261208/README.md) |
