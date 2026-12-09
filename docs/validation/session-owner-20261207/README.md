@@ -173,7 +173,9 @@ original request still pending. [Allocation fixtures](../../../test/media_sessio
 
 The December 8 comparison used RTC main at `86517cf6` and the same source
 with the retirement handoff, session workloads and Hsm 0.3.4 (package tree
-`fdaa2260236d3b5457da85b8e13227c8a6b4db10`). The lifecycle still owns
+`fdaa2260236d3b5457da85b8e13227c8a6b4db10`). RTC accepts Hsm from 0.3.4
+through later 0.x minor releases. The core, graph and science manifests
+record the exact Hsm tree used for verification. The lifecycle still owns
 the static transitions to Offline and Fault. Retirement reports Offline when
 it queues the successful Quit reply and publication effect. A failed or
 expired Quit, or a required owner loss during Quit, can report Fault.
