@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-12. The active scope is the non-actuating development RTC.
+Updated 2026-12-13. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -44,6 +44,16 @@ image with Hsm 0.3.4. [Dispatch verification](validation/session-owner-20261207/
 [Earlier design comparisons](EVIDENCE_INDEX.md)
 
 ### Shared RTC review
+
+Modes can export an existing scientific graph output through an independent
+telemetry queue for optional analysis. The cold exporter validates the graph
+port and its queue before sealing the application.
+See [graph configuration](architecture.md#shared-instrument-definition).
+The [private GPI2 comparison](validation/observation-spectra-20261213/README.md)
+found no missing commands in 2,048 measured frames per mode. The CPU plant
+ran at about 3.2 frames per second. Both clients now report stale spectra
+after three seconds without a new sample. A private queue test covered
+producer exit and restart. Sustained-rate testing remains open.
 
 Copper uses the shared finite simulator and the SPIDERS preview package has
 been removed. Acquisition lifecycle v1 accepts the numeric identity declared

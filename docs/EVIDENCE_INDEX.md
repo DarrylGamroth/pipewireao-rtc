@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Can an opt-in observation output feed GPI2 vibration spectra? | [Export, power, private CPU timing and live spectra](validation/observation-spectra-20261213/README.md) |
 | Can a stopped graph drain outstanding work during Reset? | [Control tests with a deterministic clock](../test/media_session_controls.jl) cover drain refusals, callback failures, stop identity, fresh tokens and deadline expiry. |
 | How quickly does the installed GPI2 RTC report Ready and complete Start, Stop and Quit after PR 71? | [External timings, native replies and retirement](validation/gpi2-installed-lifecycle-20261209/README.md) |
 | Which session dispatch paths load from a native package image? | [Retirement outcomes, first-call JIT and allocations](validation/session-owner-20261207/README.md#retirement-outcomes-and-package-image-dispatch) |

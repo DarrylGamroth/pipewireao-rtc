@@ -189,6 +189,55 @@ function graph_contract_context(application, declarations, prefix)
     return result
 end
 
+function advertise_observation_outputs!(session, core, declarations, contracts, queue_inputs)
+    isempty(declarations) && return nothing
+    analysis = PipeWireAORTC.Analysis
+    sources, sinks = Set{String}(), Set{String}()
+    playbacks = Dict{String,String}()
+    for declaration in get(core, "context.modules", ())
+        analysis.observation_queue!(sources, sinks, playbacks, declaration)
+    end
+    links = D.session_links(session)
+    rate = analysis.analysis_rate(get(session, "rate", nothing))
+    for (graph_name, names) in declarations
+        graphs = filter(graph -> graph["node.name"] == graph_name, get(session, "graphs", ()))
+        length(graphs) == 1 || throw(
+            ArgumentError("observation outputs require one declared session graph: $graph_name")
+        )
+        graph = only(graphs)
+        ports = Dict{String,Any}[port for port in graph["ports"]]
+        for name in names
+            any(port -> port["name"] == name, ports) &&
+                throw(ArgumentError("duplicate session observation port: $graph_name:$name"))
+            output = D.PortAddress(graph_name, name)
+            matches = filter(link -> link.output == output, links)
+            length(matches) == 1 ||
+                throw(ArgumentError("observation output $output requires one telemetry Link"))
+            link = only(matches)
+            link.input in queue_inputs && link.input.node in sinks &&
+                count(other -> other.input == link.input, links) == 1 &&
+                !any(other -> other.output.node == playbacks[link.input.node], links) || throw(
+                    ArgumentError(
+                        "observation output $output requires an exclusive capacity-one copy/drop-oldest telemetry queue",
+                    ),
+                )
+            contract = contracts[graph_name]["outputs"][name]
+            port = Dict{String,Any}(
+                "name" => name,
+                "direction" => "output",
+                "rate" => rate,
+                "layout" => "ROW_MAJOR",
+            )
+            for field in ("shape", "element-type", "schema")
+                port[field] = deepcopy(contract[field])
+            end
+            push!(ports, port)
+        end
+        graph["ports"] = ports
+    end
+    return nothing
+end
+
 # Session declarations may expose a subset of a prepared graph's ports, but
 # missing metadata comes from those exact ports. Explicit physical quantities must
 # agree even when shapes and element types match.
@@ -336,6 +385,7 @@ function prepare_session_configuration!(
     configurations = [],
     queue_inputs = D.PortAddress[],
     latest_outputs = Dict(),
+    observation_outputs = Dict(),
 )
     files = [map(("session", "core")) do field
         path = D.relative_asset(application, spec[field])
@@ -452,6 +502,13 @@ function prepare_session_configuration!(
             end
         end
     end
+    advertise_observation_outputs!(
+        first(files).document,
+        files[2].document,
+        observation_outputs,
+        get(context, "graphs", Dict()),
+        queue_inputs,
+    )
     # Resolve every document first so a bad reference cannot partly rewrite it.
     prepared = map(files) do entry
         document = graph_configuration_value(entry.document, context)

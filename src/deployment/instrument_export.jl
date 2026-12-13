@@ -664,7 +664,7 @@ function prepare(
                 application, something(configuration, "rtc/configuration.yaml")
             ),
         )
-        prepare_graph_configurations!(
+        observation_outputs = prepare_graph_configurations!(
             application,
             graph_configurations,
             relpath(instrument, application),
@@ -686,6 +686,7 @@ function prepare(
             configurations,
             queue_inputs,
             latest_outputs,
+            observation_outputs,
         )
         haskey(spec, "session-runtime") && ScienceExport.stage_rtc!(application)
         GraphStartup.stage!(application, spec["owners"])

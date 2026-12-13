@@ -1503,8 +1503,16 @@ mode select a generated controller graph while keeping native owner paths and
 the shared authored graph unchanged. Sources remain unchanged, destinations
 must be unique, and a distinct source cannot also be a graph destination.
 All graph declarations are checked before any are written.
-This field is consumed by the exporter and is not
-native deployment/runtime configuration. A node's `config` may use an object
+These declarations are consumed during export.
+
+A selected mode may add `observation-outputs` to a graph declaration. Each
+entry names a new boundary output and its existing internal `node:port`
+endpoint. The exporter adds the typed port to the session graph and requires
+one link to a `telemetry` queue template with capacity one, copy/drop-oldest
+policy and independent playback. The session uses its declared rate and the row-major boundary
+layout for that port. Optional analysis owners link to the playback side.
+
+A node's `config` may use an object
 containing only `$ref` with a plain JSON Pointer, for example
 `{ "$ref": "/instrument/wavefront_sensors/shwfs/layout/detector_shape" }`.
 References select typed values, not interpolated text or evaluated expressions;

@@ -75,6 +75,133 @@ const D = PipeWireAORTC.DeploymentConfiguration
     end
 end
 
+@testset "opt-in mode exports an existing output through a telemetry queue" begin
+    mktempdir() do application
+        mkpath(joinpath(application, "rtc"))
+        C.write_json(
+            joinpath(application, "instrument.json"),
+            Dict("deformable_mirrors" => Dict(), "wavefront_sensors" => Dict()),
+        )
+        schema = "pipewireao/controller-residual-error-f32/1"
+        graph = Dict(
+            "node.name" => "science",
+            "filter.graph" => Dict(
+                "nodes" => [
+                    Dict(
+                        "name" => name, "label" => "vector-offset-f32", "type" => "ndarray",
+                        "config" => Dict("extent" => 2, "schema" => schema),
+                    ) for name in ("reference", "correction")
+                ],
+                "inputs" => ["reference:requested"],
+                "links" => [
+                    Dict("output" => "reference:output", "input" => "correction:requested"),
+                ],
+                "outputs" => ["correction:output"],
+            ),
+        )
+        source = joinpath(application, "graph-template.conf")
+        destination = joinpath(application, "graph.conf")
+        C.write_json(source, graph)
+        C.write_json(destination, graph)
+        bytes = read(source)
+        baseline = Dict("path" => "graph.conf", "source" => "graph-template.conf")
+        tap = Dict("name" => "prefilter-residual", "endpoint" => "reference:output")
+        queue = Dict(
+            "template" => "telemetry",
+            "args" => Dict(
+                "node.name" => "residual-queue",
+                "playback.props" => Dict("media.name" => "residual"),
+            ),
+        )
+        route = Dict(
+            "output" => "science:prefilter-residual", "input" => "residual-queue-input:playback_1"
+        )
+        C.write_yaml(
+            joinpath(application, "rtc", "modes.yaml"),
+            Dict(
+                "default" => "standard",
+                "modes" => Dict(
+                    "standard" => Dict("application" => Dict("graph-configurations" => [baseline])),
+                    "spectrum" => Dict(
+                        "application" => Dict(
+                            "graph-configurations" => [
+                                merge(baseline, Dict("observation-outputs" => [tap])),
+                            ],
+                        ),
+                        "core" => Dict("context.modules" => [queue]),
+                        "session" => Dict("links" => [route]),
+                    ),
+                ),
+            ),
+        )
+        ordinary = E.selected_mode(application, Dict())["application"]["graph-configurations"]
+        @test isempty(E.prepare_graph_configurations!(application, ordinary, "instrument.json", PREFIX))
+        @test D.decode(destination, PREFIX) == graph
+
+        mode = E.selected_mode(application, Dict("mode" => "spectrum"))
+        declarations = mode["application"]["graph-configurations"]
+        observation_outputs =
+            E.prepare_graph_configurations!(application, declarations, "instrument.json", PREFIX)
+        @test observation_outputs == Dict("science" => ["prefilter-residual"])
+        expected_graph = deepcopy(graph)
+        expected_graph["filter.graph"]["outputs"] = ["correction:output", tap]
+        @test D.decode(destination, PREFIX) == expected_graph
+        @test read(source) == bytes
+
+        session = E.merge_configuration(
+            Dict(
+                "rate" => "2000/1",
+                "graphs" => [
+                    Dict("node.name" => "science", "ports" => [Dict("name" => "output", "direction" => "output")]),
+                ],
+            ),
+            mode["session"],
+        )
+        core = mode["core"]
+        queue_inputs = E.queue_templates!(core)
+        format = Dict("shape" => [2], "element-type" => "F32_LE", "schema" => schema)
+        contracts = Dict(
+            "science" => Dict(
+                "outputs" => Dict("output" => format, "prefilter-residual" => format),
+            ),
+        )
+        E.advertise_observation_outputs!(session, core, observation_outputs, contracts, queue_inputs)
+        E.validate_session_graph_contracts(session, contracts)
+        E.queue_sinks!(session, queue_inputs, D.session_links(session), Dict{String,String}())
+        ports = only(session["graphs"])["ports"]
+        @test ports[2] == Dict(
+            "name" => "prefilter-residual", "direction" => "output", "shape" => [2],
+            "element-type" => "F32_LE", "schema" => schema, "layout" => "ROW_MAJOR", "rate" => "2000/1",
+        )
+        @test only(only(session["sinks"])["ports"]) == merge(
+            ports[2], Dict("name" => "playback_1", "direction" => "input")
+        )
+
+        for invalid in (
+            [tap, tap],
+            [merge(tap, Dict("endpoint" => "correction:output"))],
+            [merge(tap, Dict("endpoint" => "reference"))],
+            [merge(tap, Dict("direction" => "output"))],
+        )
+            changed = [merge(baseline, Dict("observation-outputs" => invalid))]
+            @test_throws ArgumentError E.prepare_graph_configurations!(
+                application, changed, "instrument.json", PREFIX
+            )
+            @test D.decode(destination, PREFIX) == expected_graph
+        end
+        pop!(ports)
+        unsafe_core = deepcopy(core)
+        only(unsafe_core["context.modules"])["args"]["queue.storage"] = "retain"
+        @test_throws ArgumentError E.advertise_observation_outputs!(
+            session, unsafe_core, observation_outputs, contracts, queue_inputs
+        )
+        session["links"] = []
+        @test_throws ArgumentError E.advertise_observation_outputs!(
+            session, core, observation_outputs, contracts, queue_inputs
+        )
+    end
+end
+
 @testset "shared GUI palettes become independent application assets" begin
     mktempdir() do repository
         source = joinpath(repository, "instrument-a")
