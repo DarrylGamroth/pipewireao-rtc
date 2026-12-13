@@ -46,7 +46,7 @@ end
 
 function fixture(package, name, cpu, julia; composition)
     if composition
-        # The released PipeWire composition adapter has no frame observer for live priming.
+        # Exercise composition reattachment without enabling controller priming.
         independent_camera_configuration(package; closed = nothing)
         graph_files = ("composition.conf", "left.conf", "right.conf", "shared.conf")
         graph_environment = Dict("TMPDIR" => "/proc")
