@@ -286,14 +286,15 @@ const PREFIX = PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir
             centroid_context = PipeWireAORTC.InstrumentConfiguration.calibration_context(
                 C.read_yaml(joinpath(centroid_selected, "context.yaml")), centroid_selected
             )
-            @test E.prepare_graph_configurations!(
+            observation_outputs = E.prepare_graph_configurations!(
                 centroid_rebuilt,
                 [Dict("path" => path) for path in values(graphs)],
                 "instrument.json",
                 PREFIX;
                 configuration = "generated/calibration/rtc.yaml",
                 calibration = centroid_context,
-            ) === nothing
+            )
+            @test isempty(observation_outputs)
             executed_centroid = D.decode(
                 joinpath(centroid_rebuilt, graphs["llowfs"]), PREFIX
             )
