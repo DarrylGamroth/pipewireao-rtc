@@ -79,10 +79,10 @@ jobs:
         run: |
           plugin="$RUNNER_TEMP/ndarray-example"
           mkdir "$plugin"
-          # Public example from the source revision used to build PipeWireAO_jll 4.0.12.
+          # Public example from the source revision used to build PipeWireAO_jll 4.0.13.
           curl -fsSL --retry 3 -o "$plugin/plugin.c" \
-            https://raw.githubusercontent.com/DarrylGamroth/PipeWireAO/ed13443a9a0d407d1d41347b4509809dbcb9a7f9/spa/plugins/filter-graph/plugin_ndarray_example.c
-          echo "a4f86813214582bdd324e7cd269a852e030b7794d96c0a354550f92e40053445  $plugin/plugin.c" | sha256sum -c
+            https://raw.githubusercontent.com/DarrylGamroth/PipeWireAO/44409856d6d1322886fd9949cfb7fb9eb6e887ab/spa/plugins/filter-graph/plugin_ndarray_example.c
+          echo "e6992ec9392a65eeafbd05fbfc7b2dcb1caae7b41f6272dc824dd61e49d864fa  $plugin/plugin.c" | sha256sum -c
           sdk=$(julia --startup-file=no --project=test -e 'using PipeWireAO; print(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir)')
           touch "$plugin/config.h"
           cc -shared -fPIC -O2 -I"$plugin" -I"$sdk/include/spa-ao-0.2" "$plugin/plugin.c" -o "$plugin/ndarray-example.so" -pthread -lm

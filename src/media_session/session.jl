@@ -1001,8 +1001,6 @@ function Session(
     modules = [entry["name"] for entry in config["context.modules"]]
     modules == ["libpipewire-module-protocol-native", "libpipewire-module-client-node"] ||
         throw(ArgumentError("session configuration has unsupported context modules"))
-    isdefined(PipeWireAO, :iterate!) ||
-        throw(ArgumentError("MediaSession requires PipeWireAO's owner-thread iterate! API"))
     deployment = attachment === nothing ? SessionAdmission.installed_admission(file; clock) : attachment.deployment
     admission = deployment === nothing ? nothing : Admission(
         deployment, config["context.properties"]["remote.name"], false, false,
