@@ -128,10 +128,18 @@ end
                 first_attachment = G.prepare_persistent_graph(configuration, algorithms)
                 expected, identity = try
                     @test G.check_persistent_corrections(first_attachment, properties) === nothing
-                    # The pinned binding rejects the observation hook required by live priming.
-                    @test_throws "composition does not support single-frame ingress or observation" FilterGraphPipeWire.PipeWireNode(
-                        first_attachment; connect = false, frame_observer = Returns(nothing)
+                    @test_throws "composition does not support single-frame ingress" FilterGraphPipeWire.PipeWireNode(
+                        first_attachment; connect = false, ingress = (; var"left-image" = Base.identity)
                     )
+                    observer = Returns(nothing)
+                    node = FilterGraphPipeWire.PipeWireNode(
+                        first_attachment; connect = false, frame_observer = observer
+                    )
+                    try
+                        @test node.owner.frame_observer.callback === observer
+                    finally
+                        close(node)
+                    end
                     outputs = first_camera_outputs(first_attachment)
                     FilterGraphs.replace_properties!(first_attachment, first(properties) => true)
                     @test_throws ArgumentError G.check_persistent_corrections(first_attachment, properties)
