@@ -288,6 +288,66 @@ end
     runtime.token = typemax(Int64)
     @test_throws ArgumentError next_control_token!(runtime)
 end
+@testset "Only a stopped graph may retry a refused reset during drain" begin
+    handle = UInt64(1)
+    properties = Dict("pipewireao.reset-control.retry-on-drain" => "true")
+    graph(records) = Runtime(records; properties)
+    stopped = PipeWireAO.run_control_status(10, 0, :stopped)
+    running = PipeWireAO.run_control_status(10, 0, :running)
+    prior = PipeWireAO.reset_control_status(9, 0)
+    draining = PipeWireAO.reset_control_status(11, -Base.Libc.EAGAIN)
+    done = PipeWireAO.reset_control_status(12, 0)
+    runtime = graph([[stopped, prior], [stopped, draining], [stopped, draining], [stopped, done]])
+    receipt = node_operation!(runtime, job(runtime), handle, :reset)
+    @test receipt.token == 12 && receipt.result == 0
+    @test runtime.mutations == 2
+    request = Ref{PipeWireAO.ResetControlRequest}()
+    for (pod, token) in zip(runtime.submitted, (11, 12))
+        @test PipeWireAO.parse_reset_control_request!(request, pod) == 0
+        @test request[].token == token
+    end
+
+    # The old completion may remain visible after the retry. A timeout
+    # cannot authorize a third write or renew the original deadline.
+    runtime = graph([[stopped, prior], [stopped, draining]])
+    limited = (ticket = (deadline = now(runtime) + Int64(2_000_000),),)
+    @test_throws ControlClient.UnknownOutcome node_operation!(runtime, limited, handle, :reset)
+    @test runtime.mutations == 2
+
+    runtime = graph([
+        [stopped, prior],
+        [stopped, draining],
+        [stopped, PipeWireAO.reset_control_status(12, -Base.Libc.EAGAIN)],
+    ])
+    limited = (ticket = (deadline = now(runtime) + Int64(2_000_000),),)
+    @test_throws ControlClient.UnknownOutcome node_operation!(runtime, limited, handle, :reset)
+    @test runtime.mutations == 3
+
+    # Older owners can forward arbitrary callback errors, even after applying reset.
+    runtime = Runtime([[stopped, prior], [stopped, draining]])
+    @test_throws ArgumentError node_operation!(runtime, job(runtime), handle, :reset)
+    @test runtime.mutations == 1
+    for reply in (
+        [stopped, PipeWireAO.reset_control_status(11, -Base.Libc.EBUSY)],
+        [running, draining],
+        [PipeWireAO.run_control_status(12, 0, :stopped), draining],
+        [draining],
+        [stopped, PipeWireAO.reset_control_status(11, -Base.Libc.EINVAL)],
+        [stopped, PipeWireAO.reset_control_status(12, -Base.Libc.EAGAIN)],
+    )
+        runtime = graph([[stopped, prior], reply])
+        @test_throws ArgumentError node_operation!(runtime, job(runtime), handle, :reset)
+        @test runtime.mutations == 1
+    end
+    runtime = graph([[stopped, prior], [stopped, draining], [running, done]])
+    @test_throws ArgumentError node_operation!(runtime, job(runtime), handle, :reset)
+    @test runtime.mutations == 2
+    runtime = graph([
+        [stopped], [PipeWireAO.run_control_status(11, -Base.Libc.EAGAIN, :stopped)]
+    ])
+    @test_throws ArgumentError node_operation!(runtime, job(runtime), handle, :run, true)
+    @test runtime.mutations == 1
+end
 @testset "finite source operations return one correlated status" begin
     previous = source_control_snapshot(named_values(source_control_pod()), Int64(17))
     running = source_control_pod(; kind = SourceControl.RUN, token = Int64(1), running = true)

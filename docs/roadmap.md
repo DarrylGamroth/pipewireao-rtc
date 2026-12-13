@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-09. The active scope is the non-actuating development RTC.
+Updated 2026-12-12. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -11,6 +11,14 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 ## Current work
 
 ### RTC lifecycle and protocols
+
+An asynchronous graph can still be draining its last result after Stop.
+MediaSession retries a matching Reset refusal only if the owner advertises
+`pipewireao.reset-control.retry-on-drain=true` and reports `-EAGAIN` before
+any reset callback. The same acknowledged stop must remain visible. Each
+retry uses a new token within the original deadline. Other errors, including
+`-EBUSY` and unadvertised `-EAGAIN`, remain terminal.
+See the [control tests](../test/media_session_controls.jl).
 
 The single-owner lifecycle merged at `9e23f865`. The parent has five confirmed
 modes (Offline, Configuring, Ready, Running and Fault). Both startup paths

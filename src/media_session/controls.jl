@@ -849,10 +849,11 @@ function node_operation!(runtime, job, handle::UInt64, kind::Symbol, argument = 
             state,
         )
     end
-    records = control_records!(runtime, job, handle)
-    token = next_control_token!(runtime, records.maximum)
+    initial = control_records!(runtime, job, handle)
+    first_token = next_control_token!(runtime, initial.maximum)
+    token = Ref(first_token)
     deadline = control_deadline(runtime, job)
-    setparam!(runtime, job, handle, "Props", control_request(kind, token, state, nothing), deadline)
+    setparam!(runtime, job, handle, "Props", control_request(kind, token[], state, nothing), deadline)
     return await_condition!(runtime, job) do
         now(runtime) < deadline ||
             throw(ControlClient.UnknownOutcome("node operation expired"))
@@ -860,7 +861,24 @@ function node_operation!(runtime, job, handle::UInt64, kind::Symbol, argument = 
         records = control_records!(runtime, job, handle)
         now(runtime) < deadline ||
             throw(ControlClient.UnknownOutcome("node operation expired"))
-        matching_control_record(records, kind, token, state)
+        if token[] != first_token && records.run != initial.run
+            throw(ArgumentError("graph stop changed during reset retry"))
+        end
+        if kind === :reset && records.reset !== nothing &&
+            records.reset.token == token[] && records.reset.result == -Base.Libc.EAGAIN &&
+            property(runtime, handle, "pipewireao.reset-control.retry-on-drain") == "true"
+            # Stop can finish before the last asynchronous result drains.
+            # Only these owners reserve EAGAIN for refusal before any reset callback.
+            stopped = initial.run
+            stopped !== nothing && stopped.token > 0 && stopped.result == 0 &&
+            stopped.state == "stopped" && records.run == stopped ||
+                throw(ArgumentError("reset retry requires the same acknowledged stop"))
+            token[] = next_control_token!(runtime, records.maximum)
+            request = PipeWireAO.reset_control_request(token[])
+            setparam!(runtime, job, handle, "Props", request, deadline)
+            return nothing
+        end
+        matching_control_record(records, kind, token[], state)
     end
 end
 function source_control_operation!(
