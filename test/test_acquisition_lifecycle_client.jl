@@ -6,7 +6,7 @@ const Identity = Envelope.ControllerIdentity(UInt32(7), typemax(UInt64), Int64(1
 header(result = Int32(0); operation = UInt32(5)) =
     Envelope.ReplyHeader(Identity, Int64(42), Int64(19), operation, result)
 const Snapshot = Codec.Snapshot(
-    Codec.Classic, nothing, nothing, false, false, "initial", false, false, nothing
+    Codec.Instrument(1), nothing, nothing, false, false, "initial", false, false, nothing
 )
 
 function failure_text(f, reply)

@@ -39,17 +39,41 @@ end
     @test_throws ArgumentError S.lifecycle(completion(R.Ready; operation = UInt32(2)))
 end
 
-@testset "invalid listings never initiate native selection" begin
+session_record() = D.SessionRecord(
+    "Test session",
+    "01234567-89ab-cdef-0123-456789abcdef",
+    UInt32(getpid()),
+    Int64(1),
+    "/run/user/1000/absent",
+    "rtc.session",
+)
+
+@testset "Invalid listings never initiate native selection" begin
+    record = session_record()
     malformed = D.DiscoveryEntry(nothing, D.Malformed, "broken record")
     @test S.select_session(malformed; deadline_ns = Int64(0)).verification === D.Malformed
-    record = D.SessionRecord(
-        "Classic",
-        "01234567-89ab-cdef-0123-456789abcdef",
-        UInt32(getpid()),
-        Int64(1),
-        "/run/user/1000/absent",
-        "rtc.session",
+    retired = D.DiscoveryEntry(record, D.Replaced, "explicit new selection required")
+    @test S.select_session(retired; deadline_ns = Int64(0)) === retired
+    unverified = D.DiscoveryEntry(record, D.Unverified, "hint")
+    @test S.select_session(unverified; deadline_ns = Int64(0)).verification ===
+        D.Inaccessible
+end
+
+@testset "Selection checks its deadline" begin
+    record = session_record()
+    unverified = D.DiscoveryEntry(record, D.Unverified, "hint")
+    @test_throws TypeError S.select_session(unverified; deadline_ns = 1.0)
+    @test_throws OverflowError S.select_session(
+        record.session_id; clock = Clocks.CachedNanoClock(typemax(Int64))
     )
+end
+
+@testset "Invalid session ID" begin
+    @test_throws ArgumentError S.select_session("not-a-uuid")
+end
+
+@testset "Recovery inherits the verified session and token" begin
+    record = session_record()
     status = D.FreshSessionStatus(
         record.session_id,
         record.owner_pid,
@@ -68,22 +92,38 @@ end
     transport = recovery.SessionTransport(connection)
     @test recovery.transport_instance(transport) == status.incarnation
     @test recovery.transport_initial_token(transport) == status.query_token
-    retired = D.DiscoveryEntry(record, D.Replaced, "explicit new selection required")
-    @test S.select_session(retired; deadline_ns = Int64(0)) === retired
-    unverified = D.DiscoveryEntry(record, D.Unverified, "hint")
-    @test S.select_session(unverified; deadline_ns = Int64(0)).verification ===
-        D.Inaccessible
-    @test_throws TypeError S.select_session(unverified; deadline_ns = 1.0)
-    @test_throws ArgumentError S.select_session("not-a-uuid")
-    @test_throws OverflowError S.select_session(
-        record.session_id; clock = Clocks.CachedNanoClock(typemax(Int64))
-    )
+end
+
+@testset "Status command" begin
     @test S.parse_command(["status"]) isa S.RunnerCommand
+end
+
+@testset "Documented session client API" begin
     for name in
         (:select_session, :selected_status, :parse_command, :request!, :retryable_rejection)
         @test Base.ispublic(S, name)
         @test Docs.hasdoc(S, name)
     end
+end
+
+@testset "Retry only pre-dispatch refusals" begin
+    header(code) = E.ReplyHeader(Int64(10), Int32(-code))
+    for (code, message, retry) in (
+        (Base.Libc.EBUSY, "Session operation already pending", true),
+        (Base.Libc.ESTALE, "Session token already used or superseded", true),
+        (Base.Libc.EBUSY, "Calibration reservation conflict", false),
+        (Base.Libc.ESTALE, "Stale endpoint/controller incarnation", false),
+    )
+        failure = R.RunnerError("session", message)
+        refusal = R.Rejection(header(code), R.Running, failure)
+        @test S.retryable_rejection(refusal) == retry
+    end
+end
+
+@testset "A failed completion cannot be retried" begin
+    failure = R.RunnerError("session", "Session operation already pending")
+    header = E.ReplyHeader(Int64(10), Int32(-Base.Libc.EBUSY))
+    @test !S.retryable_rejection(R.Completion(header, R.Running, nothing, failure))
 end
 
 @testset "operator discovery never creates its registry" begin

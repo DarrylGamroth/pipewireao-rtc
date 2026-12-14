@@ -290,7 +290,7 @@ function run_stub_profile(socket, directory, daemon, profile, instrument, suffix
             deadline = deadline(2),
             check = check_worker,
         )
-        wrong_instrument = instrument === Codec.Classic ? Codec.Copper : Codec.Classic
+        wrong_instrument = Codec.Instrument(3)
         @test_throws Generic.UnknownOutcome Caller.connect(
             profile,
             socket,
@@ -468,7 +468,12 @@ end
             "calibration",
         )
         run_stub_profile(
-            socket, directory, daemon, Codec.CORRECTION_PROFILE, Codec.Copper, "correction"
+            socket,
+            directory,
+            daemon,
+            Codec.CORRECTION_PROFILE,
+            Codec.Instrument(2),
+            "correction",
         )
     end
 end

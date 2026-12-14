@@ -16,8 +16,6 @@ export CalibrationLifecycleProfile,
     Fault,
     Stopped,
     Instrument,
-    Classic,
-    Copper,
     AcquisitionCursor,
     Snapshot,
     LifecycleCommand,
@@ -56,8 +54,9 @@ valid_instrument_id(value::Integer) = !(value isa Bool) && 0 < value <= typemax(
 struct Instrument
     id::UInt32
     function Instrument(value::Integer)
-        valid_instrument_id(value) ||
-            throw(ArgumentError("acquisition instrument ID must be a positive UInt32 value"))
+        valid_instrument_id(value) || throw(
+            ArgumentError("acquisition instrument ID must be a positive UInt32 value")
+        )
         return new(UInt32(value))
     end
 end
@@ -65,24 +64,13 @@ end
 Base.UInt32(instrument::Instrument) = instrument.id
 Base.Int(instrument::Instrument) = Int(instrument.id)
 
-# Retain the published wire IDs and names of the original two declarations.
-const Classic = Instrument(1)
-const Copper = Instrument(2)
-const LEGACY_INSTRUMENT_NAMES = ("Classic", "Copper")
-Base.show(io::IO, instrument::Instrument) = print(
-    io, instrument.id <= length(LEGACY_INSTRUMENT_NAMES) ?
-        LEGACY_INSTRUMENT_NAMES[instrument.id] : instrument.id
-)
+Base.show(io::IO, instrument::Instrument) = print(io, instrument.id)
 
 declared_instrument(value; allow_wire_value = false) = nothing
 declared_instrument(value::Instrument; allow_wire_value = false) = value
 declared_instrument(value::Integer; allow_wire_value = false) =
     valid_instrument_id(value) ? Instrument(value) : nothing
 function declared_instrument(value::AbstractString; allow_wire_value = false)
-    for (id, name) in pairs(LEGACY_INSTRUMENT_NAMES)
-        (value == lowercase(name) || (allow_wire_value && value == name)) &&
-            return Instrument(id)
-    end
     allow_wire_value || return nothing
     id = tryparse(UInt32, value)
     return id !== nothing && id != 0 && string(id) == value ? Instrument(id) : nothing

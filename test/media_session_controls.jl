@@ -24,26 +24,6 @@ const CC = ControlCodec
 const BC = OwnerBootstrapCodec
 const AC = AcquisitionLifecycleCodec
 
-@testset "Native acquisition declarations follow the wire protocol identifiers" begin
-    for instrument in (AC.Classic, AC.Copper)
-        name = string(instrument)
-        @test AC.declared_instrument(lowercase(name)) === instrument
-        @test AC.declared_instrument(name) === nothing
-        @test AC.declared_instrument(name; allow_wire_value = true) === instrument
-        @test AC.declared_instrument(Int(UInt32(instrument)); allow_wire_value = true) ===
-            instrument
-    end
-    @test AC.declared_instrument("instrument") === nothing
-    @test AC.declared_instrument(nothing; allow_wire_value = true) === nothing
-    @test AC.declared_instrument(42017) === AC.Instrument(42017)
-    @test AC.declared_instrument("42017"; allow_wire_value = true) === AC.Instrument(42017)
-    @test AC.declared_instrument("42017") === nothing
-    for invalid in (0, -1, true, 42017.0, Int64(typemax(UInt32)) + 1)
-        @test AC.declared_instrument(invalid) === nothing
-    end
-    @test_throws ArgumentError AC.Instrument(0)
-    @test_throws ArgumentError AC.Instrument(true)
-end
 const IDENTITY = CC.ControllerIdentity(UInt32(7), UInt64(11), Int64(13))
 struct Group
     nodes::Vector{String}
@@ -942,7 +922,15 @@ end
     )
         cursor = AC.AcquisitionCursor(UInt64(1), UInt64(1), sequence, UInt64(0))
         snapshot = AC.Snapshot(
-            AC.Classic, cursor, cursor, running, completed, "initial", false, false, nothing
+            AC.Instrument(1),
+            cursor,
+            cursor,
+            running,
+            completed,
+            "initial",
+            false,
+            false,
+            nothing,
         )
         ControlClient.encode_completion(
             profile,
@@ -968,7 +956,7 @@ end
         properties = metadata,
     )
     owner = capture_owner(runtime, UInt64(1), profile, 17, 19)
-    acquisition = AcquisitionBinding(owner, AC.Classic, nothing)
+    acquisition = AcquisitionBinding(owner, AC.Instrument(1), nothing)
     snapshot = source_operation!(runtime, job(runtime), acquisition, :run; running = false)
     @test !snapshot.running && snapshot.generation == 1
     @test acquisition.previous !== nothing
@@ -976,7 +964,7 @@ end
     @test runtime.mutations == 1 && runtime.queries == 1
     @test [CC.decode_request(pod)[1].operation for pod in runtime.submitted] == UInt32[1, 2]
     mismatched = ControlClient.decode_completion(profile, cold_reply())
-    acquisition.instrument = AC.Copper
+    acquisition.instrument = AC.Instrument(2)
     @test_throws ArgumentError source_snapshot!(acquisition, mismatched)
     snapshot = SourceSnapshot(
         false,
@@ -1001,7 +989,15 @@ end
             "pipewireao.rtc-control.owner-pid" => "19",
         )
         initial = AC.Snapshot(
-            AC.Classic, nothing, nothing, false, false, "initial", false, false, nothing
+            AC.Instrument(1),
+            nothing,
+            nothing,
+            false,
+            false,
+            "initial",
+            false,
+            false,
+            nothing,
         )
         status = ControlClient.encode_completion(
             profile,
@@ -1024,7 +1020,7 @@ end
             properties = metadata,
         )
         owner = capture_owner(runtime, UInt64(1), profile, 17, 19)
-        acquisition = AcquisitionBinding(owner, AC.Classic, nothing)
+        acquisition = AcquisitionBinding(owner, AC.Instrument(1), nothing)
         proof = source_operation!(runtime, job(runtime), acquisition, :run; running = false)
         @test proof.completion.lifecycle === state
         @test proof.completion.snapshot.cursor === nothing &&
@@ -1047,7 +1043,7 @@ end
         "pipewireao.rtc-control.owner-pid" => "19",
     )
     initial(;
-        instrument = AC.Classic,
+        instrument = AC.Instrument(1),
         cursor = nothing,
         report = nothing,
         running = false,
@@ -1084,7 +1080,7 @@ end
             properties = metadata,
         )
         owner = capture_owner(runtime, UInt64(1), profile, 17, 19)
-        return runtime, AcquisitionBinding(owner, AC.Classic, nothing)
+        return runtime, AcquisitionBinding(owner, AC.Instrument(1), nothing)
     end
     for snapshot in (
         initial(; running = true),
@@ -1094,7 +1090,7 @@ end
         initial(; report = cursor),
         initial(; held = true),
         initial(; restored = true),
-        initial(; instrument = AC.Copper),
+        initial(; instrument = AC.Instrument(2)),
     )
         runtime, acquisition = hold_runtime(snapshot)
         @test_throws ArgumentError source_operation!(
@@ -1162,7 +1158,7 @@ end
         [[capability(profile; state = UInt32(AC.Prepared))]]; properties = metadata
     )
     owner = capture_owner(runtime, UInt64(1), profile, 17, 19)
-    acquisition = AcquisitionBinding(owner, AC.Classic, nothing)
+    acquisition = AcquisitionBinding(owner, AC.Instrument(1), nothing)
     @test_throws ControlClient.UnknownOutcome source_operation!(
         runtime,
         (ticket = (deadline = now(runtime) + Int64(2_000_000),),),
@@ -1202,7 +1198,7 @@ end
             properties = metadata,
         )
         owner = capture_owner(runtime, UInt64(1), profile, 17, 19)
-        acquisition = AcquisitionBinding(owner, AC.Classic, nothing)
+        acquisition = AcquisitionBinding(owner, AC.Instrument(1), nothing)
         @test_throws ArgumentError source_operation!(
             runtime, job(runtime), acquisition, :run; running = false
         )

@@ -71,8 +71,9 @@ after three seconds without a new sample. A private queue test covered
 producer exit and restart. Sustained-rate testing remains open.
 
 Copper uses the shared finite simulator and the SPIDERS preview package has
-been removed. Acquisition lifecycle v1 accepts the numeric identity declared
-by the source, and managed instrument runs use installed services. New
+been removed. Acquisition lifecycle v1 requires a
+[numeric source identity](ACQUISITION_LIFECYCLE_CONTROL.md) for every owner.
+Managed instrument runs use installed services. New
 instrument capabilities belong in the shared runtimes and their declared
 contracts. [Instrument boundary review](reviews/20261204-instrument-boundary/REVIEW.md)
 

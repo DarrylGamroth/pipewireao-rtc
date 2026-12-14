@@ -268,7 +268,9 @@ function Runtime()
     )
     cursor = Acquisition.AcquisitionCursor(UInt64(1), UInt64(1), UInt64(0), UInt64(0))
     runtime.bindings[UInt64(22)] = S.AcquisitionBinding(
-        owner(22, Acquisition.CALIBRATION_PROFILE, 2002, 121), Acquisition.Classic, cursor
+        owner(22, Acquisition.CALIBRATION_PROFILE, 2002, 121),
+        Acquisition.Instrument(1),
+        cursor,
     )
     runtime.bindings[UInt64(42)] = S.SourceControlBinding(
         UInt64(42), UInt32(2004), Int64(141), snapshot()

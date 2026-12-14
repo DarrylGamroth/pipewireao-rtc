@@ -188,10 +188,14 @@ function source_dump(; running = true, run_token = 4, snapshot_token = 5, sequen
     )
 end
 
-@testset "Fault harness source profiles and declared startup budget" begin
+@testset "Fault harness startup budget" begin
+    @test startup_budget(Dict()) == 430
+    @test startup_budget(Dict("startup-timeout-ms" => 900_000)) == 1030
+end
+
+@testset "Fault harness source profiles" begin
     aos = Dict(
         "source-owner" => "simulator",
-        "startup-timeout-ms" => 900_000,
         "owners" => [
             Dict(
                 "role" => "simulator",
@@ -201,9 +205,8 @@ end
         ],
     )
     @test qualification_source(aos)["control-node"] == "simulator-wfs"
-    @test startup_budget(aos) == 1030
-    @test startup_budget(Dict()) == 430
-    for instrument in ("classic", "copper", 42017)
+    @testset "Lifecycle source preserves the declared instrument ID" begin
+        instrument = 42017
         calibration = deepcopy(aos)
         calibration["owners"] = [Dict{String,Any}(
             "role" => "simulator",
@@ -211,6 +214,8 @@ end
             "instrument" => instrument,
         )]
         @test qualification_source(calibration)["instrument"] == instrument
+        only(calibration["owners"])["instrument"] = "unregistered"
+        @test_throws ErrorException qualification_source(calibration)
     end
     invalid = deepcopy(aos)
     invalid["owners"][1]["control-protocol"] = "unsupported/1"
