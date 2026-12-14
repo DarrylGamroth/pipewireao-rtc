@@ -53,6 +53,28 @@ readback(serial, requested, active, closed; token = UInt64(17)) =
     @test sm.serial == 0
 end
 
+@testset "Loop and release evidence require one to sixteen controllers" begin
+    for count in (0, 1, 2, 16, 17)
+        generations = ntuple(UInt64, count)
+        flags = ntuple(_ -> false, count)
+        loop = readback(1, generations, generations, flags)
+        release = R.ReleaseObservation(
+            Int64(801), UInt64(17), UInt64(2), UInt64(1), true, flags, true, true, true
+        )
+        valid = count in 1:16
+        for evidence in (loop, release)
+            expected = valid ? R.CoupledControllers{count}() : nothing
+            @test R.controller_scope(evidence) === expected
+            @test R.all_open(evidence) == valid
+            @test !R.all_closed(evidence)
+        end
+        @test R.generations_match(loop) == valid
+        if !valid
+            @test_throws ArgumentError R.Coordinator(Int64(801); controllers = count)
+        end
+    end
+end
+
 @testset "Coupled ordering is partial, including crossed and boundary generations" begin
     bound = (UInt64(4), UInt64(10))
     cases = (

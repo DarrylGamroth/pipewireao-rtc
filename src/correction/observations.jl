@@ -132,7 +132,8 @@ closed(observation::Union{AbstractLoopObservation,ReleaseObservation}) = observa
 
 Return SingleController or CoupledControllers{N} for valid evidence.
 
-Both requested and active generations and every closure component must have
+Coupled evidence requires one to sixteen controllers. Both requested and active
+generations and every closure component must have
 the declared representation. Return `nothing` for malformed evidence. This is
 representation validation, not a claim of freshness, adoption or coherence.
 """
@@ -142,12 +143,14 @@ controller_scope(observation::AbstractLoopObservation) = _controller_scope(
     closed(observation),
 )
 controller_scope(observation::ReleaseObservation) = _closure_scope(closed(observation))
+valid_controller_count(n::Integer) = 1 <= n <= 16
 _controller_scope(::UInt64, ::UInt64, ::Bool) = SingleController()
-_controller_scope(::NTuple{N,UInt64}, ::NTuple{N,UInt64}, ::NTuple{N,Bool}) where {N} =
-    CoupledControllers{N}()
+_controller_scope(::NTuple{N,UInt64}, ::NTuple{N,UInt64}, flags::NTuple{N,Bool}) where {N} =
+    _closure_scope(flags)
 _controller_scope(_, _, _) = nothing
 _closure_scope(::Bool) = SingleController()
-_closure_scope(::NTuple{N,Bool}) where {N} = CoupledControllers{N}()
+_closure_scope(::NTuple{N,Bool}) where {N} =
+    valid_controller_count(N) ? CoupledControllers{N}() : nothing
 _closure_scope(_) = nothing
 
 """

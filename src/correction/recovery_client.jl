@@ -103,7 +103,7 @@ end
 function validate_readbacks(
     ::CoupledControllers{N}, readbacks::NTuple{N,ControllerReadback{ControllerReadiness}}
 ) where {N}
-    1 <= N <= 16 || throw(ArgumentError("invalid recovery controller count"))
+    valid_controller_count(N) || throw(ArgumentError("invalid recovery controller count"))
     names = map(readback -> readback.name, readbacks)
     all(name -> occursin(r"^[a-zA-Z0-9_.-]{1,128}$", name), names) ||
         throw(ArgumentError("invalid recovery controller name"))
