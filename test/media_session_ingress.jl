@@ -608,9 +608,19 @@ end
         @test rejection(g).result == -Base.Libc.EBUSY
     end
     @test g.reservation == FACTS.identity
+    # An observer may claim the same token just before the owner releases.
+    actions = admit!(g, request(7, :groups; controller = peer))
+    observation = only(select_actions(I.DispatchRequest, actions)).ticket
+    I.complete!(g, observation, reply(observation))
+    I.take_actions!(g)
     admit!(g, reserve(7, false))
+    @test rejection(g).result == -Base.Libc.ESTALE
+    @test SessionCodec.decode_rejection(g.rejection).error.message ==
+        "Session token already used or superseded"
+    @test g.reservation == FACTS.identity
+    admit!(g, reserve(8, false))
     @test g.reservation === nothing
-    admit!(g, reserve(8, true))
+    admit!(g, reserve(9, true))
     I.controller_removed!(g, FACTS.identity.global_id, FACTS.identity.serial)
     @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == 1
     @test g.reservation === nothing

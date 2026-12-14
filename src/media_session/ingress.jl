@@ -299,7 +299,7 @@ function _candidate!(gate, pod, received::Int64)
     end
 end
 _group_operation(operation) = operation in (START_GROUP_OPERATION, STOP_GROUP_OPERATION)
-function _accept!(gate, ticket)
+function _check_request_order!(gate, ticket)
     if ticket.header.token <= gate.last_token
         _reject!(gate, ticket.header, -Base.Libc.ESTALE, "Session token already used or superseded")
         return false
@@ -310,6 +310,10 @@ function _accept!(gate, ticket)
         )
         return false
     end
+    return true
+end
+function _accept!(gate, ticket)
+    _check_request_order!(gate, ticket) || return false
     if gate.pending !== nothing
         gate.retired === nothing ||
             throw(ArgumentError("retired public request slot is occupied"))
@@ -414,11 +418,11 @@ const OBSERVATIONS = (
     PROPERTY_GENERATION_OPERATION, PARAMETER_GENERATION_OPERATION,
 )
 function _reservation!(gate, ticket)
+    _check_request_order!(gate, ticket) || return nothing
     _, properties = ticket.command.args
     value = get(properties, "calibration:reserved", nothing)
     if length(properties) != 1 || value === nothing || value.kind !== :bool ||
-        gate.lifecycle != RunnerCodec.Running || ticket.header.token <= gate.last_token ||
-        _now(gate) >= ticket.deadline
+        gate.lifecycle != RunnerCodec.Running
         _reject!(gate, ticket.header, -Base.Libc.EINVAL, "Invalid calibration reservation")
         return nothing
     end

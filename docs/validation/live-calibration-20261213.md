@@ -36,8 +36,13 @@ The focused tests in `test/` passed with the development package in a
 temporary registry. `media_session_ingress.jl` covers competing writers,
 release and loss of the controller. The Ready-state regression test
 originally produced no authority failure after Stop. It now requires
-the same failure as disconnection during acquisition. `media_session_controls.jl` checks
-native replies and correction policy. `control_endpoint.jl`,
+the same failure as disconnection during acquisition. In a second test,
+an observer took the token of a concurrent release. The gate initially
+returned `EINVAL`. It now returns `ESTALE` before dispatch, preserves the
+reservation and accepts a fresh release token from the owner.
+
+`media_session_controls.jl` checks native replies and correction policy.
+`control_endpoint.jl`,
 `control_endpoint_faults.jl` and `source_control_private_core.jl` use
 private cores for initial publication, fault injection and source receipts.
 These are software checks. Hardware and timing were outside their scope.
