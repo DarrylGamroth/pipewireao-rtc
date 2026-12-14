@@ -364,7 +364,8 @@ function _check!(gate)
         controller = admitted_controller(gate, owner.global_id)
         if controller === nothing || controller.identity != owner
             gate.reservation = nothing
-            if gate.lifecycle == RunnerCodec.Running && Hsm.current(gate) === :Open
+            if gate.lifecycle in (RunnerCodec.Running, RunnerCodec.Ready) &&
+                Hsm.current(gate) === :Open
                 _emit!(gate, AuthorityFailed("Calibration controller disappeared before release"))
             end
         end

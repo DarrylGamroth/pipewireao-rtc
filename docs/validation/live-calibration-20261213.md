@@ -10,8 +10,10 @@ its local configuration changes.
 Use one verified direct connection throughout the transaction. Set the
 Boolean `calibration:reserved` on `@session` to true while Running.
 Other controllers can read, stop or quit. The reservation follows the
-controller's admitted native identity. Losing the controller while
-Running faults the session.
+controller's admitted native identity. Losing that controller before
+release faults the session in Running or Ready. Stop holds the current
+offsets and simulator conditions. A new Start must not resume with an
+unconfirmed calibration state.
 
 For a lockstep source advertising `pipewireao.source-conditions.version=1`,
 select lab frames with the Boolean `calibration:lab` on `@source`.
@@ -32,7 +34,9 @@ returned one record of each kind. Strict owner admission remains in place.
 
 The focused tests in `test/` passed with the development package in a
 temporary registry. `media_session_ingress.jl` covers competing writers,
-release and loss of the controller. `media_session_controls.jl` checks
+release and loss of the controller. The Ready-state regression test
+originally produced no authority failure after Stop. It now requires
+the same failure as disconnection during acquisition. `media_session_controls.jl` checks
 native replies and correction policy. `control_endpoint.jl`,
 `control_endpoint_faults.jl` and `source_control_private_core.jl` use
 private cores for initial publication, fault injection and source receipts.

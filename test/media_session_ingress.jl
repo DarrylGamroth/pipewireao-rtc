@@ -615,6 +615,16 @@ end
     @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == 1
     @test g.reservation === nothing
 
+    # Stop holds the graph and source without resetting offsets or conditions.
+    # A disconnected owner cannot restore either before the next Start.
+    g, _ = gate()
+    I.state!(g, R.Running)
+    admit!(g, reserve(1, true))
+    I.state!(g, R.Ready)
+    I.controller_removed!(g, FACTS.identity.global_id, FACTS.identity.serial)
+    @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == 1
+    @test g.reservation === nothing
+
     for op in (:status, :groups, :session_stop, :quit)
         g, _ = gate()
         I.controllers!(g, [FACTS, other])
