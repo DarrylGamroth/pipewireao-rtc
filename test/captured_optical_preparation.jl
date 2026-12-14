@@ -135,8 +135,9 @@ end
             ),
         )
         actual = IC.prepare_external_pupil(path; target, chopping)
-        reference = IC.prepare_external_pupil(path; chopping)
-        # Retain the pre-optimization independent path as the numerical oracle.
+        # Seeded detector draws depend on the backend. Compare independent and
+        # shared propagation on the same device, then check noiseless CPU parity below.
+        reference = IC.prepare_external_pupil(path; target, chopping)
         reference = AlgorithmGraphs.PreparedExternalPupil(
             reference.graphs,
             reference.exposures,
