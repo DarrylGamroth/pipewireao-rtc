@@ -1,4 +1,4 @@
-"""Translate legacy runner argv and native typed results at the Julia boundary."""
+"""Parse runner arguments and render native results for the operator CLI."""
 module RunnerCommands
 
 using ..ControlCodec
@@ -151,75 +151,100 @@ function _scalar_json(value::RunnerScalar)
     return Dict("type" => String(kind), "value" => raw)
 end
 
-function _legacy(result::RunnerResult{O}, lifecycle::Lifecycle) where {O}
-    d = result.details
-    outcome = _outcome(result.outcome)
-    if O === :quit
-        return Dict(
-            "outcome" => outcome, "message" => "shutdown requested", "shutdown" => true
-        )
-    elseif O === :groups
-        return Dict(
-            "outcome" => outcome, "groups" => Dict(k => _group(v) for (k, v) in d.groups)
-        )
-    elseif O === :status
-        return Dict(
-            "outcome" => outcome,
-            "lifecycle_state" => _state(lifecycle),
-            "running" => d.running,
-            "owned_nodes" => d.owned_nodes,
-            "owned_links" => d.owned_links,
-            "discarded_buffers" => d.discarded_buffers,
-            "discarded_by_sink" => d.discarded_by_sink,
-        )
-    elseif O === :properties
-        return Dict(
-            "outcome" => outcome,
-            "graph" => d.graph,
-            "properties" => Dict(k => _scalar_json(v) for (k, v) in d.properties),
-        )
-    elseif O in (:property_generation, :parameter_generation)
-        return Dict(
-            "outcome" => outcome,
-            "graph" => d.graph,
-            "node" => d.node,
-            "requested" => d.requested,
-            "active" => d.active,
-        )
-    elseif O in (:stop_group, :start_group)
-        return Dict(
-            "outcome" => outcome,
-            "group" => d.group,
-            "requested" => _group(d.requested),
-            "observed" => (d.observed === nothing ? nothing : _group(d.observed)),
-        )
-    elseif O in (:session_stop, :session_start)
-        return Dict("outcome" => outcome, "session_state" => uppercase(_state(d.state)))
-    elseif O in (:source_ended, :reset)
-        return Dict("outcome" => outcome, "session_state" => _state(d.state))
-    elseif O === :properties_set
-        return Dict(
-            "outcome" => outcome,
-            "graph" => d.graph,
-            "active_adoption_observed" => d.active_adoption_observed,
-            "property_generations" => [
-                Dict("node" => g.node, "requested" => g.requested, "active" => g.active) for g in d.generations
-            ],
-        )
-    elseif O in (:parameter, :parameter_ndarray)
-        generation =
-            d.generation === nothing ? nothing :
-            Dict("requested" => d.generation[1], "active" => d.generation[2])
-        return Dict(
-            "outcome" => outcome,
-            "graph" => d.graph,
-            "parameter" => d.parameter,
-            "active_adoption_observed" => false,
-            "parameter_generations" => generation,
-        )
-    end
-    error("unhandled native runner result $O")
+function _render_result(result::RunnerResult{:quit}, ::Lifecycle)
+    return Dict(
+        "outcome" => _outcome(result.outcome), "message" => "shutdown requested", "shutdown" => true
+    )
 end
+
+function _render_result(result::RunnerResult{:groups}, ::Lifecycle)
+    d = result.details
+    return Dict(
+        "outcome" => _outcome(result.outcome), "groups" => Dict(k => _group(v) for (k, v) in d.groups)
+    )
+end
+
+function _render_result(result::RunnerResult{:status}, lifecycle::Lifecycle)
+    d = result.details
+    return Dict(
+        "outcome" => _outcome(result.outcome),
+        "lifecycle_state" => _state(lifecycle),
+        "running" => d.running,
+        "owned_nodes" => d.owned_nodes,
+        "owned_links" => d.owned_links,
+        "discarded_buffers" => d.discarded_buffers,
+        "discarded_by_sink" => d.discarded_by_sink,
+    )
+end
+
+function _render_result(result::RunnerResult{:properties}, ::Lifecycle)
+    d = result.details
+    return Dict(
+        "outcome" => _outcome(result.outcome),
+        "graph" => d.graph,
+        "properties" => Dict(k => _scalar_json(v) for (k, v) in d.properties),
+    )
+end
+
+function _render_result(result::Union{RunnerResult{:property_generation}, RunnerResult{:parameter_generation}}, ::Lifecycle)
+    d = result.details
+    return Dict(
+        "outcome" => _outcome(result.outcome),
+        "graph" => d.graph,
+        "node" => d.node,
+        "requested" => d.requested,
+        "active" => d.active,
+    )
+end
+
+function _render_result(result::Union{RunnerResult{:stop_group}, RunnerResult{:start_group}}, ::Lifecycle)
+    d = result.details
+    return Dict(
+        "outcome" => _outcome(result.outcome),
+        "group" => d.group,
+        "requested" => _group(d.requested),
+        "observed" => (d.observed === nothing ? nothing : _group(d.observed)),
+    )
+end
+
+function _render_result(result::Union{RunnerResult{:session_stop}, RunnerResult{:session_start}}, ::Lifecycle)
+    d = result.details
+    return Dict("outcome" => _outcome(result.outcome), "session_state" => uppercase(_state(d.state)))
+end
+
+function _render_result(result::Union{RunnerResult{:source_ended}, RunnerResult{:reset}}, ::Lifecycle)
+    d = result.details
+    return Dict("outcome" => _outcome(result.outcome), "session_state" => _state(d.state))
+end
+
+function _render_result(result::RunnerResult{:properties_set}, ::Lifecycle)
+    d = result.details
+    return Dict(
+        "outcome" => _outcome(result.outcome),
+        "graph" => d.graph,
+        "active_adoption_observed" => d.active_adoption_observed,
+        "property_generations" => [
+            Dict("node" => g.node, "requested" => g.requested, "active" => g.active) for g in d.generations
+        ],
+    )
+end
+
+function _render_result(result::Union{RunnerResult{:parameter}, RunnerResult{:parameter_ndarray}}, ::Lifecycle)
+    d = result.details
+    generation =
+        d.generation === nothing ? nothing :
+        Dict("requested" => d.generation[1], "active" => d.generation[2])
+    return Dict(
+        "outcome" => _outcome(result.outcome),
+        "graph" => d.graph,
+        "parameter" => d.parameter,
+        "active_adoption_observed" => false,
+        "parameter_generations" => generation,
+    )
+end
+
+_render_result(::RunnerResult{O}, ::Lifecycle) where {O} =
+    error("unhandled native runner result $O")
 
 function _response_identity(header, request_id)
     id = request_id === nothing ? string(header.token) : String(request_id)
@@ -259,7 +284,7 @@ function render(reply::Completion; request_id = nothing)
         "id" => id,
         "session_id" => session_id,
         "state" => _state(reply.lifecycle),
-        "result" => _legacy(reply.result, reply.lifecycle),
+        "result" => _render_result(reply.result, reply.lifecycle),
         "ok" => true,
         "error" => nothing,
     )

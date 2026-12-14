@@ -143,45 +143,8 @@ function prepare_feedback(
             prefix,
         )
     end
-    component_simulation = D.decode(
-        D.relative_asset(componentroot, "simulation.conf"), prefix
-    )
-    component_simulation["backend"] == selected_profile["backend"] &&
-    component_simulation["device"] == selected_profile["device"] || throw(
-        ArgumentError(
-            "component backend differs from selected feedback preparation profile"
-        ),
-    )
-    selected = D.relative_asset(
-        componentroot, document["calibration"] * "/calibration.yaml"
-    )
-    selection = Common.read_yaml(
-        D.relative_asset(componentroot, document["calibration"] * "/selection.yaml")
-    )
-    index = Common.read_yaml(selected)
-    get(index, "version", nothing) === 1 &&
-    get(index, "kind", nothing) == "optical-calibration-index" ||
-        throw(ArgumentError("feedback requires optical calibration index version 1"))
-    branches = index["branches"]
-    validate_feedback_branches(branches)
-    selection["calibration_index_sha256"] == Common.sha256_file(selected) &&
-    selection["calibration_identity"] == index["calibration_identity"] ||
-        throw(ArgumentError("component calibration selection mismatch"))
-    validate_selected_rtc(
-        componentroot, document["calibration"], selection, index, component_simulation
-    )
-    firstbranch = first(sort!(collect(keys(index["branches"]))))
-    Calibration = getfield(parentmodule(@__MODULE__), :InstrumentCalibration)
-    first_result = D.relative_asset(
-        componentroot, document["calibration"] * "/" * firstbranch * "/result.yaml"
-    )
-    bundle = Calibration.read_bundle(dirname(first_result))
-    bundle.report["status"] == "accepted" &&
-    bundle.report["built_application_calibration"] === true || throw(
-        ArgumentError(
-            "feedback composition requires an accepted built-application calibration"
-        ),
-    )
+    inputs = load_feedback_calibration(componentroot, document, selected_profile, prefix)
+    (; selection, index, bundle) = inputs
     receiver = document["receiver"]
     fields = Set([
         "owner",
@@ -219,90 +182,9 @@ function prepare_feedback(
                 "calibration upstream prescription differs from receiving application"
             ),
         )
-    for (name, entry) in index["branches"]
-        reportpath = D.relative_asset(
-            componentroot, document["calibration"] * "/" * entry["path"] * "/result.yaml"
-        )
-        Common.sha256_file(reportpath) == entry["result_sha256"] ||
-            throw(ArgumentError("indexed branch result hash mismatch"))
-        branch = Calibration.read_bundle(dirname(reportpath))
-        report = branch.report
-        validate_chopped_calibration(report, component_simulation)
-        report["status"] == "accepted" &&
-        get(report, "built_application_calibration", false) === true &&
-        get(report, "diagnostic", true) === false &&
-        get(report, "deployable", false) === true &&
-        get(get(report, "held_out", Dict()), "accepted", false) === true &&
-        report["calibration_identity"] == index["calibration_identity"] &&
-        report["branch"] == name &&
-        report["upstream_prescription_identity"] == upstream["prescription_identity"] &&
-        report["branches"][name]["accepted"] === true || throw(
-            ArgumentError(
-                "selected branch is not a deployable accepted matched calibration"
-            ),
-        )
-        for (key, descriptor) in index["physical_projection"]
-            report["artifact_sha256"][key*".fits"] == descriptor["sha256"] || throw(
-                ArgumentError("selected branches differ from shared physical calibration"),
-            )
-        end
-        report["upstream_reference"] == bundle.report["upstream_reference"] || throw(
-            ArgumentError("selected branches do not share the same calibrated frontend")
-        )
-    end
+    validate_feedback_calibration(componentroot, document, inputs, upstream)
     reference = bundle.report["upstream_reference"]
-    validate_reference_backend(reference, upstream)
-    executed = InstrumentConfiguration.load_simulation(
-        D.relative_asset(mainroot, upstream["plant"]["definition"])
-    )
-    effective = InstrumentConfiguration.settings(
-        executed, get(upstream["plant"], "settings", Dict())
-    )
-    InstrumentDefinition.scientific_identity(
-        InstrumentConfiguration.canonical(effective)
-    ) == reference["effective_settings_identity"] || throw(
-        ArgumentError(
-            "receiving effective simulation settings differ from reference calibration"
-        ),
-    )
-    get(effective, "adc", Dict()) == reference["adc_settings"] ||
-        throw(ArgumentError("receiving ADC settings differ from reference calibration"))
-    execution_graph = get(upstream["plant"], "graph", "production")
-    execution_graph == reference["execution_graph"] ||
-        throw(ArgumentError("receiving simulator graph selection differs from calibration"))
-    if InstrumentConfiguration.graph_requires_proper(
-        executed, effective; simulation_graph = execution_graph
-    )
-        Base.require(Main, :AdaptiveOpticsSim)
-        Base.require(Main, :AdaptiveOpticsSimPipeWireHIL)
-        Base.require(Main, :Proper)
-    end
-    for (key, keywords) in (
-        ("execution_graph_identity", (; simulation_graph = execution_graph)),
-        ("calibration_graph_identity", (; calibration = true)),
-    )
-        graph = Base.invokelatest(
-            InstrumentConfiguration.graph_document, executed, effective; keywords...
-        )
-        InstrumentDefinition.scientific_identity(
-            InstrumentConfiguration.canonical(graph)
-        ) == reference[key] || throw(
-            ArgumentError("receiving simulator graph differs from reference calibration"),
-        )
-    end
-    reference["source_graph_sha256"] ==
-    Common.sha256_file(D.relative_asset(mainroot, receiver["graph"])) ||
-        throw(ArgumentError("calibration reference frontend differs from receiving graph"))
-    parameters = D.decode(D.relative_asset(mainroot, receiver["parameters"]), prefix)
-    for (name, hash) in
-        merge(reference["parameter_sha256"], reference["baseline_parameter_sha256"])
-        row = only(filter(row -> row["port"] == name, parameters["parameters"]))
-        Common.sha256_file(
-            D.relative_asset(
-                mainroot, normpath(joinpath(dirname(receiver["parameters"]), row["path"]))
-            ),
-        ) == hash || throw(ArgumentError("receiving reference parameter changed: $name"))
-    end
+    parameters = verify_feedback_receiver(mainroot, receiver, upstream, reference, prefix)
     physical = InstrumentConfiguration.json_value(
         InstrumentConfiguration.physical_definition(rtc.instrument)
     )
@@ -479,6 +361,154 @@ function prepare_feedback(
             ],
         ) for branch in values(contract["branches"])
     ]
+    return publish_feedback(
+        mainroot, componentroot, destination;
+        recipe, profilepath, document, receiver, graph, parameters, contract,
+        paced, role, argv, sinks, prefix,
+    )
+end
+
+function load_feedback_calibration(componentroot, document, selected_profile, prefix)
+    component_simulation = D.decode(
+        D.relative_asset(componentroot, "simulation.conf"), prefix
+    )
+    component_simulation["backend"] == selected_profile["backend"] &&
+    component_simulation["device"] == selected_profile["device"] || throw(
+        ArgumentError(
+            "component backend differs from selected feedback preparation profile"
+        ),
+    )
+    selected = D.relative_asset(
+        componentroot, document["calibration"] * "/calibration.yaml"
+    )
+    selection = Common.read_yaml(
+        D.relative_asset(componentroot, document["calibration"] * "/selection.yaml")
+    )
+    index = Common.read_yaml(selected)
+    get(index, "version", nothing) === 1 &&
+    get(index, "kind", nothing) == "optical-calibration-index" ||
+        throw(ArgumentError("feedback requires optical calibration index version 1"))
+    branches = index["branches"]
+    validate_feedback_branches(branches)
+    selection["calibration_index_sha256"] == Common.sha256_file(selected) &&
+    selection["calibration_identity"] == index["calibration_identity"] ||
+        throw(ArgumentError("component calibration selection mismatch"))
+    validate_selected_rtc(
+        componentroot, document["calibration"], selection, index, component_simulation
+    )
+    firstbranch = first(sort!(collect(keys(index["branches"]))))
+    Calibration = getfield(parentmodule(@__MODULE__), :InstrumentCalibration)
+    first_result = D.relative_asset(
+        componentroot, document["calibration"] * "/" * firstbranch * "/result.yaml"
+    )
+    bundle = Calibration.read_bundle(dirname(first_result))
+    bundle.report["status"] == "accepted" &&
+    bundle.report["built_application_calibration"] === true || throw(
+        ArgumentError(
+            "feedback composition requires an accepted built-application calibration"
+        ),
+    )
+    return (; component_simulation, selection, index, bundle)
+end
+
+function validate_feedback_calibration(componentroot, document, inputs, upstream)
+    (; component_simulation, index, bundle) = inputs
+    Calibration = getfield(parentmodule(@__MODULE__), :InstrumentCalibration)
+    for (name, entry) in index["branches"]
+        reportpath = D.relative_asset(
+            componentroot, document["calibration"] * "/" * entry["path"] * "/result.yaml"
+        )
+        Common.sha256_file(reportpath) == entry["result_sha256"] ||
+            throw(ArgumentError("indexed branch result hash mismatch"))
+        branch = Calibration.read_bundle(dirname(reportpath))
+        report = branch.report
+        validate_chopped_calibration(report, component_simulation)
+        report["status"] == "accepted" &&
+        get(report, "built_application_calibration", false) === true &&
+        get(report, "diagnostic", true) === false &&
+        get(report, "deployable", false) === true &&
+        get(get(report, "held_out", Dict()), "accepted", false) === true &&
+        report["calibration_identity"] == index["calibration_identity"] &&
+        report["branch"] == name &&
+        report["upstream_prescription_identity"] == upstream["prescription_identity"] &&
+        report["branches"][name]["accepted"] === true || throw(
+            ArgumentError(
+                "selected branch is not a deployable accepted matched calibration"
+            ),
+        )
+        for (key, descriptor) in index["physical_projection"]
+            report["artifact_sha256"][key*".fits"] == descriptor["sha256"] || throw(
+                ArgumentError("selected branches differ from shared physical calibration"),
+            )
+        end
+        report["upstream_reference"] == bundle.report["upstream_reference"] || throw(
+            ArgumentError("selected branches do not share the same calibrated frontend")
+        )
+    end
+    return nothing
+end
+
+function verify_feedback_receiver(mainroot, receiver, upstream, reference, prefix)
+    validate_reference_backend(reference, upstream)
+    executed = InstrumentConfiguration.load_simulation(
+        D.relative_asset(mainroot, upstream["plant"]["definition"])
+    )
+    effective = InstrumentConfiguration.settings(
+        executed, get(upstream["plant"], "settings", Dict())
+    )
+    InstrumentDefinition.scientific_identity(
+        InstrumentConfiguration.canonical(effective)
+    ) == reference["effective_settings_identity"] || throw(
+        ArgumentError(
+            "receiving effective simulation settings differ from reference calibration"
+        ),
+    )
+    get(effective, "adc", Dict()) == reference["adc_settings"] ||
+        throw(ArgumentError("receiving ADC settings differ from reference calibration"))
+    execution_graph = get(upstream["plant"], "graph", "production")
+    execution_graph == reference["execution_graph"] ||
+        throw(ArgumentError("receiving simulator graph selection differs from calibration"))
+    if InstrumentConfiguration.graph_requires_proper(
+        executed, effective; simulation_graph = execution_graph
+    )
+        Base.require(Main, :AdaptiveOpticsSim)
+        Base.require(Main, :AdaptiveOpticsSimPipeWireHIL)
+        Base.require(Main, :Proper)
+    end
+    for (key, keywords) in (
+        ("execution_graph_identity", (; simulation_graph = execution_graph)),
+        ("calibration_graph_identity", (; calibration = true)),
+    )
+        graph = Base.invokelatest(
+            InstrumentConfiguration.graph_document, executed, effective; keywords...
+        )
+        InstrumentDefinition.scientific_identity(
+            InstrumentConfiguration.canonical(graph)
+        ) == reference[key] || throw(
+            ArgumentError("receiving simulator graph differs from reference calibration"),
+        )
+    end
+    reference["source_graph_sha256"] ==
+    Common.sha256_file(D.relative_asset(mainroot, receiver["graph"])) ||
+        throw(ArgumentError("calibration reference frontend differs from receiving graph"))
+    parameters = D.decode(D.relative_asset(mainroot, receiver["parameters"]), prefix)
+    for (name, hash) in
+        merge(reference["parameter_sha256"], reference["baseline_parameter_sha256"])
+        row = only(filter(row -> row["port"] == name, parameters["parameters"]))
+        Common.sha256_file(
+            D.relative_asset(
+                mainroot, normpath(joinpath(dirname(receiver["parameters"]), row["path"]))
+            ),
+        ) == hash || throw(ArgumentError("receiving reference parameter changed: $name"))
+    end
+    return parameters
+end
+
+function publish_feedback(
+    mainroot, componentroot, destination;
+    recipe, profilepath, document, receiver, graph, parameters, contract,
+    paced, role, argv, sinks, prefix,
+)
     output = checked_path(destination)
     !ispath(output) || throw(ArgumentError("feedback output must be fresh"))
     mkpath(dirname(output))
@@ -511,7 +541,7 @@ function prepare_feedback(
             mainroot,
             componentroot,
             joinpath(temporary, "application");
-            namespace,
+            namespace = document["namespace"],
             roles = document["roles"],
             links = document["links"],
             overrides,
