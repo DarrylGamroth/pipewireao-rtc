@@ -110,7 +110,10 @@ end
 
 function shutdown_hook_properties(args, invocation; deadline, clock)
     values = S.properties(
-        args.unit; extra = "ControlPID,SubState," * SessionLaunch.LIFETIME_PROPERTIES, deadline, clock
+        args.unit;
+        extra = "ControlPID,SubState," * SessionLaunch.LIFETIME_PROPERTIES,
+        deadline,
+        clock,
     )
     values["LoadState"] == "loaded" &&
     values["ActiveState"] == "deactivating" &&
@@ -147,14 +150,16 @@ function stop_invocation!(args, invocation, previous, deadline, trace, clock)
     if values["MainPID"] == "0"
         if direct
             record = _direct_stop_record(args, invocation; missing_ok = true)
-            record === nothing || retire_record!(record, get(record, "discovery_locator", nothing))
+            record === nothing ||
+                retire_record!(record, get(record, "discovery_locator", nothing))
         end
         return (outcome = :main_already_gone, process_exit_at = Clocks.time_nanos(clock))
     end
     runtime = direct ? args.runtime_root : joinpath(args.runtime_root, invocation)
     ledger = joinpath(runtime, "launch.json")
-    record = direct ? _direct_stop_record(args, invocation) :
-             C.read_json(ledger; maximum = 1024 * 1024)
+    record =
+        direct ? _direct_stop_record(args, invocation) :
+        C.read_json(ledger; maximum = 1024 * 1024)
     SessionLaunch.validate_ledger(record)
     pid = tryparse(Int, values["MainPID"])
     ticks = UInt64(record["session_start_ticks"])
@@ -169,8 +174,9 @@ function stop_invocation!(args, invocation, previous, deadline, trace, clock)
         throw(ArgumentError("RTC MainPID left its session cgroup before stop"))
     binding = get(record, "session_process", nothing)
     if direct || (binding !== nothing && haskey(binding, "sysimage"))
-        config = direct ? joinpath(record["admission"]["package"], "systemd", "rtc.conf") :
-                 joinpath(runtime, "rtc", "rtc.conf")
+        config =
+            direct ? joinpath(record["admission"]["package"], "systemd", "rtc.conf") :
+            joinpath(runtime, "rtc", "rtc.conf")
         record["config"] == binding["config"] == config ||
             throw(ArgumentError("native stop configuration differs from the prepared RTC"))
         D.verify_session_process(pid, binding)
@@ -238,7 +244,7 @@ function stop_invocation!(args, invocation, previous, deadline, trace, clock)
         # Require a fresh MainPID=0 proof on the next pass; PID reuse still faults.
         current_ticks = S.maybe_start_ticks(pid)
         current_ticks === nothing ||
-        current_ticks == ticks ||
+            current_ticks == ticks ||
             throw(ArgumentError("RTC PID was reused after native Quit"))
         sleep(min(Int64(5_000_000), Base.checked_sub(deadline, sampled)) / 1.0e9)
     end
@@ -342,7 +348,9 @@ function export_definitions(args, destination; output = stdout)
     script = joinpath(PipeWireAORTC.package_root(), "scripts", "export_instrument.jl")
     julia = Base.julia_cmd().exec[1]
     command = `$julia --startup-file=no --project=$environment $script $(args.instrument) $destination $(args.profile) $(args.host)`
-    loader = haskey(args, :site_runtime) ? SessionInstall.site_loader_environment(julia) : Dict("JULIA_LOAD_PATH" => "@:@stdlib")
+    loader =
+        haskey(args, :site_runtime) ? SessionInstall.site_loader_environment(julia) :
+        Dict("JULIA_LOAD_PATH" => "@:@stdlib")
     loader["PIPEWIREAO_PREFIX"] = abspath(args.pipewire_prefix)
     run(pipeline(addenv(command, loader); stdout = output))
     return nothing
@@ -384,28 +392,44 @@ function main(argv = ARGS)
         isempty(rest) || throw(ArgumentError("help takes no arguments"))
         print(OPERATOR_HELP)
     elseif command == "select-runtime"
-        args = C.cli_arguments(rest; required = ["site-runtime", "environment"], repeats = ["qualify-installation"])
+        args = C.cli_arguments(
+            rest;
+            required = ["site-runtime", "environment"],
+            repeats = ["qualify-installation"],
+        )
         installations = get(args, :qualify_installation, String[])
         function prepare(project)
             SessionInstall.prepare_site_runtime(project)
             for installation in installations
-                SessionInstall.qualify_installation!(installation, args.site_runtime, project)
+                SessionInstall.qualify_installation!(
+                    installation, args.site_runtime, project
+                )
             end
         end
-        println(PipeWireAORTC.SiteRuntime.select!(args.site_runtime, args.environment; prepare))
+        println(
+            PipeWireAORTC.SiteRuntime.select!(args.site_runtime, args.environment; prepare)
+        )
     elseif command == "export"
         args = C.cli_arguments(rest; required = [DEPLOY_OPTIONS; "environment"])
         export_definitions(args, args.destination)
     elseif command == "deploy"
-        args = SessionInstall.install_arguments(rest; required = DEPLOY_OPTIONS, allowed = ["environment"])
+        args = SessionInstall.install_arguments(
+            rest; required = DEPLOY_OPTIONS, allowed = ["environment"]
+        )
         haskey(args, :environment) != haskey(args, :site_runtime) ||
             throw(ArgumentError("deploy requires one of --site-runtime or --environment"))
-        environment = haskey(args, :site_runtime) ? PipeWireAORTC.SiteRuntime.selected(args.site_runtime) : args.environment
+        environment =
+            haskey(args, :site_runtime) ?
+            PipeWireAORTC.SiteRuntime.selected(args.site_runtime) : args.environment
         installed = mktempdir() do staging
             package = joinpath(staging, "application")
             export_definitions((; args..., environment), package; output = devnull)
-            return SessionInstall.install((; args..., package, site_project = environment,
-                instrument_project = isfile(joinpath(args.instrument, "Project.toml"))))
+            return SessionInstall.install((;
+                args...,
+                package,
+                site_project = environment,
+                instrument_project = isfile(joinpath(args.instrument, "Project.toml")),
+            ))
         end
         println(installed)
     elseif command == "install"
@@ -413,7 +437,9 @@ function main(argv = ARGS)
     elseif command == "prepare"
         SessionLaunch.main(argv; render!, validate_profile = require_node_owners)
     elseif command == "stop"
-        args = C.cli_arguments(rest; required = ["unit", "runtime-root"], flags = ["direct"])
+        args = C.cli_arguments(
+            rest; required = ["unit", "runtime-root"], flags = ["direct"]
+        )
         stop!(args)
     elseif command == "retire-direct"
         args = C.cli_arguments(rest; required = ["unit", "runtime-root"])
@@ -476,7 +502,9 @@ end
             String,
         ),
     )
-    precompile(stop!, (NamedTuple{(:unit, :runtime_root, :direct),Tuple{String,String,Bool}},))
+    precompile(
+        stop!, (NamedTuple{(:unit, :runtime_root, :direct),Tuple{String,String,Bool}},)
+    )
     precompile(
         Core.kwcall,
         (
@@ -500,7 +528,12 @@ end
     )
     precompile(
         Core.kwcall,
-        (NamedTuple{(:atomic,),Tuple{Bool}}, typeof(C.write_json), String, Dict{String,Any}),
+        (
+            NamedTuple{(:atomic,),Tuple{Bool}},
+            typeof(C.write_json),
+            String,
+            Dict{String,Any},
+        ),
     )
 end
 
@@ -520,12 +553,14 @@ end
 @compile_workload begin
     config = Dict{String,Any}(
         "context.properties" => Dict{String,Any}(
-            "library.use-fallback" => false, "remote.name" => "/run/rtc/core",
+            "library.use-fallback" => false, "remote.name" => "/run/rtc/core"
         ),
         "context.modules" => Any[Dict("name" => "libpipewire-module-protocol-native")],
         "pipewireao.session" => Dict{String,Any}(
             "session" => Dict{String,Any}(
-                "links" => Any[Dict("output" => "source:pixels", "input" => "graph:pixels")],
+                "links" => Any[Dict(
+                    "output" => "source:pixels", "input" => "graph:pixels"
+                )],
             ),
             "node.pids" => Dict("source" => 42, "graph" => 43),
             "core.owner" => Dict("pid" => 41, "nodes" => String[]),
@@ -533,7 +568,9 @@ end
             "startup.timeout-ms" => 300000,
         ),
     )
-    PipeWireAORTC.ScienceExport.spa_config_payload(config, "Generated RTC session configuration.")
+    PipeWireAORTC.ScienceExport.spa_config_payload(
+        config, "Generated RTC session configuration."
+    )
 end
 
 end # module

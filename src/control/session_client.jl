@@ -13,7 +13,8 @@ import ..RunnerCommands
 using ..SessionCodec: RunnerCommand, Completion, Rejection
 
 export Connection, select_session, request!, lifecycle, render_direct
-public selected_status, parse_command, RunnerCommand, Completion, Rejection, retryable_rejection
+public selected_status,
+    parse_command, RunnerCommand, Completion, Rejection, retryable_rejection
 
 const Discovery = SessionDiscovery
 const Runner = RunnerCodec
@@ -157,7 +158,10 @@ Use an absolute monotonic deadline in nanoseconds. An unknown outcome does
 not authorize resubmission.
 """
 function request!(
-    connection::Connection, command::RunnerCommand; deadline_ns::Int64, check = ControlClient.NO_CHECK
+    connection::Connection,
+    command::RunnerCommand;
+    deadline_ns::Int64,
+    check = ControlClient.NO_CHECK,
 )
     return ControlClient.request!(connection.client, command; deadline = deadline_ns, check)
 end
@@ -172,10 +176,13 @@ retry these refusals. A completion never proves a pre-dispatch refusal.
 retryable_rejection(::Completion) = false
 function retryable_rejection(reply::Rejection)
     reply.lifecycle == Runner.Running && reply.error.field == "session" || return false
-    return (reply.header.result == -Base.Libc.EBUSY &&
-            reply.error.message == "Session operation already pending") ||
-           (reply.header.result == -Base.Libc.ESTALE &&
-            reply.error.message == "Session token already used or superseded")
+    return (
+        reply.header.result == -Base.Libc.EBUSY &&
+        reply.error.message == "Session operation already pending"
+    ) || (
+        reply.header.result == -Base.Libc.ESTALE &&
+        reply.error.message == "Session token already used or superseded"
+    )
 end
 
 """

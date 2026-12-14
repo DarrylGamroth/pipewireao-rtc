@@ -17,10 +17,12 @@ function startup_phase(f, owner, phase)
     started = time_ns()
     try
         result = @timed f()
-        @info "Startup phase completed" owner phase wall_seconds=result.time compile_seconds=result.compile_time
+        @info "Startup phase completed" owner phase wall_seconds = result.time compile_seconds =
+            result.compile_time
         return result.value
     catch
-        @info "Startup phase interrupted" owner phase wall_seconds=(time_ns() - started) / 1e9
+        @info "Startup phase interrupted" owner phase wall_seconds =
+            (time_ns() - started) / 1e9
         rethrow()
     end
 end
@@ -44,8 +46,9 @@ function startup_process_cpu_ns()
     Sys.islinux() || return nothing
     clock_process_cputime_id = Cint(2)
     time = Ref{NTuple{2,Clong}}()
-    ccall(:clock_gettime, Cint, (Cint, Ref{NTuple{2,Clong}}),
-        clock_process_cputime_id, time) == 0 || return nothing
+    ccall(
+        :clock_gettime, Cint, (Cint, Ref{NTuple{2,Clong}}), clock_process_cputime_id, time
+    ) == 0 || return nothing
     seconds, nanoseconds = time[]
     return Int64(seconds) * 1_000_000_000 + nanoseconds
 end
@@ -69,7 +72,9 @@ function startup_counters()
     process_cpu_ns = startup_process_cpu_ns()
     thread_id = Sys.islinux() ? ccall(:gettid, Cint, ()) : nothing
     thread_runqueue_ns = startup_thread_runqueue_ns(thread_id)
-    return StartupCounters(wall_ns, compile_ns, process_cpu_ns, thread_id, thread_runqueue_ns)
+    return StartupCounters(
+        wall_ns, compile_ns, process_cpu_ns, thread_id, thread_runqueue_ns
+    )
 end
 
 startup_phase_start!(::Nothing, phase) = nothing
@@ -102,7 +107,8 @@ function startup_phase_end!(timing::StartupTiming; interrupted = false)
     process_cpu_seconds = startup_seconds(start.process_cpu_ns, stop.process_cpu_ns)
     thread_id = start.thread_id
     thread_end_id = stop.thread_id
-    thread_runqueue_seconds = thread_id == thread_end_id ?
+    thread_runqueue_seconds =
+        thread_id == thread_end_id ?
         startup_seconds(start.thread_runqueue_ns, stop.thread_runqueue_ns) : nothing
     message = interrupted ? "Startup phase interrupted" : "Startup phase completed"
     @info message owner phase wall_seconds compile_seconds process_cpu_seconds thread_runqueue_seconds thread_id thread_end_id
@@ -111,7 +117,7 @@ end
 
 startup_phase_skipped(::Nothing, phase, reason) = nothing
 function startup_phase_skipped(timing::StartupTiming, phase, reason)
-    @info "Startup phase skipped" owner=timing.owner phase reason
+    @info "Startup phase skipped" owner = timing.owner phase reason
     return nothing
 end
 
@@ -613,20 +619,22 @@ function run_checked(
             end
             process_exited(process) && istaskdone(stdout_task) && istaskdone(stderr_task)
         end
-        state == :ok || throw(ErrorException("subprocess exceeded $(timeout) second deadline"))
+        state == :ok ||
+            throw(ErrorException("subprocess exceeded $(timeout) second deadline"))
         wait(process)
         return (
             stdout = fetch(stdout_task),
             stderr = fetch(stderr_task),
-            returncode = iszero(process.termsignal) ? process.exitcode : 128 + process.termsignal,
+            returncode = iszero(process.termsignal) ? process.exitcode :
+                         128 + process.termsignal,
         )
     finally
         close(out)
         close(err)
         if process !== nothing && !process_exited(process)
             kill(process, Base.SIGTERM)
-            timedwait(() -> process_exited(process), 1; pollint = 0.01) ==
-                :ok || kill(process, Base.SIGKILL)
+            timedwait(() -> process_exited(process), 1; pollint = 0.01) == :ok ||
+                kill(process, Base.SIGKILL)
             wait(process)
         end
     end

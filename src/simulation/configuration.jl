@@ -13,8 +13,13 @@ import ..DeploymentConfiguration
 import ..InstrumentDefinition
 import ..InstrumentConfiguration
 
-public text, integer, node_name, command_shapes, command_items,
-    verify_external_pupil_declaration, verify_pupil_source_declaration
+public text,
+    integer,
+    node_name,
+    command_shapes,
+    command_items,
+    verify_external_pupil_declaration,
+    verify_pupil_source_declaration
 
 public configuration, requires_proper, load_instrument, plant_settings, plant_declaration
 

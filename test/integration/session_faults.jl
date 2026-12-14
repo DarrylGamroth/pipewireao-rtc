@@ -355,7 +355,9 @@ function cleanup_checks(handle, record)
     )
     for (role, owner) in record["owners"]
         if PipeWireAORTC.SessionLaunch.is_optional(owner)
-            checks[role*"_quiescent"] = S.quiescent_unit(owner["unit"]; deadline = clock() + 8)
+            checks[role*"_quiescent"] = S.quiescent_unit(
+                owner["unit"]; deadline = clock() + 8
+            )
             continue
         end
         checks[role*"_exited"] =

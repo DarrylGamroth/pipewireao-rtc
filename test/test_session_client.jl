@@ -51,8 +51,16 @@ end
         "rtc.session",
     )
     status = D.FreshSessionStatus(
-        record.session_id, record.owner_pid, record.incarnation, record.remote,
-        record.node_name, UInt32(3), UInt64(7), Int64(11), :running, :rtc_session,
+        record.session_id,
+        record.owner_pid,
+        record.incarnation,
+        record.remote,
+        record.node_name,
+        UInt32(3),
+        UInt64(7),
+        Int64(11),
+        :running,
+        :rtc_session,
     )
     connection = S.Connection(D.SelectedSession(record, status), nothing)
     @test S.selected_status(connection) === status
@@ -63,14 +71,16 @@ end
     retired = D.DiscoveryEntry(record, D.Replaced, "explicit new selection required")
     @test S.select_session(retired; deadline_ns = Int64(0)) === retired
     unverified = D.DiscoveryEntry(record, D.Unverified, "hint")
-    @test S.select_session(unverified; deadline_ns = Int64(0)).verification === D.Inaccessible
+    @test S.select_session(unverified; deadline_ns = Int64(0)).verification ===
+        D.Inaccessible
     @test_throws TypeError S.select_session(unverified; deadline_ns = 1.0)
     @test_throws ArgumentError S.select_session("not-a-uuid")
     @test_throws OverflowError S.select_session(
         record.session_id; clock = Clocks.CachedNanoClock(typemax(Int64))
     )
     @test S.parse_command(["status"]) isa S.RunnerCommand
-    for name in (:select_session, :selected_status, :parse_command, :request!, :retryable_rejection)
+    for name in
+        (:select_session, :selected_status, :parse_command, :request!, :retryable_rejection)
         @test Base.ispublic(S, name)
         @test Docs.hasdoc(S, name)
     end

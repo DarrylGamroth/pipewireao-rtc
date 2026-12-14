@@ -109,19 +109,12 @@ function optical_graph_document(declaration, configured, mode)
     )
 end
 function prepare_optical_components!(graph, declaration, configured)
-    any(node -> haskey(node, "preparation"), graph["nodes"]) && throw(
-        ArgumentError(
-            "Zemax component preparation requires AdaptiveOpticsSim",
-        ),
-    )
+    any(node -> haskey(node, "preparation"), graph["nodes"]) &&
+        throw(ArgumentError("Zemax component preparation requires AdaptiveOpticsSim"))
     return graph
 end
 function validate_prepared_optics(declaration)
-    throw(
-        ArgumentError(
-            "generated Zemax component validation requires AdaptiveOpticsSim",
-        ),
-    )
+    throw(ArgumentError("generated Zemax component validation requires AdaptiveOpticsSim"))
 end
 
 function controlled_actuators end

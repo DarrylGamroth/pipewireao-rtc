@@ -8,9 +8,23 @@ module SourceControl
 
 using PipeWireAO
 
-public Mailbox, source_properties, ParameterChanged, ParameterOverflow,
-    resolve_pending!, apply!, publish!, publish_rejection!, report_ready!, observe_clock!,
-    INITIAL, RUN, RESET, QUERY, REVOKE, LAB, PRODUCTION
+public Mailbox,
+    source_properties,
+    ParameterChanged,
+    ParameterOverflow,
+    resolve_pending!,
+    apply!,
+    publish!,
+    publish_rejection!,
+    report_ready!,
+    observe_clock!,
+    INITIAL,
+    RUN,
+    RESET,
+    QUERY,
+    REVOKE,
+    LAB,
+    PRODUCTION
 
 # All fields use standard scalar PODs in SPA_PROP_params. Run/reset retain the
 # existing native V1 encoding; source-query and source-snapshot have separate
@@ -32,8 +46,12 @@ const QUERY_NAMES = (
     "pipewireao.source-query.instance",
 )
 const LAB_NAMES = map(name -> replace(name, "source-query" => "source-lab"), QUERY_NAMES)
-const PRODUCTION_NAMES = map(name -> replace(name, "source-query" => "source-production"), QUERY_NAMES)
-const REVOKE_NAMES = map(name -> replace(name, "source-query" => "source-revoke"), QUERY_NAMES)
+const PRODUCTION_NAMES = map(
+    name -> replace(name, "source-query" => "source-production"), QUERY_NAMES
+)
+const REVOKE_NAMES = map(
+    name -> replace(name, "source-query" => "source-revoke"), QUERY_NAMES
+)
 const REVOKE_ACK_NAMES = (
     "pipewireao.source-revoke-ack.version",
     "pipewireao.source-revoke-ack.instance",
@@ -261,8 +279,11 @@ function stage!(
     end
     if token <= mailbox.last_token
         reject!(mailbox, kind, token, Int32(-Base.Libc.ESTALE))
-    elseif kind == REVOKE && mailbox.kind != INITIAL && mailbox.kind != REVOKE &&
-           token > mailbox.token && mailbox.pending_revoke == 0
+    elseif kind == REVOKE &&
+        mailbox.kind != INITIAL &&
+        mailbox.kind != REVOKE &&
+        token > mailbox.token &&
+        mailbox.pending_revoke == 0
         # The owner may already be applying the pending request outside the
         # loop lock. Only the owner can decide whether it still needs cancelling.
         mailbox.pending_revoke = token
@@ -312,14 +333,16 @@ function (callback::ParameterChanged)(
         else
             stage!(mailbox, QUERY, token)
         end
-    elseif mailbox.conditions && parse_props!(mailbox.query_destination, mailbox.lab, pod) == 0
+    elseif mailbox.conditions &&
+        parse_props!(mailbox.query_destination, mailbox.lab, pod) == 0
         version, token, instance = mailbox.query_destination[]
         if version != VERSION || token <= 0 || instance != mailbox.instance
             reject!(mailbox, INVALID, Int64(0), Int32(-Base.Libc.EINVAL))
         else
             stage!(mailbox, LAB, token)
         end
-    elseif mailbox.conditions && parse_props!(mailbox.query_destination, mailbox.production, pod) == 0
+    elseif mailbox.conditions &&
+        parse_props!(mailbox.query_destination, mailbox.production, pod) == 0
         version, token, instance = mailbox.query_destination[]
         if version != VERSION || token <= 0 || instance != mailbox.instance
             reject!(mailbox, INVALID, Int64(0), Int32(-Base.Libc.EINVAL))
@@ -432,7 +455,10 @@ function publish!(
         acquired = Int64(state.acquired_sequence)
         0 <= adopted <= acquired && (!state.completed || acquired == adopted) ||
             throw(ArgumentError("invalid revocation cursor"))
-        props!(mailbox.revoke_ack, (VERSION, mailbox.instance, token, generation, acquired, adopted))
+        props!(
+            mailbox.revoke_ack,
+            (VERSION, mailbox.instance, token, generation, acquired, adopted),
+        )
         publish_parameters!(stream, mailbox.revoke_parameters)
     else
         publish_parameters!(stream, mailbox.parameters)
@@ -444,7 +470,10 @@ function publish!(
         mailbox.kind = INITIAL
         mailbox.token = 0
     end
-    mailbox.ready[] = mailbox.kind != INITIAL || mailbox.pending_revoke != 0 || mailbox.rejected_kind != INITIAL
+    mailbox.ready[] =
+        mailbox.kind != INITIAL ||
+        mailbox.pending_revoke != 0 ||
+        mailbox.rejected_kind != INITIAL
     return nothing
 end
 
@@ -469,7 +498,9 @@ function publish_rejection!(
             mailbox.report_sequence,
         ),
     )
-    publish_parameters!(stream, mailbox.revoke_ack_visible ? mailbox.revoke_parameters : mailbox.parameters)
+    publish_parameters!(
+        stream, mailbox.revoke_ack_visible ? mailbox.revoke_parameters : mailbox.parameters
+    )
     mailbox.rejected_kind = INITIAL
     mailbox.ready[] = mailbox.kind != INITIAL || mailbox.pending_revoke != 0
     return nothing
@@ -520,7 +551,8 @@ function apply!(
     state.last_request_id = token
     if kind == RUN || kind == REVOKE
         if kind == RUN && requested_running
-            (state.completed || (hasproperty(state, :exhausted) && state.exhausted)) && return Int32(-Base.Libc.EALREADY)
+            (state.completed || (hasproperty(state, :exhausted) && state.exhausted)) &&
+                return Int32(-Base.Libc.EALREADY)
             if !state.running
                 state.deadline_ns = Base.checked_add(now, period)
                 state.running = true

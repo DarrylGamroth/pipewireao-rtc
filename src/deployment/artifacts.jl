@@ -134,7 +134,7 @@ end
 function snapshot(path::String; check)
     bytes = file_snapshot(path, MAX_FITS_BYTES; check)
     length(bytes) >= 9 && view(bytes, 1:9) == codeunits("SIMPLE  =") || throw(
-        ArgumentError("artifact must be an uncompressed FITS file with a primary HDU"),
+        ArgumentError("artifact must be an uncompressed FITS file with a primary HDU")
     )
     return bytes
 end
@@ -305,8 +305,9 @@ function prepare_snapshot(
 ) where {T}
     check()
     original_hash = bytes2hex(SHA.sha256(original))
-    return decode_fits(source, T, shape, original; check) do data, image, header,
-            permutation, source_shape, target_shape
+    return decode_fits(
+        source, T, shape, original; check
+    ) do data, image, header, permutation, source_shape, target_shape
         provenance = Dict{String,Any}(
             "source" => source.path,
             "original_sha256" => original_hash,

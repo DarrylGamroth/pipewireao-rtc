@@ -153,14 +153,17 @@ end
 
 function _render_result(result::RunnerResult{:quit}, ::Lifecycle)
     return Dict(
-        "outcome" => _outcome(result.outcome), "message" => "shutdown requested", "shutdown" => true
+        "outcome" => _outcome(result.outcome),
+        "message" => "shutdown requested",
+        "shutdown" => true,
     )
 end
 
 function _render_result(result::RunnerResult{:groups}, ::Lifecycle)
     d = result.details
     return Dict(
-        "outcome" => _outcome(result.outcome), "groups" => Dict(k => _group(v) for (k, v) in d.groups)
+        "outcome" => _outcome(result.outcome),
+        "groups" => Dict(k => _group(v) for (k, v) in d.groups),
     )
 end
 
@@ -186,7 +189,10 @@ function _render_result(result::RunnerResult{:properties}, ::Lifecycle)
     )
 end
 
-function _render_result(result::Union{RunnerResult{:property_generation}, RunnerResult{:parameter_generation}}, ::Lifecycle)
+function _render_result(
+    result::Union{RunnerResult{:property_generation},RunnerResult{:parameter_generation}},
+    ::Lifecycle,
+)
     d = result.details
     return Dict(
         "outcome" => _outcome(result.outcome),
@@ -197,7 +203,9 @@ function _render_result(result::Union{RunnerResult{:property_generation}, Runner
     )
 end
 
-function _render_result(result::Union{RunnerResult{:stop_group}, RunnerResult{:start_group}}, ::Lifecycle)
+function _render_result(
+    result::Union{RunnerResult{:stop_group},RunnerResult{:start_group}}, ::Lifecycle
+)
     d = result.details
     return Dict(
         "outcome" => _outcome(result.outcome),
@@ -207,12 +215,18 @@ function _render_result(result::Union{RunnerResult{:stop_group}, RunnerResult{:s
     )
 end
 
-function _render_result(result::Union{RunnerResult{:session_stop}, RunnerResult{:session_start}}, ::Lifecycle)
+function _render_result(
+    result::Union{RunnerResult{:session_stop},RunnerResult{:session_start}}, ::Lifecycle
+)
     d = result.details
-    return Dict("outcome" => _outcome(result.outcome), "session_state" => uppercase(_state(d.state)))
+    return Dict(
+        "outcome" => _outcome(result.outcome), "session_state" => uppercase(_state(d.state))
+    )
 end
 
-function _render_result(result::Union{RunnerResult{:source_ended}, RunnerResult{:reset}}, ::Lifecycle)
+function _render_result(
+    result::Union{RunnerResult{:source_ended},RunnerResult{:reset}}, ::Lifecycle
+)
     d = result.details
     return Dict("outcome" => _outcome(result.outcome), "session_state" => _state(d.state))
 end
@@ -224,12 +238,15 @@ function _render_result(result::RunnerResult{:properties_set}, ::Lifecycle)
         "graph" => d.graph,
         "active_adoption_observed" => d.active_adoption_observed,
         "property_generations" => [
-            Dict("node" => g.node, "requested" => g.requested, "active" => g.active) for g in d.generations
+            Dict("node" => g.node, "requested" => g.requested, "active" => g.active) for
+            g in d.generations
         ],
     )
 end
 
-function _render_result(result::Union{RunnerResult{:parameter}, RunnerResult{:parameter_ndarray}}, ::Lifecycle)
+function _render_result(
+    result::Union{RunnerResult{:parameter},RunnerResult{:parameter_ndarray}}, ::Lifecycle
+)
     d = result.details
     generation =
         d.generation === nothing ? nothing :

@@ -15,7 +15,8 @@ import PipeWireAORTC:
     ParameterSource,
     DeploymentConfiguration
 import PipeWireAORTC.MediaSession as Session
-import PipeWireAORTC.MediaSession: AbstractOrigin, ReadyOrigin, RunningOrigin, ParameterRefusal
+import PipeWireAORTC.MediaSession:
+    AbstractOrigin, ReadyOrigin, RunningOrigin, ParameterRefusal
 include(joinpath(@__DIR__, "..", "src", "media_session", "controls.jl"))
 include(joinpath(@__DIR__, "..", "src", "media_session", "correction.jl"))
 const SPA = PipeWireAO.SPA
@@ -29,7 +30,8 @@ const AC = AcquisitionLifecycleCodec
         @test AC.declared_instrument(lowercase(name)) === instrument
         @test AC.declared_instrument(name) === nothing
         @test AC.declared_instrument(name; allow_wire_value = true) === instrument
-        @test AC.declared_instrument(Int(UInt32(instrument)); allow_wire_value = true) === instrument
+        @test AC.declared_instrument(Int(UInt32(instrument)); allow_wire_value = true) ===
+            instrument
     end
     @test AC.declared_instrument("instrument") === nothing
     @test AC.declared_instrument(nothing; allow_wire_value = true) === nothing
@@ -111,7 +113,9 @@ function enumerate!(runtime::Runtime, job, handle, param)
     runtime.index += 1
     return runtime.records[min(runtime.index, length(runtime.records))]
 end
-function setparam!(runtime::Runtime, job, handle, param, pod, deadline = job.ticket.deadline)
+function setparam!(
+    runtime::Runtime, job, handle, param, pod, deadline = job.ticket.deadline
+)
     now(runtime) < deadline <= job.ticket.deadline ||
         throw(ArgumentError("invalid fixture write deadline"))
     runtime.mutations += 1
@@ -172,7 +176,9 @@ mutable struct BootstrapRegistry
     records::Vector{Vector{Pod}}
     reads::Int
 end
-function Session.find_object(registry::BootstrapRegistry, name::AbstractString, pid::Integer)
+function Session.find_object(
+    registry::BootstrapRegistry, name::AbstractString, pid::Integer
+)
     serial = registry.serials[min(registry.reads + 1, end)]
     return (; id = UInt32(8), serial, removed = false)
 end
@@ -194,7 +200,9 @@ end
     retired = [capability(; state = UInt32(BC.Connected), registered = false)]
     registering = [capability(; registered = false)]
     prepared = [capability()]
-    registry = BootstrapRegistry(IDENTITY, [41, 42, 42], [retired, registering, prepared], 0)
+    registry = BootstrapRegistry(
+        IDENTITY, [41, 42, 42], [retired, registering, prepared], 0
+    )
     @test Session.available_bootstrap!(registry, nothing, "graph", 19, 17) == 8
     @test registry.reads == 3
 
@@ -205,7 +213,9 @@ end
     @test registry.reads == 1
 
     registry = BootstrapRegistry(IDENTITY, [42], [prepared], 0)
-    @test_throws ArgumentError Session.available_bootstrap!(registry, nothing, "graph", 19, 18)
+    @test_throws ArgumentError Session.available_bootstrap!(
+        registry, nothing, "graph", 19, 18
+    )
 end
 
 bootstrap_reply(token = Int64(1)) = ControlClient.encode_completion(
@@ -297,7 +307,9 @@ end
     prior = PipeWireAO.reset_control_status(9, 0)
     draining = PipeWireAO.reset_control_status(11, -Base.Libc.EAGAIN)
     done = PipeWireAO.reset_control_status(12, 0)
-    runtime = graph([[stopped, prior], [stopped, draining], [stopped, draining], [stopped, done]])
+    runtime = graph([
+        [stopped, prior], [stopped, draining], [stopped, draining], [stopped, done]
+    ])
     receipt = node_operation!(runtime, job(runtime), handle, :reset)
     @test receipt.token == 12 && receipt.result == 0
     @test runtime.mutations == 2
@@ -311,7 +323,9 @@ end
     # cannot authorize a third write or renew the original deadline.
     runtime = graph([[stopped, prior], [stopped, draining]])
     limited = (ticket = (deadline = now(runtime) + Int64(2_000_000),),)
-    @test_throws ControlClient.UnknownOutcome node_operation!(runtime, limited, handle, :reset)
+    @test_throws ControlClient.UnknownOutcome node_operation!(
+        runtime, limited, handle, :reset
+    )
     @test runtime.mutations == 2
 
     runtime = graph([
@@ -320,7 +334,9 @@ end
         [stopped, PipeWireAO.reset_control_status(12, -Base.Libc.EAGAIN)],
     ])
     limited = (ticket = (deadline = now(runtime) + Int64(2_000_000),),)
-    @test_throws ControlClient.UnknownOutcome node_operation!(runtime, limited, handle, :reset)
+    @test_throws ControlClient.UnknownOutcome node_operation!(
+        runtime, limited, handle, :reset
+    )
     @test runtime.mutations == 3
 
     # Older owners can forward arbitrary callback errors, even after applying reset.
@@ -350,7 +366,9 @@ end
 end
 @testset "finite source operations return one correlated status" begin
     previous = source_control_snapshot(named_values(source_control_pod()), Int64(17))
-    running = source_control_pod(; kind = SourceControl.RUN, token = Int64(1), running = true)
+    running = source_control_pod(;
+        kind = SourceControl.RUN, token = Int64(1), running = true
+    )
     records = control_records([running], Int64(17))
     @test matching_source_control_record(records, :run, Int64(1), "running", previous).running
     @test_throws ArgumentError matching_source_control_record(
@@ -363,13 +381,19 @@ end
     for (kind, receipt, expected_generation) in (
         (:run, running, 1),
         (:run, source_control_pod(; kind = SourceControl.RUN, token = Int64(1)), 1),
-        (:reset, source_control_pod(;
-            kind = SourceControl.RESET, token = Int64(1), generation = Int64(2)
-        ), 2),
+        (
+            :reset,
+            source_control_pod(;
+                kind = SourceControl.RESET, token = Int64(1), generation = Int64(2)
+            ),
+            2,
+        ),
     )
         runtime = Runtime([[source_control_pod()], [receipt]]; properties)
         source = SourceControlBinding(UInt64(1), UInt32(19), Int64(17), nothing)
-        status = source_operation!(runtime, job(runtime), source, kind; running = receipt === running)
+        status = source_operation!(
+            runtime, job(runtime), source, kind; running = receipt === running
+        )
         @test status.generation == expected_generation
         @test status.details.token == 1
         @test runtime.mutations == 1 && runtime.queries == 0
@@ -414,14 +438,23 @@ end
 end
 @testset "explicit source revocation and its two cursors" begin
     function ack(; token = 1, instance = 17, generation = 1, acquired = 2, adopted = 1)
-        values = (SourceControl.VERSION, Int64(instance), Int64(token), Int64(generation),
-            Int64(acquired), Int64(adopted))
+        values = (
+            SourceControl.VERSION,
+            Int64(instance),
+            Int64(token),
+            Int64(generation),
+            Int64(acquired),
+            Int64(adopted),
+        )
         return PropsBuffer(SourceControl.REVOKE_ACK_NAMES, values).pod
     end
-    properties = Dict("pipewireao.source-control.instance" => "17",
-        "pipewireao.source-control.owner-pid" => "19")
-    receipt = source_control_pod(; kind = SourceControl.REVOKE, token = Int64(1),
-        sequence = Int64(1))
+    properties = Dict(
+        "pipewireao.source-control.instance" => "17",
+        "pipewireao.source-control.owner-pid" => "19",
+    )
+    receipt = source_control_pod(;
+        kind = SourceControl.REVOKE, token = Int64(1), sequence = Int64(1)
+    )
     baseline = source_control_pod()
     source = SourceControlBinding(UInt64(1), UInt32(19), Int64(17), nothing)
     runtime = Runtime([[baseline], [receipt, ack()]]; properties)
@@ -432,31 +465,42 @@ end
     @test supports_revocation(runtime, source)
     stopped = source_operation!(runtime, job(runtime), source, :revoke)
     @test runtime.mutations == 1 && runtime.queries == 0
-    @test Tuple(first.(SPA.Props(only(runtime.submitted)).values)) == SourceControl.REVOKE_NAMES
+    @test Tuple(first.(SPA.Props(only(runtime.submitted)).values)) ==
+        SourceControl.REVOKE_NAMES
     @test !stopped.running && !stopped.completed
     @test stopped.sequence == 1 && stopped.details.acquired_sequence == 2
     prior = source_control_snapshot(named_values(baseline), Int64(17))
-    for invalid in ([receipt], [receipt, ack(; token=2)], [receipt, ack(; generation=2)],
-                    [receipt, ack(; adopted=0)])
+    for invalid in (
+        [receipt],
+        [receipt, ack(; token = 2)],
+        [receipt, ack(; generation = 2)],
+        [receipt, ack(; adopted = 0)],
+    )
         records = control_records(invalid, Int64(17))
-        @test_throws ArgumentError matching_source_control_record(records, :revoke, Int64(1), "", prior)
+        @test_throws ArgumentError matching_source_control_record(
+            records, :revoke, Int64(1), "", prior
+        )
     end
-    completed = source_control_pod(; kind=SourceControl.REVOKE, token=Int64(1),
-        sequence=Int64(1), completed=true)
+    completed = source_control_pod(;
+        kind = SourceControl.REVOKE, token = Int64(1), sequence = Int64(1), completed = true
+    )
     @test_throws ArgumentError matching_source_control_record(
-        control_records([completed, ack()], Int64(17)), :revoke, Int64(1), "", prior)
-    @test_throws ArgumentError control_records([receipt, ack(; instance=18)], Int64(17))
-    @test_throws ArgumentError control_records([receipt, ack(; acquired=0)], Int64(17))
+        control_records([completed, ack()], Int64(17)), :revoke, Int64(1), "", prior
+    )
+    @test_throws ArgumentError control_records([receipt, ack(; instance = 18)], Int64(17))
+    @test_throws ArgumentError control_records([receipt, ack(; acquired = 0)], Int64(17))
 end
 
 @testset "revocation arriving during an outstanding source request" begin
     legacy = SourceControl.Mailbox(Int64(17))
-    @test !haskey(SourceControl.source_properties(legacy), SourceControl.REVOCATION_PROPERTY)
+    @test !haskey(
+        SourceControl.source_properties(legacy), SourceControl.REVOCATION_PROPERTY
+    )
     SourceControl.stage!(legacy, SourceControl.REVOKE, Int64(1))
     @test SourceControl.resolve_pending!(legacy)[1] == SourceControl.INITIAL
     @test legacy.rejected_result == -Base.Libc.EOPNOTSUPP
 
-    inbox = SourceControl.Mailbox(Int64(17); revocation=true)
+    inbox = SourceControl.Mailbox(Int64(17); revocation = true)
     SourceControl.stage!(inbox, SourceControl.RUN, Int64(1), false)
     @test SourceControl.resolve_pending!(inbox) == (SourceControl.RUN, 1, false)
     SourceControl.stage!(inbox, SourceControl.REVOKE, Int64(2))
@@ -562,8 +606,12 @@ end
         runtime, RunningOrigin(), "graph", values, updates, declarations
     ) === nothing
     @test check_correction!(
-        runtime, RunningOrigin(), "graph", values,
-        Dict("controller:closed" => Pod(false)), declarations,
+        runtime,
+        RunningOrigin(),
+        "graph",
+        values,
+        Dict("controller:closed" => Pod(false)),
+        declarations,
     ) === nothing
     for field in (primed, canonical)
         delete!(declarations, field)
@@ -635,19 +683,22 @@ end
     control = "scc:closed"
     primed = control * ".primed"
     alias = CORRECTION_PREFIX * primed
-    config = Dict("session" => Dict("graphs" => [
-        Dict("node.name" => "graph", "primed-controls" => [control]),
-    ]))
+    config = Dict(
+        "session" => Dict(
+            "graphs" => [Dict("node.name" => "graph", "primed-controls" => [control])]
+        ),
+    )
     runtime = Runtime(Vector{Pod}[]; configuration = config)
     values = Dict(
-        control => Pod(false), "scc:requested-generation" => Pod(Int64(0)),
+        control => Pod(false),
+        "scc:requested-generation" => Pod(Int64(0)),
         "scc:active-generation" => Pod(Int64(0)),
         "pipewireao.run-control.actual-state" => Pod("running"),
         "llowfs:closed.primed" => Pod(true),
     )
     declarations = Dict{String,PropertyDeclaration}()
     check(desired; origin = RunningOrigin()) = check_correction!(
-        runtime, origin, "graph", values, Dict(control => Pod(desired)), declarations,
+        runtime, origin, "graph", values, Dict(control => Pod(desired)), declarations
     )
     @test_throws ArgumentError check(true)
     @test check(false) === nothing
@@ -658,7 +709,8 @@ end
         @test_throws ArgumentError check(true)
     end
     values[primed] = Pod(true)
-    for info in (PropertyDeclaration(SPA.POD_BOOL, true), PropertyDeclaration(SPA.POD_INT, false))
+    for info in
+        (PropertyDeclaration(SPA.POD_BOOL, true), PropertyDeclaration(SPA.POD_INT, false))
         declarations[primed] = info
         @test_throws ArgumentError check(true)
     end
@@ -682,7 +734,13 @@ end
 @testset "coupled recovery admission follows the indexed controller proof" begin
     config = Dict(
         "node.pids" => Dict("graph" => 19),
-        "owners" => [Dict("pid" => 19, "bootstrap-node" => "bootstrap", "bootstrap-instance" => "17")],
+        "owners" => [
+            Dict(
+                "pid" => 19,
+                "bootstrap-node" => "bootstrap",
+                "bootstrap-instance" => "17",
+            ),
+        ],
     )
     runtime = Runtime(Vector{Pod}[]; configuration = config)
     p = RECOVERY_PREFIX
@@ -707,18 +765,18 @@ end
     for (index, name) in enumerate(("correction", "llowfs-correction"))
         field = p * "controller-$index"
         values[field] = Pod(name)
-        values[field * "-ready"] = Pod(false)
-        values[field * "-close-guarded"] = Pod(false)
-        values[field * "-observation-sequence"] = Pod(Int64(51))
-        values[field * "-observation-monotonic-nanoseconds"] = Pod(now(runtime))
+        values[field*"-ready"] = Pod(false)
+        values[field*"-close-guarded"] = Pod(false)
+        values[field*"-observation-sequence"] = Pod(Int64(51))
+        values[field*"-observation-monotonic-nanoseconds"] = Pod(now(runtime))
         target = name * ":closed"
         key = CORRECTION_PREFIX * target
         values[target] = Pod(false)
-        values[key * ".state"] = Pod("Open")
-        values[key * ".fault"] = Pod("")
-        values[key * ".requested"] = Pod(false)
-        values[name * ":requested-generation"] = Pod(Int64(0))
-        values[name * ":active-generation"] = Pod(Int64(0))
+        values[key*".state"] = Pod("Open")
+        values[key*".fault"] = Pod("")
+        values[key*".requested"] = Pod(false)
+        values[name*":requested-generation"] = Pod(Int64(0))
+        values[name*":active-generation"] = Pod(Int64(0))
     end
     check(updates; origin = RunningOrigin()) =
         check_correction!(runtime, origin, "graph", values, updates, Dict())
@@ -755,8 +813,9 @@ end
     values[p*"reference-reached"] = Pod(false)
     values[p*"controller-1-ready"] = Pod(true)
     @test check(close_scc) === nothing
-    values[p*"controller-1-observation-monotonic-nanoseconds"] =
-        Pod(now(runtime) - Int64(100_000_000))
+    values[p*"controller-1-observation-monotonic-nanoseconds"] = Pod(
+        now(runtime) - Int64(100_000_000)
+    )
     @test_throws ArgumentError check(close_scc)
     values[p*"controller-2"] = Pod("correction")
     @test_throws ArgumentError check(close_llowfs)
@@ -1167,9 +1226,13 @@ end
                 Dict(
                     "factory" => "pipewireao.runtime-parameter",
                     "node.name" => "publisher",
-                    "ports" => [Dict(
-                        "element-type" => "F32_LE", "shape" => [2, 2], "schema" => "schema",
-                    )],
+                    "ports" => [
+                        Dict(
+                            "element-type" => "F32_LE",
+                            "shape" => [2, 2],
+                            "schema" => "schema",
+                        ),
+                    ],
                 ),
             ],
             "links" =>
@@ -1213,20 +1276,34 @@ end
     original = CC.ControllerIdentity(UInt32(23), UInt64(29), Int64(31))
     format = NdArrayFormat(NdArray.F32_LE, (2, 2); layout = NdArray.ROW_MAJOR)
     ndarray = ParameterSource.NdArrayParameter(
-        "graph", "matrix", RunnerCodec.ParameterNdArray(format, "schema", Float32[1, 2, 3, 4]), original,
+        "graph",
+        "matrix",
+        RunnerCodec.ParameterNdArray(format, "schema", Float32[1, 2, 3, 4]),
+        original,
     )
     completion = ControlClient.encode_completion(
         profile,
         CC.ReplyHeader(IDENTITY, Int64(17), Int64(1), UInt32(17), Int32(0)),
-        "graph", "matrix", Int64(5), true, false, "",
+        "graph",
+        "matrix",
+        Int64(5),
+        true,
+        false,
+        "",
     )
     ndarray_owner = Owner(
-        profile, ControlClient.Observation(profile, Int64(17), UInt32(19)),
-        UInt64(1), UInt32(19), Int64(17), false,
+        profile,
+        ControlClient.Observation(profile, Int64(17), UInt32(19)),
+        UInt64(1),
+        UInt32(19),
+        Int64(17),
+        false,
     )
     runtime = Runtime(
         [Pod[], [capability(profile)], [capability(profile), completion]];
-        configuration = config, parameters = ndarray_owner, properties = metadata,
+        configuration = config,
+        parameters = ndarray_owner,
+        properties = metadata,
     )
     result = submit_parameter!(runtime, job(runtime), ndarray)
     @test !policy_bool(result.values[4])
@@ -1236,16 +1313,23 @@ end
     @test forwarded.parameter.data == Float32[1, 2, 3, 4]
 
     owner = Owner(
-        profile, ControlClient.Observation(profile, Int64(17), UInt32(19)),
-        UInt64(1), UInt32(19), Int64(17), false,
+        profile,
+        ControlClient.Observation(profile, Int64(17), UInt32(19)),
+        UInt64(1),
+        UInt32(19),
+        Int64(17),
+        false,
     )
     runtime = Runtime(
         [Pod[], [capability(profile)], [capability(profile), completion]];
-        configuration = config, parameters = owner, properties = metadata,
+        configuration = config,
+        parameters = owner,
+        properties = metadata,
     )
     wrong_layout = NdArrayFormat(NdArray.F32_LE, (2, 2); layout = NdArray.COLUMN_MAJOR)
     mismatched = ParameterSource.NdArrayParameter(
-        "graph", "matrix",
+        "graph",
+        "matrix",
         RunnerCodec.ParameterNdArray(wrong_layout, "schema", Float32[1, 2, 3, 4]),
         original,
     )
@@ -1262,15 +1346,26 @@ end
         rejected = ControlClient.encode_completion(
             profile,
             CC.ReplyHeader(IDENTITY, Int64(17), Int64(1), UInt32(operation), Int32(result)),
-            graph, "matrix", Int64(submitted), submitted, false, "parameter rejected",
+            graph,
+            "matrix",
+            Int64(submitted),
+            submitted,
+            false,
+            "parameter rejected",
         )
         owner = Owner(
-            profile, ControlClient.Observation(profile, Int64(17), UInt32(19)),
-            UInt64(1), UInt32(19), Int64(17), false,
+            profile,
+            ControlClient.Observation(profile, Int64(17), UInt32(19)),
+            UInt64(1),
+            UInt32(19),
+            Int64(17),
+            false,
         )
         runtime = Runtime(
             [Pod[], [capability(profile)], [capability(profile), rejected]];
-            configuration = config, parameters = owner, properties = metadata,
+            configuration = config,
+            parameters = owner,
+            properties = metadata,
         )
         request = operation == 17 ? ndarray : command
         if refused

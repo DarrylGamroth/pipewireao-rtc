@@ -23,7 +23,7 @@ end
 
 @testset "callable package modules and operational scripts" begin
     @test Base.PkgId(P) ==
-          Base.PkgId(Base.UUID("a3e2c7da-f73f-4284-8482-36ac422b34e6"), "PipeWireAORTC")
+        Base.PkgId(Base.UUID("a3e2c7da-f73f-4284-8482-36ac422b34e6"), "PipeWireAORTC")
     @test P.MediaSession.SessionAdmission === P.SessionAdmission
     @test !isdefined(P.MediaSession, :SessionCLI)
     @test P.SessionAdmission.SessionConfiguration === P.SessionConfiguration
@@ -51,8 +51,12 @@ end
     for (owner, operations) in (
         P.SessionRuntime => (:session_status, :ensure_running!),
         P.SourceControl => (:resolve_pending!, :publish!, :publish_rejection!, :apply!),
-        P.AOSOwner => (:command_shapes, :command_items, :verify_external_pupil_declaration,
-            :verify_pupil_source_declaration),
+        P.AOSOwner => (
+            :command_shapes,
+            :command_items,
+            :verify_external_pupil_declaration,
+            :verify_pupil_source_declaration,
+        ),
         P.InstrumentDefinition => (:mirror_properties, :verify_declaration),
         P.Placement => (:pin_loop!,),
     )

@@ -432,7 +432,8 @@ _check_timeout(timeout_ms::Integer) =
 _check_controller_count(::Nothing) = nothing
 _check_controller_count(::Bool) = throw(ArgumentError("controllers must lie in 1:16"))
 _check_controller_count(controllers::Integer) =
-    valid_controller_count(controllers) || throw(ArgumentError("controllers must lie in 1:16"))
+    valid_controller_count(controllers) ||
+    throw(ArgumentError("controllers must lie in 1:16"))
 
 function Coordinator(
     owner_instance::Int64;

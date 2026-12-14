@@ -411,8 +411,9 @@ function publication(spec, bindings)
     absolute_package(package) ||
         throw(ArgumentError("instrument publication requires the installed application"))
     path = D.relative_asset(package, spec["instrument"])
-    haskey(get(spec, "artifacts", Dict()), spec["instrument"]) ||
-        throw(ArgumentError("instrument publication is missing from the deployment inventory"))
+    haskey(get(spec, "artifacts", Dict()), spec["instrument"]) || throw(
+        ArgumentError("instrument publication is missing from the deployment inventory")
+    )
     definition = load(path)
     return Dict(PROPERTY => definition.json, HASH_PROPERTY => definition.sha256)
 end

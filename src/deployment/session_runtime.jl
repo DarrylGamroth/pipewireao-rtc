@@ -132,7 +132,8 @@ function _unlink_stage!(unit, unit_file, deadline; clock)
     for (name, _) in _stage_support_units(unit_file)
         path = joinpath(dirname(unit_file), name)
         _owned_link(name, path) || continue
-        while !S.quiescent_unit(name; deadline, clock) || _unit_has_jobs(name, deadline; clock)
+        while !S.quiescent_unit(name; deadline, clock) ||
+              _unit_has_jobs(name, deadline; clock)
             sleep(remaining(deadline, 0.05; clock))
         end
         _unlink_owned_link!(name, path, deadline; clock)
@@ -246,7 +247,9 @@ function _identity(
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(8_000_000_000)),
 )
-    values = S.properties(unit; extra = PipeWireAORTC.SessionLaunch.LIFETIME_PROPERTIES, deadline, clock)
+    values = S.properties(
+        unit; extra = PipeWireAORTC.SessionLaunch.LIFETIME_PROPERTIES, deadline, clock
+    )
     values["LoadState"] == "loaded" &&
     values["ActiveState"] == "active" &&
     PipeWireAORTC.SessionLaunch.session_lifetime_valid(values; allow_exec = true) ||
@@ -472,16 +475,23 @@ function _reconcile_failed_start!(
         quiet_rounds >= 3 && break
         sleep(remaining(deadline, 0.05, current))
     end
-    record = direct ? _direct_launch_record(root) : _failed_start_record(root, unit, invocation)
+    record =
+        direct ? _direct_launch_record(root) : _failed_start_record(root, unit, invocation)
     if direct && record !== nothing
-        record["unit"] == unit && (invocation === nothing || record["invocation"] == invocation) ||
-            throw(ArgumentError("failed direct launch receipt has a different unit or invocation"))
+        record["unit"] == unit &&
+        (invocation === nothing || record["invocation"] == invocation) || throw(
+            ArgumentError(
+                "failed direct launch receipt has a different unit or invocation"
+            ),
+        )
         invocation = record["invocation"]
-        get(record, "cleanup_complete", false) === true ||
-            throw(ArgumentError("failed direct launch did not retain completed native cleanup"))
+        get(record, "cleanup_complete", false) === true || throw(
+            ArgumentError("failed direct launch did not retain completed native cleanup"),
+        )
     end
     if record === nothing
-        direct || (!ispath(root) && invocation === nothing && pid == 0 && isempty(group)) ||
+        direct ||
+            (!ispath(root) && invocation === nothing && pid == 0 && isempty(group)) ||
             throw(ArgumentError("failed session start has no verifiable cleanup ledger"))
     else
         while get(record, "cleanup_complete", false) !== true
@@ -561,12 +571,14 @@ function start!(
     startup_ms = DeploymentConfiguration.startup_timeout_ms(spec)
     environment = DeploymentConfiguration.application_environment(spec, source)
     owners = filter(!DeploymentConfiguration.uses_external_stream, spec["owners"])
-    optical = PipeWireAORTC.SessionLaunch.external_services() === nothing &&
-              PipeWireAORTC.HILStartup.requested(environment, source, owners)
+    optical =
+        PipeWireAORTC.SessionLaunch.external_services() === nothing &&
+        PipeWireAORTC.HILStartup.requested(environment, source, owners)
     install_seconds = optical ? startup_ms / 1000 + 120 : 120
     if deadline === nothing
         # Allow for installation and verification outside the configured systemd start.
-        budget_ns = Int64(startup_ms) * 1_000_000 + round(Int64, (install_seconds + 10) * 1e9)
+        budget_ns =
+            Int64(startup_ms) * 1_000_000 + round(Int64, (install_seconds + 10) * 1e9)
         deadline = Base.checked_add(Clocks.time_nanos(clock), budget_ns)
     else
         deadline = S.deadline_ns(deadline)
@@ -579,12 +591,16 @@ function start!(
     installed = joinpath(target, "installed")
     julia = Base.julia_cmd().exec[1]
     installer = [
-        "--project=" * (isnothing(site_runtime) ? environment : PipeWireAORTC.SiteRuntime.selected(site_runtime)),
+        "--project=" * (
+            isnothing(site_runtime) ? environment :
+            PipeWireAORTC.SiteRuntime.selected(site_runtime)
+        ),
         "-e",
         "using PipeWireAORTC; exit(PipeWireAORTC.SessionCLI.main(ARGS))",
         "--",
     ]
-    runtime_args = isnothing(site_runtime) ? String[] : ["--site-runtime", abspath(site_runtime)]
+    runtime_args =
+        isnothing(site_runtime) ? String[] : ["--site-runtime", abspath(site_runtime)]
     checked(
         [
             julia,
@@ -612,10 +628,16 @@ function start!(
         unit_file,
         read(joinpath(installed, "systemd", "pipewireao-session@.service"), String),
     )
-    activation_path = joinpath(installed, "systemd", PipeWireAORTC.SessionLaunch.ACTIVATION_FILE)
-    direct = isfile(activation_path) && haskey(
-        Common.read_json(activation_path; maximum = DeploymentConfiguration.MAX_CONFIG_BYTES), "config"
+    activation_path = joinpath(
+        installed, "systemd", PipeWireAORTC.SessionLaunch.ACTIVATION_FILE
     )
+    direct =
+        isfile(activation_path) && haskey(
+            Common.read_json(
+                activation_path; maximum = DeploymentConfiguration.MAX_CONFIG_BYTES
+            ),
+            "config",
+        )
     Common.write_json(
         joinpath(target, "pending-session.json"),
         Dict("unit" => unit, "runtime_root" => root, "installed" => installed);
@@ -625,7 +647,8 @@ function start!(
     try
         for (name, template) in _stage_support_units(unit_file)
             if startswith(name, "pipewireao-analysis-") &&
-               !ispath(template) && !islink(template)
+                !ispath(template) &&
+                !islink(template)
                 continue
             end
             isfile(template) && !islink(template) ||
@@ -769,7 +792,8 @@ function _verify_owners(
 end
 
 function _source_endpoint(source)
-    if DeploymentConfiguration.uses_external_stream(source) && get(source, "external", false)
+    if DeploymentConfiguration.uses_external_stream(source) &&
+        get(source, "external", false)
         return Dict("profile" => source["control-protocol"])
     end
     source_control = DeploymentConfiguration.uses_source_control_protocol(source)
@@ -833,7 +857,8 @@ function session_status(
             "invocation" => item["invocation"],
             "start-ticks" => item["start-ticks"],
             "cgroup" => item["cgroup"],
-        ) for (role, item) in record["owners"] if !PipeWireAORTC.SessionLaunch.is_optional(item)
+        ) for
+        (role, item) in record["owners"] if !PipeWireAORTC.SessionLaunch.is_optional(item)
     )
     return Dict{String,Any}(
         "unit" => handle.unit,
@@ -872,14 +897,19 @@ function ensure_running!(
     observed = session_status(handle; deadline_ns, clock)
     if observed["phase"] == "ready"
         completion = control!(
-            handle, SessionCodec.RunnerCommand(:session_start); deadline = deadline_ns, clock
+            handle,
+            SessionCodec.RunnerCommand(:session_start);
+            deadline = deadline_ns,
+            clock,
         )
-        completion["ok"] === true && completion["state"] == "Running" ||
-            throw(ArgumentError(
-                "RTC session Start did not complete Running: " *
-                string(get(completion, "error", nothing) === nothing ?
-                    get(completion, "result", nothing) : completion["error"]),
-            ))
+        completion["ok"] === true && completion["state"] == "Running" || throw(
+            ArgumentError(
+                "RTC session Start did not complete Running: " * string(
+                    get(completion, "error", nothing) === nothing ?
+                    get(completion, "result", nothing) : completion["error"],
+                ),
+            ),
+        )
         observed = session_status(handle; deadline_ns, clock)
     end
     observed["phase"] == "running" ||
@@ -898,7 +928,9 @@ function control!(
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(8_000_000_000)),
 )
-    return _control_reply(Session.render_direct, handle, command, S.deadline_ns(deadline); clock)
+    return _control_reply(
+        Session.render_direct, handle, command, S.deadline_ns(deadline); clock
+    )
 end
 
 function _control_reply(verify, handle, command, deadline; clock)
@@ -978,11 +1010,17 @@ function _verify_direct_unit_exit(handle, values)
     values["InvocationID"] == handle.invocation &&
     tryparse(Int, values["ExecMainPID"]) == handle.main_pid ||
         throw(ArgumentError("systemd lost the exact RTC unit exit result"))
-    values["LoadState"] == "loaded" && values["ActiveState"] == "inactive" &&
-    values["MainPID"] == "0" && values["Result"] == "success" &&
-    values["ExecMainCode"] == "1" && values["ExecMainStatus"] == "0" ||
-        throw(ArgumentError("RTC unit exited with systemd Result=$(values["Result"]), " *
-            "ExecMainCode=$(values["ExecMainCode"]), ExecMainStatus=$(values["ExecMainStatus"])"))
+    values["LoadState"] == "loaded" &&
+    values["ActiveState"] == "inactive" &&
+    values["MainPID"] == "0" &&
+    values["Result"] == "success" &&
+    values["ExecMainCode"] == "1" &&
+    values["ExecMainStatus"] == "0" || throw(
+        ArgumentError(
+            "RTC unit exited with systemd Result=$(values["Result"]), " *
+            "ExecMainCode=$(values["ExecMainCode"]), ExecMainStatus=$(values["ExecMainStatus"])",
+        ),
+    )
     return nothing
 end
 
@@ -991,15 +1029,22 @@ function _direct_scoped_units(handle, record)
     services = record["scoped_services"]
     all(services) do unit
         unit isa AbstractString &&
-            occursin(r"^pipewireao-(parameters|analysis)-[a-z0-9-]+@[a-z0-9-]+\.service$", unit) &&
+            occursin(
+                r"^pipewireao-(parameters|analysis)-[a-z0-9-]+@[a-z0-9-]+\.service$", unit
+            ) &&
             endswith(unit, "@$instance.service")
-    end || throw(ArgumentError("direct companion service differs from the stopped RTC instance"))
+    end || throw(
+        ArgumentError("direct companion service differs from the stopped RTC instance")
+    )
     return services
 end
 
 function _scoped_unit_quiet(handle, values)
-    values["LoadState"] == "not-found" && values["ActiveState"] == "inactive" &&
-        values["MainPID"] == "0" && isempty(values["ControlGroup"]) && return true
+    values["LoadState"] == "not-found" &&
+        values["ActiveState"] == "inactive" &&
+        values["MainPID"] == "0" &&
+        isempty(values["ControlGroup"]) &&
+        return true
     values["PartOf"] == handle.unit ||
         throw(ArgumentError("direct support unit is outside the RTC shutdown relationship"))
     values["ActiveState"] in ("inactive", "failed") && values["MainPID"] == "0" ||
@@ -1051,7 +1096,8 @@ function _stopped_record(
                 scoped = _direct_scoped_units(handle, record)
                 if all(scoped) do unit
                     owner = S.properties(unit; extra = "PartOf", deadline, clock)
-                    _scoped_unit_quiet(handle, owner) && !_unit_has_jobs(unit, deadline; clock)
+                    _scoped_unit_quiet(handle, owner) &&
+                        !_unit_has_jobs(unit, deadline; clock)
                 end
                     latest = S.properties(handle.unit; extra, deadline, clock)
                     _verify_direct_unit_exit(handle, latest)
@@ -1061,8 +1107,12 @@ function _stopped_record(
             end
             if !direct && get(record, "cleanup_complete", false) === true
                 if values["ActiveState"] == "failed" &&
-                   get(record, "cleanup_pid", nothing) == handle.main_pid
-                    throw(ArgumentError("RTC service failed after reporting in-process cleanup"))
+                    get(record, "cleanup_pid", nothing) == handle.main_pid
+                    throw(
+                        ArgumentError(
+                            "RTC service failed after reporting in-process cleanup"
+                        ),
+                    )
                 end
                 isempty(get(record, "cleanup_errors", [])) ||
                     throw(ArgumentError("RTC emergency cleanup retained errors"))
@@ -1080,7 +1130,8 @@ function _retain_stopped!(
     handle.stage_root === nothing || Common.write_json(
         joinpath(handle.stage_root, "final-launch.json"), record; atomic = true
     )
-    record["phase"] == "stopped" && get(record, "error", nothing) === nothing &&
+    record["phase"] == "stopped" &&
+    get(record, "error", nothing) === nothing &&
     isempty(get(record, "cleanup_errors", [])) ||
         throw(ArgumentError("RTC stopped with a retained service failure"))
     handle.stage_root === nothing || _unlink_stage!(
@@ -1139,7 +1190,9 @@ function stop!(
             quit_deadline = min(deadline, Base.checked_add(current, Int64(8_000_000_000)))
             handle.stop_attempted = true # Native Quit may have an unknown outcome.
             command_error = try
-                _control_reply(handle, SessionCodec.RunnerCommand(:quit), quit_deadline; clock) do _, reply
+                _control_reply(
+                    handle, SessionCodec.RunnerCommand(:quit), quit_deadline; clock
+                ) do _, reply
                     PipeWireAORTC.SessionCLI.confirm_shutdown(reply)
                 end
                 nothing
@@ -1192,12 +1245,13 @@ function final_record(path::AbstractString; invocation = nothing, unit = nothing
     if isfile(receipt_path)
         receipt = Common.read_json(receipt_path; maximum = 4096)
         receipt_unit = String(receipt["unit"])
-        unit === nothing || isequal(unit, receipt_unit) ||
+        unit === nothing ||
+            isequal(unit, receipt_unit) ||
             throw(ArgumentError("requested unit differs from the session receipt"))
         unit = receipt_unit
         id = S.valid_invocation(receipt["invocation"])
         invocation === nothing ||
-        (invocation isa AbstractString && S.valid_invocation(invocation) == id) ||
+            (invocation isa AbstractString && S.valid_invocation(invocation) == id) ||
             throw(ArgumentError("requested invocation differs from the session receipt"))
         matched = match(UNIT, unit)
         matched === nothing && throw(ArgumentError("session receipt has an invalid unit"))
@@ -1212,8 +1266,9 @@ function final_record(path::AbstractString; invocation = nothing, unit = nothing
         id = S.valid_invocation(invocation)
     end
     retained = joinpath(base, "final-launch.json")
-    record = isfile(retained) ? Common.read_json(retained; maximum = 1024 * 1024) :
-             _launch_record(root, id)
+    record =
+        isfile(retained) ? Common.read_json(retained; maximum = 1024 * 1024) :
+        _launch_record(root, id)
     PipeWireAORTC.SessionLaunch.validate_ledger(record)
     record["unit"] == unit && record["invocation"] == id ||
         throw(ArgumentError("stopped session ledger differs from the stage receipt"))

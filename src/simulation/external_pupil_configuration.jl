@@ -317,7 +317,8 @@ function external_pupil_configuration(path, document)
             command_limit = Float32(limit),
             command_buffers,
             applied_command_observation = boolean(
-                get(document, "applied_command_observation", false), "applied_command_observation"
+                get(document, "applied_command_observation", false),
+                "applied_command_observation",
             ),
             mirror,
             rate,

@@ -362,9 +362,21 @@ function prepare_feedback(
         ) for branch in values(contract["branches"])
     ]
     return publish_feedback(
-        mainroot, componentroot, destination;
-        recipe, profilepath, document, receiver, graph, parameters, contract,
-        paced, role, argv, sinks, prefix,
+        mainroot,
+        componentroot,
+        destination;
+        recipe,
+        profilepath,
+        document,
+        receiver,
+        graph,
+        parameters,
+        contract,
+        paced,
+        role,
+        argv,
+        sinks,
+        prefix,
     )
 end
 
@@ -505,9 +517,21 @@ function verify_feedback_receiver(mainroot, receiver, upstream, reference, prefi
 end
 
 function publish_feedback(
-    mainroot, componentroot, destination;
-    recipe, profilepath, document, receiver, graph, parameters, contract,
-    paced, role, argv, sinks, prefix,
+    mainroot,
+    componentroot,
+    destination;
+    recipe,
+    profilepath,
+    document,
+    receiver,
+    graph,
+    parameters,
+    contract,
+    paced,
+    role,
+    argv,
+    sinks,
+    prefix,
 )
     output = checked_path(destination)
     !ispath(output) || throw(ArgumentError("feedback output must be fresh"))
