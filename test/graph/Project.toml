@@ -10,9 +10,9 @@ PipeWireAO_jll = "cde84cf6-9a21-5ce0-b5e3-1526e778c30b"
 PipeWireAORTC = {path = "../.."}
 
 [compat]
-FilterGraphAlgorithms = "=0.13.13"
-FilterGraphPipeWire = "=0.5.22"
-FilterGraphs = "=0.11.8"
+FilterGraphAlgorithms = "=0.13.14"
+FilterGraphPipeWire = "=0.5.23"
+FilterGraphs = "=0.11.9"
 PipeWireAO = "=0.9.10"
 PipeWireAO_jll = "=4.0.13"
 julia = "1.13"

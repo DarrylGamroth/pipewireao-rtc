@@ -158,6 +158,8 @@ Choose focused checks by behavior.
 
 ### Private cores and installed sessions
 
+Use a short `TMPDIR` such as `/var/tmp` for private core socket paths,
+including those in the core suite.
 Follow the [integration guide](test/integration/README.md) for MediaSession
 and the instrument README for builds, calibration and private cores. Live and
 hardware checks are opt-in. Preserve running processes and failed gates.
