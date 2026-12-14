@@ -10,10 +10,11 @@
   and [current roadmap](docs/roadmap.md#current-work). Use `rg` to locate
   requirements and follow the relevant delivery dependencies. Preserve the
   identities and meanings of `RTC-ARCH-*` and `RTC-DEV-*`.
-- Maintain delivery status in the roadmap's **Current work** section. Use the
-  [evidence index](docs/EVIDENCE_INDEX.md) to find or record dated results. Reuse
-  evidence only within its source, dependency, configuration and measurement
-  scope. Leave the inactive full-RTC archive alone unless the task changes scope.
+- Update the roadmap's **Current work** section when delivery status changes.
+  Use the [evidence index](docs/EVIDENCE_INDEX.md) to find or record dated
+  results. Reuse evidence only within its source, dependency, configuration
+  and measurement scope. Leave the inactive full-RTC archive alone unless the
+  task changes scope.
 
 ## Ownership
 
@@ -101,6 +102,11 @@
   outcomes without an operation journal or a durable write gate. Artifact
   provenance and management receipts have separate contracts. Require live
   protocol evidence for readiness.
+- Use the same positive [numeric acquisition ID](docs/ACQUISITION_LIFECYCLE_CONTROL.md)
+  in the owner declaration, snapshots and client. Select the
+  [session by UUID](docs/SESSION_DISCOVERY.md) and verify its live identity
+  with fresh Status. For a runtime handle, use `SessionRuntime.ensure_running!`
+  to request Start only from Ready and verify Running.
 - Use bounded YAML for human-authored instrument, RTC, simulation, profile,
   calibration and GUI configuration, and relaxed SPA-JSON for native PipeWire
   configuration. Keep instrument declarations and named graphs in the
@@ -118,64 +124,68 @@
 
 ## Validation
 
-Use Julia 1.13 or newer. Check [Project.toml](Project.toml) for package
-compatibility and the selected environment for the resolved Julia and native
-dependencies. Run the core tests from the RTC package environment with the
-matching native prefix:
+### Local checks
+
+Use Julia 1.13 or newer as allowed by [Project.toml](Project.toml). Add
+General and [DarrylGamrothRegistry](https://github.com/DarrylGamroth/PackageRegistry)
+if absent. Match the native prefix to the resolved libraries. From the
+repository root, [instantiate the workspace](.github/workflows/ci.yml) and run
+the core tests.
 
 ```sh
+julia --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate(; workspace=true)'
 julia --startup-file=no --project=. -e 'using Pkg; Pkg.test(; allow_reresolve=false)'
 ```
 
-- Choose focused checks by behavior. For cold instrument export and profile
-  validation, use [test_instrument_export.jl](test/test_instrument_export.jl).
-  For export, registered resolution, installation and software relocation,
-  run `julia --startup-file=no --project=. test/runtime_install_registry.jl`
-  after instantiating the workspace. This selector registers the Git `HEAD`
-  tree in a disposable depot under `/var/tmp` and verifies the installed
-  dependency trees against the workspace lock. It uses the PipeWireAO JLL
-  prefix unless `PIPEWIREAO_PREFIX` selects a compatible SDK. Pass an LCOV
-  output path as the optional argument to record the registered CLI's
-  coverage against the checkout. For offline export without a registry
-  entry, pass `--prepare-only` to
-  [runtime_install.jl](test/runtime_install.jl). Add `--direct-session` to the
-  registry selector to start the installed RTC on a private core, admit a
-  software detector, and verify native Quit using a Linux systemd user manager.
-  Reinstall generated units
-  after moving an application with absolute service paths.
-- Use the [HIL configuration guide](docs/HIL_CONFIGURATION.md) for simulation
-  export selectors. Use the instrument repository's README for instrument
-  build, calibration and private-core commands. For optional science or
-  accelerator checks, use an environment containing the relevant extension
-  dependencies. The compiled simulation export selector needs matching HIL
-  test sources. For [captured optical preparation](test/captured_optical_preparation.jl),
-  select `PIPEWIREAORTC_TEST_BACKEND=cpu`, `cuda` or `amdgpu` in the matching
-  environment.
-- Use the [integration guide](test/integration/README.md) for MediaSession
-  private-core and installed-session checks. For the
-  [calibration command endpoint](docs/reviews/20261104-calibration-worker/REVIEW.md),
-  match the client libraries and `PIPEWIREAO_PREFIX`. Run
-  `calibration_transport.jl` with `--threads=3,1` and
-  `calibration_named_transport.jl` and `calibration_readiness.jl` with
-  `--threads=4,1`. The extra interactive thread runs the control task.
-  Use three default threads for
-  `test_calibration_capture_private_core.jl`.
-- The [physical-offset private-core selectors](docs/reviews/20261105-graph-buffers/REVIEW.md)
-  use the HIL helper. Use three default threads for
-  `physical_offset_inputs_private_core.jl` and `--threads=4,0` for
-  `physical_offsets_private_core.jl`. The helper selects its daemon via
-  `PIPEWIREAO_HIL_TEST_PREFIX` or the JLL default. Match client libraries to that
-  daemon.
-- For changes to the C management companion, use the
+Choose focused checks by behavior.
+
+- For [cold export and profiles](test/test_instrument_export.jl), use the core suite.
+  To export offline without an RTC registry entry, explicitly set
+  `PIPEWIREAO_PREFIX` to a compatible SDK and run
+  `julia --startup-file=no --project=. test/runtime_install.jl --prepare-only`.
+- Use the [CPU science](test/science/README.md) and [graph owner](test/graph/README.md)
+  environments for optional extensions. [Compiled simulation export](docs/HIL_CONFIGURATION.md)
+  needs matching HIL test sources. For standalone
+  [captured optical preparation](test/captured_optical_preparation.jl), select
+  `PIPEWIREAORTC_TEST_BACKEND=cpu`, `cuda` or `amdgpu` with matching dependencies.
+- For the C management companion, use
   [Meson and private-socket checks](runtime/README.md#compiled-management-companion).
-  Live and hardware checks are opt-in. Leave existing daemons, instruments and
-  experiments running. Preserve failed gates and their scope. Report functional,
-  numerical, allocation, cadence, latency and hardware results with their own
-  validation scopes.
 - For documentation changes, check local links and anchors, Markdown structure,
   whitespace, final newlines and requirement IDs. Render changed Mermaid
   diagrams with the local Podman image
   `ghcr.io/mermaid-js/mermaid-cli/mermaid-cli:latest`, mounting source read-only
   and writing to a temporary directory. Keep diagrams VS Code-compatible.
-- Commit each coherent, verified changeset. Keep commits focused and preserve
-  local dependency order and published history.
+
+### Private cores and installed sessions
+
+Follow the [integration guide](test/integration/README.md) for MediaSession
+and the instrument README for builds, calibration and private cores. Live and
+hardware checks are opt-in. Preserve running processes and failed gates.
+Report functional, numerical, allocation, cadence, latency and hardware
+results within their own validation scopes.
+
+- The [CPU science runner](test/science/README.md) matches calibration and
+  offset daemons to the client JLL. For standalone offset tests, match
+  `PIPEWIREAO_HIL_TEST_PREFIX` to the client. Inputs use the HIL helper and
+  the return path uses RTC's `with_control_private_core`.
+- For standalone calibration, match `PIPEWIREAO_PREFIX` to the client. Use
+  `--threads=3,1` for `calibration_transport.jl` and `--threads=4,1` for
+  `calibration_named_transport.jl` and `calibration_readiness.jl` to reserve
+  an interactive control thread. Use three default threads for
+  `test_calibration_capture_private_core.jl`.
+
+### Commit and installation verification
+
+Commit each coherent change after local checks pass. Preserve dependency order
+and published history. For installation and relocation, run
+`julia --startup-file=no --project=. test/runtime_install_registry.jl`
+after committing. The [selector](test/runtime_install_registry.jl) registers
+`HEAD` under `/var/tmp` and checks installed dependency trees against the
+workspace lock. Tracked files under `src/`, `ext/` and `assets/` and the root
+`Project.toml` must match `HEAD`. The selector uses the PipeWireAO JLL unless
+`PIPEWIREAO_PREFIX` selects a compatible SDK. Pass an optional LCOV path
+for registered CLI coverage.
+
+Add `--direct-session` with a Linux systemd user manager to admit a software
+detector on a private core and verify native Quit. Reinstall generated units
+after moving an application with absolute service paths.
