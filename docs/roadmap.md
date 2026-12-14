@@ -62,6 +62,11 @@ image with Hsm 0.3.4. [Dispatch verification](validation/session-owner-20261207/
 
 ### Shared RTC review
 
+The [dependency refresh](validation/dependency-refresh-20261214.md) updates
+the CPU graph and science test projects. CUDA and AMDGPU passed seeded
+detector replay with independent and shared propagation on each device.
+Instrument deployments retain their selected versions.
+
 Modes can export an existing scientific graph output through an independent
 telemetry queue for optional analysis. The cold exporter validates the graph
 port and its queue before sealing the application.
