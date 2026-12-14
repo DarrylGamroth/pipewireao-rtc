@@ -1,7 +1,7 @@
 using Test, PipeWireAO, PipeWireAORTC
 import Hsm
 import Clocks
-include("test_control_client.jl")
+include("helpers/control_client_profile.jl")
 include("control_private_core.jl")
 const Endpoint = PipeWireAORTC.ControlEndpoint
 

@@ -1,6 +1,9 @@
 import Clocks
 # Optional CPU integration: no desktop core, instrument session or GPU is used.
-include("test_correction_observer.jl")
+using Test,
+    PipeWireAORTC, PipeWireAO, FilterGraphAlgorithms, FilterGraphPipeWire, FilterGraphs
+
+include("helpers/correction_graph.jl")
 include("control_private_core.jl")
 
 @testset "Idle correction deadline publishes from a native timer" begin

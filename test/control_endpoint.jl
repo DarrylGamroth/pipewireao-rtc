@@ -1,6 +1,6 @@
 using Test, PipeWireAO, PipeWireAORTC
 
-include("test_control_client.jl")
+include("helpers/control_client_profile.jl")
 include("control_private_core.jl")
 const OwnerEndpoint = PipeWireAORTC.ControlEndpoint
 const DECODE_DELAY = Ref(0.0)

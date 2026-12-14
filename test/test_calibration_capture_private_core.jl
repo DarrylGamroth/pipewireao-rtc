@@ -1,4 +1,5 @@
-include("test_calibration_capture.jl")
+using Test, PipeWireAO, PipeWireAORTC
+include("helpers/calibration_capture_fixture.jl")
 include("control_private_core.jl")
 
 function capture_link(core, registry, source, sink)
@@ -96,16 +97,20 @@ end
             roundtrip(core)
             start!(capture)
             foreach(start!, sources)
-            sequence_counter = Ref(0)
-            function acquire()
-                sequence = sequence_counter[] += 1
+            @testset "Capture sequence $sequence" for sequence in 1:2
+                # Distinct markers detect crossed streams and stale data after rearming.
+                markers = (;
+                    raw = UInt16(sequence),
+                    slopes = -Float32(sequence),
+                    flux = Float32(10 * sequence),
+                    validity = isodd(sequence),
+                )
                 arm_exposure!(capture, exposure(sequence))
                 publisher = @async begin
                     sleep(0.01)
-                    for (index, source) in enumerate(sources)
-                        slot = values(capture.slots)[index]
-                        T = eltype(slot.wire)
-                        payload = T === Bool ? Bool[false, true] : T.(1:length(slot.wire))
+                    for (name, source) in zip(keys(declarations), sources)
+                        slot = getproperty(capture.slots, name)
+                        payload = fill(getproperty(markers, name), length(slot.wire))
                         token = submit_array!(
                             source,
                             payload,
@@ -129,17 +134,15 @@ end
                     capture; deadline = PipeWireAORTC.ControlClient.monotonic() + 15
                 )
                 fetch(publisher)
-                @test result.arrays.raw == UInt16[1 2 3; 4 5 6]
-                @test result.arrays.slopes == Float32[1 2; 3 4]
-                @test result.arrays.validity == [false, true]
+                for (name, value) in pairs(markers)
+                    @test all(==(value), getproperty(result.arrays, name))
+                end
                 @test all(
                     receipt -> receipt.identity == identity(sequence),
                     values(result.metadata),
                 )
                 @test all(slot -> slot.buffer.handle == C_NULL, values(capture.slots))
             end
-            acquire()
-            acquire()
             # A full identity mismatch over a real link faults the armed capture.
             arm_exposure!(capture, exposure(3))
             source = sources[findfirst(==(:raw), keys(declarations))]
