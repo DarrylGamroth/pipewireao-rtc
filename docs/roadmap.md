@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-13. The active scope is the non-actuating development RTC.
+Updated 2026-12-14. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -12,10 +12,12 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### Session clients and simulator owners
 
-PipeWireAORTC 0.8 exposes ID-based selection, the verified session identity
-and conditional Start. Simulator owners resolve revocations under the loop lock.
-The [API migration record](validation/session-api-20261213.md) lists caller changes,
-the supported HIL versions and the scope of the checks.
+PipeWireAORTC 0.9 requires a numeric [acquisition ID](ACQUISITION_LIFECYCLE_CONTROL.md).
+Use AdaptiveOpticsSimPipeWireHIL 0.6.1 for managed simulations.
+Clients select a session by ID, verify its identity and request conditional
+Start. Simulator owners resolve revocations under the loop lock.
+The [API migration record](validation/session-api-20261213.md) lists caller changes
+and the scope of the 0.8 checks.
 
 ### Running simulator calibration
 
