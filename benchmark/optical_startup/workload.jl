@@ -15,8 +15,8 @@ function optical_workload(config)
     options = merge(OpticalOwner.Configuration.configuration(config), (; owner_check=Returns(nothing)))
     options.backend === :cpu || error("workload requires CPU")
     OpticalOwner.Configuration.verify_external_pupil_declaration(options)
-    mode = Val(options.version)
-    clocked = mode === Val(6)
+    mode = OpticalOwner.managed_mode(options.version)
+    clocked = mode isa OpticalOwner.ClockedOpticalMode
     mode isa OpticalOwner.OpticalMode || error("expected managed optical configuration")
     science = measure("prepare optical model") do
         OpticalOwner.prepare_optics(options, mode)

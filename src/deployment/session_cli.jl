@@ -260,41 +260,12 @@ function sessions()
     ]
 end
 
-function _session_entry(session_id::AbstractString)
-    id = Discovery._session_id(session_id)
-    directory = Discovery.existing_registry_directory()
-    directory === nothing && throw(ArgumentError("no local RTC session registry exists"))
-    entries = filter(Discovery.list_sessions(directory)) do entry
-        entry.record !== nothing && entry.record.session_id == id
-    end
-    length(entries) == 1 ||
-        throw(ArgumentError("selected RTC session is absent from the local listing"))
-    return only(entries)
-end
-
-"Retain the exact direct connection used to prove the selected session's Status."
-function select_direct_session(
-    session_id::AbstractString;
-    clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
-    deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
-)
-    result = SessionClient.select_direct_session(
-        _session_entry(session_id); deadline = S.deadline_ns(deadline), clock
-    )
-    return selected_connection(result)
-end
-
-selected_connection(result::SessionClient.Connection) = result
-selected_connection(result) =
-    throw(ArgumentError("selected RTC session is $(result.verification): $(result.detail)"))
-
 function session_status(connection::SessionClient.Connection)
-    selected = connection.selected
-    status = selected.status
+    status = SessionClient.selected_status(connection)
     status.authority === :rtc_session ||
         throw(ArgumentError("selected endpoint is not a direct RTC session"))
     return Dict(
-        "label" => selected.record.label,
+        "label" => connection.selected.record.label,
         "session_id" => status.session_id,
         "owner_pid" => status.owner_pid,
         "instance" => status.incarnation,
@@ -318,9 +289,9 @@ function control_session(
         throw(ArgumentError("control timeout must be finite and positive"))
     command = Commands.parse(argv)
     deadline = Base.checked_add(Clocks.time_nanos(clock), S.duration_ns(timeout))
-    connection = select_direct_session(session_id; deadline, clock)
+    connection = SessionClient.select_session(session_id; deadline_ns = deadline, clock)
     try
-        completion = SessionClient.request!(connection, command; deadline)
+        completion = SessionClient.request!(connection, command; deadline_ns = deadline)
         return SessionClient.render_direct(connection, completion)
     finally
         close(connection)
@@ -339,7 +310,7 @@ end
 
 function restart_step!(connection, operation, state, deadline)
     command = Session.RunnerCommand(operation)
-    completion = SessionClient.request!(connection, command; deadline)
+    completion = SessionClient.request!(connection, command; deadline_ns = deadline)
     reply = SessionClient.render_direct(connection, completion)
     reply["ok"] === true && reply["state"] == state ||
         throw(ArgumentError("RTC $operation did not complete in $state: $(reply["error"])"))
@@ -349,7 +320,7 @@ end
 function restart_session(session_id::AbstractString; clock = Clocks.SystemNanoClock())
     started = Clocks.time_nanos(clock)
     deadline = Base.checked_add(started, S.duration_ns(30))
-    connection = select_direct_session(session_id; deadline, clock)
+    connection = SessionClient.select_session(session_id; deadline_ns = deadline, clock)
     try
         hold = restart_step!(connection, :session_stop, "Ready", deadline)
         reset = restart_step!(connection, :reset, "Ready", deadline)
@@ -467,7 +438,7 @@ function main(argv = ARGS)
         println(JSON.json(sessions()))
     elseif command == "select-session"
         args = C.cli_arguments(rest; required = ["session"])
-        connection = select_direct_session(args.session)
+        connection = SessionClient.select_session(args.session)
         try
             println(JSON.json(session_status(connection)))
         finally

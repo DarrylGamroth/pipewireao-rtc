@@ -5,6 +5,8 @@ import JSON, SHA
 import ..Common
 import ..DeploymentConfiguration
 
+public verify_declaration, mirror_properties
+
 const PROPERTY = "pipewireao.rtc.session.instrument"
 const HASH_PROPERTY = PROPERTY * ".sha256"
 const MAX_BYTES = 1024 * 1024

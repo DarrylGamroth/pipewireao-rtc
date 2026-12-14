@@ -4,6 +4,8 @@ using ..Common
 import PipeWireAO
 import Clocks
 
+public pin_loop!
+
 export PlacementError, cpu_set, credentials, snapshot, inherited_cpus, pin_supervisor
 
 struct PlacementError <: Exception

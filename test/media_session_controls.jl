@@ -453,16 +453,16 @@ end
     legacy = SourceControl.Mailbox(Int64(17))
     @test !haskey(SourceControl.source_properties(legacy), SourceControl.REVOCATION_PROPERTY)
     SourceControl.stage!(legacy, SourceControl.REVOKE, Int64(1))
-    @test SourceControl.pending(legacy)[1] == SourceControl.INITIAL
+    @test SourceControl.resolve_pending!(legacy)[1] == SourceControl.INITIAL
     @test legacy.rejected_result == -Base.Libc.EOPNOTSUPP
 
     inbox = SourceControl.Mailbox(Int64(17); revocation=true)
     SourceControl.stage!(inbox, SourceControl.RUN, Int64(1), false)
-    @test SourceControl.pending(inbox) == (SourceControl.RUN, 1, false)
+    @test SourceControl.resolve_pending!(inbox) == (SourceControl.RUN, 1, false)
     SourceControl.stage!(inbox, SourceControl.REVOKE, Int64(2))
     SourceControl.stage!(inbox, SourceControl.REVOKE, Int64(2))
     @test inbox.rejected_kind == SourceControl.INITIAL
-    @test SourceControl.pending(inbox) == (SourceControl.REVOKE, 2, false)
+    @test SourceControl.resolve_pending!(inbox) == (SourceControl.REVOKE, 2, false)
     @test (inbox.rejected_kind, inbox.rejected_token, inbox.rejected_result) ==
         (SourceControl.RUN, 1, -Base.Libc.ECANCELED)
 end

@@ -356,6 +356,7 @@ function external_pupil_configuration(path, document)
     )
 end
 
+"""Verify the configured optical source against the instrument declaration."""
 function verify_external_pupil_declaration(options)
     IC = InstrumentConfiguration
     actual = InstrumentDefinition.load(options.instrument).document

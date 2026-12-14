@@ -10,6 +10,13 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
+### Session clients and simulator owners
+
+PipeWireAORTC 0.8 exposes ID-based selection, the verified session identity
+and conditional Start. Simulator owners resolve revocations under the loop lock.
+The [API migration record](validation/session-api-20261213.md) lists caller changes,
+the supported HIL versions and the scope of the checks.
+
 ### Running simulator calibration
 
 The session gate reserves scientific writes for one admitted controller.

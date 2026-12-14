@@ -793,7 +793,7 @@ function run_case(selected; progress = _no_session_progress)
             prefix = selected.prefix,
             deadline = clock() + startup_budget(spec),
         )
-        ready = W.ready(handle; deadline = clock() + 30)
+        ready = W.session_status(handle)
         ledger = W.final_record(first_stage)
         receipt["rtc_runtime"] = runtime_cohort(
             selected.package,
@@ -939,7 +939,7 @@ function run_case(selected; progress = _no_session_progress)
             prefix = selected.prefix,
             deadline = clock() + startup_budget(spec),
         )
-        aos_source || W.ready(handle; deadline = clock() + 30)
+        aos_source || W.session_status(handle)
         fresh = session_phase(handle, "Ready")
         second = W.final_record(second_stage)
         receipt["fresh_rtc_runtime"] = runtime_cohort(

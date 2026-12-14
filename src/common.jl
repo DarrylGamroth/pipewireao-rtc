@@ -5,10 +5,13 @@ using JSON
 using SHA
 using YAML
 
+public startup_phase, prepare_reference_clock, ACQUISITION_METADATA, TELEMETRY_METADATA
+
 export read_json,
     read_yaml, parse_json, write_json, write_yaml, sha256_file, cli_arguments, run_checked
 
 # Use only during cold preparation, before accepting deadline-bound work.
+"""Run a cold preparation phase and record its elapsed time for the owner."""
 function startup_phase(f, owner, phase)
     @info "Startup phase started" owner phase
     started = time_ns()

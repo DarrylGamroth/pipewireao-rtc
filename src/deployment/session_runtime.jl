@@ -19,8 +19,8 @@ import ..PipeWireAORTC
 export Handle,
     start!,
     attach,
-    ready,
-    running!,
+    session_status,
+    ensure_running!,
     control!,
     source_status,
     stop!,
@@ -733,14 +733,14 @@ _stopped_identity(::AbstractString, ::AbstractString) = nothing
 function _selected(
     record, deadline; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock()
 )
-    entry = PipeWireAORTC.SessionCLI._session_entry(record["session_uuid"])
+    entry = Session._session_entry(record["session_uuid"])
     locator = entry.record
     locator.owner_pid == record["session_pid"] &&
     locator.incarnation == record["session_control_instance"] &&
     locator.remote == record["remote"] &&
     locator.node_name == "pipewireao.rtc.session." * record["name"] ||
         throw(ArgumentError("discovery locator differs from the exact RTC launch"))
-    connection = Session.select_direct_session(entry; deadline = S.deadline_ns(deadline), clock)
+    connection = Session.select_session(entry; deadline_ns = S.deadline_ns(deadline), clock)
     _direct_connection(connection)
     return connection
 end
@@ -791,16 +791,18 @@ function _source_endpoint(source)
 end
 
 """
-    ready(handle; kwargs...)
+    session_status(handle; kwargs...)
 
-Return a compatibility view built from a live direct Status and exact launch ledger.
+Return a fresh native Status and verified launch identity, including the
+sealed application path and session control instance. The phase can be Ready
+or Running. Supply an absolute monotonic deadline in nanoseconds.
 """
-function ready(
+function session_status(
     handle::Handle;
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
-    deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
+    deadline_ns::Int64 = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
 )
-    deadline = S.deadline_ns(deadline)
+    deadline = deadline_ns
     live = _identity(handle.unit, handle.runtime_root; deadline, clock)
     (live.invocation, live.main_pid, live.start_ticks, live.cgroup) ==
     (handle.invocation, handle.main_pid, handle.start_ticks, handle.cgroup) ||
@@ -811,7 +813,7 @@ function ready(
     connection = _selected(record, deadline; clock)
     lifecycle = nothing
     try
-        status = connection.selected.status
+        status = Session.selected_status(connection)
         status.lifecycle in (:ready, :running) &&
         status.owner_pid == UInt32(handle.main_pid) &&
         status.incarnation == record["session_control_instance"] &&
@@ -839,6 +841,8 @@ function ready(
         "session_start_ticks" => handle.start_ticks,
         "instance" => handle.invocation,
         "private_runtime" => record["runtime"],
+        "application" => realpath(record["session_process"]["project"]),
+        "session_control_instance" => record["session_control_instance"],
         "observation_remote" => record["remote"],
         "source-owner" => source_role,
         "source_endpoint" => endpoint,
@@ -848,26 +852,27 @@ function ready(
         "admitted" => true,
     )
 end
-ready(
+session_status(
     path::AbstractString;
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
-    deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
-) = ready(attach(path; deadline, clock); deadline, clock)
+    deadline_ns::Int64 = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
+) = session_status(attach(path; deadline = deadline_ns, clock); deadline_ns, clock)
 
 """
-    running!(handle; kwargs...)
+    ensure_running!(handle; kwargs...)
 
 Start a held Ready session once, then require a fresh native Running Status.
+Use one absolute monotonic deadline in nanoseconds for the whole operation.
 """
-function running!(
+function ensure_running!(
     handle::Handle;
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
-    deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
+    deadline_ns::Int64 = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
 )
-    observed = ready(handle; deadline, clock)
+    observed = session_status(handle; deadline_ns, clock)
     if observed["phase"] == "ready"
         completion = control!(
-            handle, SessionCodec.RunnerCommand(:session_start); deadline, clock
+            handle, SessionCodec.RunnerCommand(:session_start); deadline = deadline_ns, clock
         )
         completion["ok"] === true && completion["state"] == "Running" ||
             throw(ArgumentError(
@@ -875,7 +880,7 @@ function running!(
                 string(get(completion, "error", nothing) === nothing ?
                     get(completion, "result", nothing) : completion["error"]),
             ))
-        observed = ready(handle; deadline, clock)
+        observed = session_status(handle; deadline_ns, clock)
     end
     observed["phase"] == "running" ||
         throw(ArgumentError("RTC session did not retain Running"))
@@ -904,12 +909,12 @@ function _control_reply(verify, handle, command, deadline; clock)
     record = _ledger(handle)
     connection = _selected(record, deadline; clock)
     try
-        status = connection.selected.status
+        status = Session.selected_status(connection)
         status.owner_pid == UInt32(handle.main_pid) &&
         status.incarnation == record["session_control_instance"] &&
         status.remote == record["remote"] ||
             throw(ArgumentError("direct control selected a different RTC session"))
-        reply = Session.request!(connection, command; deadline)
+        reply = Session.request!(connection, command; deadline_ns = deadline)
         return verify(connection, reply)
     finally
         close(connection)

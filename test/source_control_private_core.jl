@@ -61,7 +61,7 @@ function check_source(socket)
         submit(run_control_request(1, :running))
         wait_for(() -> inbox.ready[], "Run staged")
         with_thread_loop_lock(loop) do _
-            @test Source.pending(inbox) == (Source.RUN, 1, true)
+            @test Source.resolve_pending!(inbox) == (Source.RUN, 1, true)
             Source.report_ready!(inbox, Int64(1), UInt64(4))
             Source.publish!(inbox, filter, Source.RUN, Int64(1), Int32(0),
                 merge(paused, (; running=true)), Int64(1))
@@ -72,12 +72,18 @@ function check_source(socket)
 
         # Revoke overtakes a pending Reset. Both outcomes must reach the client.
         submit(reset_control_request(2))
-        wait_for(() -> Source.pending(inbox) == (Source.RESET, 2, false), "Reset staged")
+        wait_for(() -> Source.resolve_pending!(inbox) == (Source.RESET, 2, false), "Reset staged")
         request = PropsBuffer(Source.REVOKE_NAMES, Source.query_values(Int64(3), INSTANCE))
         submit(request.pod)
         wait_for(() -> inbox.pending_revoke == 3, "Revoke staged")
         with_thread_loop_lock(loop) do _
-            @test Source.pending(inbox) == (Source.REVOKE, 3, false)
+            @test Source.resolve_pending!(inbox) == (Source.REVOKE, 3, false)
+            @test_throws "generation must be positive" Source.publish!(
+                inbox, filter, Source.REVOKE, Int64(3), Int32(0), paused, Int64(0)
+            )
+            @test Source.resolve_pending!(inbox) == (Source.REVOKE, 3, false)
+            @test inbox.pending_revoke == 0
+            @test inbox.rejected_token == 2
             Source.publish!(inbox, filter, Source.REVOKE, Int64(3), Int32(0), paused, Int64(1))
             Source.publish_rejection!(inbox, filter, paused, Int64(1))
             @test !inbox.ready[]
@@ -89,7 +95,7 @@ function check_source(socket)
 
         query = PropsBuffer(Source.QUERY_NAMES, Source.query_values(Int64(4), INSTANCE))
         submit(query.pod)
-        wait_for(() -> Source.pending(inbox) == (Source.QUERY, 4, false), "Query staged")
+        wait_for(() -> Source.resolve_pending!(inbox) == (Source.QUERY, 4, false), "Query staged")
         with_thread_loop_lock(loop) do _
             Source.publish!(inbox, filter, Source.QUERY, Int64(4), Int32(0), paused, Int64(1))
         end
@@ -97,7 +103,7 @@ function check_source(socket)
         @test committed[][3:end] == (Source.QUERY, 4, 0, 1, 5, false, false, 1, 4)
 
         submit(reset_control_request(5))
-        wait_for(() -> Source.pending(inbox) == (Source.RESET, 5, false), "fresh Reset staged")
+        wait_for(() -> Source.resolve_pending!(inbox) == (Source.RESET, 5, false), "fresh Reset staged")
         with_thread_loop_lock(loop) do _
             next_generation = merge(paused, (; sequence=UInt64(0), acquired_sequence=UInt64(0)))
             Source.publish!(inbox, filter, Source.RESET, Int64(5), Int32(0), next_generation, Int64(2))
@@ -110,7 +116,7 @@ function check_source(socket)
             (Source.PRODUCTION, Source.PRODUCTION_NAMES, Int64(7)),
         )
             submit(PropsBuffer(names, Source.query_values(token, INSTANCE)).pod)
-            wait_for(() -> Source.pending(inbox) == (kind, token, false), "source selection")
+            wait_for(() -> Source.resolve_pending!(inbox) == (kind, token, false), "source selection")
             with_thread_loop_lock(loop) do _
                 state = merge(paused, (; running=true, sequence=UInt64(token)))
                 Source.publish!(inbox, filter, kind, token, Int32(0), state, Int64(2))

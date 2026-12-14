@@ -9,6 +9,8 @@ import JSON, SHA, FITSIO
 import ..Schemas
 import ..Common, ..DeploymentConfiguration, ..InstrumentDefinition, ..Artifacts
 
+public SIMULATOR_PREPARATION
+
 public load,
     load_simulation,
     load_simulation_source,

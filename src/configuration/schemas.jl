@@ -4,12 +4,15 @@ module Schemas
 import ..Common
 import ..package_root
 
+public identifier
+
 const CATALOG_PATH = joinpath(package_root(), "data", "schemas.yaml")
 Base.include_dependency(CATALOG_PATH)
 const CATALOG = Common.read_yaml(CATALOG_PATH)
 const BY_ID = Dict(contract["id"] => contract for contract in values(CATALOG))
 
 declaration(name::AbstractString) = CATALOG[name]
+"""Return the wire identifier of a declared schema name."""
 identifier(name::AbstractString) = declaration(name)["id"]
 context() = Dict("schemas" => CATALOG)
 

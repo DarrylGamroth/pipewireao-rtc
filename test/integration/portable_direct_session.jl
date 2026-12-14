@@ -232,7 +232,7 @@ function select_runtime(site, environment)
 end
 
 function ready_on_release(session, release)
-    ready = Runtime.ready(session; deadline = deadline(20))
+    ready = Runtime.session_status(session; deadline_ns = Clocks.time_nanos(Clocks.SystemNanoClock()) + 20_000_000_000)
     @test ready["phase"] == "ready" && ready["admitted"] === true
     launch = RTC.Common.read_json(joinpath(session.runtime_root, "launch.json"))
     @test launch["session_process"]["project"] == release
@@ -406,7 +406,7 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
         attached = Runtime.attach(stage; deadline = deadline(20))
         @test attached.invocation == handle.invocation
         @test Runtime.attach(handle.unit; deadline = deadline(20)).main_pid == attached.main_pid
-        ready = Runtime.ready(attached; deadline = deadline(20))
+        ready = Runtime.session_status(attached; deadline_ns = Clocks.time_nanos(Clocks.SystemNanoClock()) + 20_000_000_000)
         @test ready["phase"] == "ready" && ready["admitted"] === true
         @test ready["source_endpoint"] == Dict("profile" => "external-stream")
         @test ready["observation_remote"] == socket
@@ -482,16 +482,16 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
             @test entry.record.owner_pid == attached.main_pid
             @test entry.record.remote == socket
             @test entry.record.node_name == "pipewireao.rtc.session.portable-detector"
-            client = RTC.SessionClient.select_direct_session(entry; deadline = deadline(20))
+            client = RTC.SessionClient.select_session(id)
             @test client isa RTC.SessionClient.Connection
             if client isa RTC.SessionClient.Connection
                 try
-                    status = client.selected.status
+                    status = RTC.SessionClient.selected_status(client)
                     @test status.session_id == id && status.lifecycle === :ready
                     @test status.owner_pid == attached.main_pid
                     @test status.incarnation == entry.record.incarnation
                     reply = RTC.SessionClient.request!(
-                        client, RTC.RunnerCodec.RunnerCommand(:status); deadline = deadline(20)
+                        client, RTC.SessionClient.RunnerCommand(:status); deadline_ns = Clocks.time_nanos(Clocks.SystemNanoClock()) + 20_000_000_000
                     )
                     @test reply isa RTC.SessionCodec.Completion
                     @test reply.lifecycle === RTC.RunnerCodec.Ready

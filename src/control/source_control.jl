@@ -1,7 +1,16 @@
-"""Existing native v1 finite-source control, shared by instrument HIL owners."""
+"""Native v1 source controls shared by simulation owners.
+
+Stage scalar requests in callbacks. Resolve pending requests and publish results
+under the PipeWire loop lock. Only the source owner applies commands between
+completed exchanges, outside the lock.
+"""
 module SourceControl
 
 using PipeWireAO
+
+public Mailbox, source_properties, ParameterChanged, ParameterOverflow,
+    resolve_pending!, apply!, publish!, publish_rejection!, report_ready!, observe_clock!,
+    INITIAL, RUN, RESET, QUERY, REVOKE, LAB, PRODUCTION
 
 # All fields use standard scalar PODs in SPA_PROP_params. Run/reset retain the
 # existing native V1 encoding; source-query and source-snapshot have separate
@@ -205,6 +214,11 @@ function Mailbox(instance::Int64; revocation::Bool = false, conditions::Bool = f
     )
 end
 
+"""
+    source_properties(mailbox)
+
+Return the source capabilities to advertise with this mailbox.
+"""
 function source_properties(mailbox::Mailbox)
     properties = Dict(
         "pipewireao.run-control" => "true",
@@ -265,6 +279,11 @@ function stage!(
     return nothing
 end
 
+"""
+    ParameterChanged(mailbox)
+
+Stage a scalar control from a stream or filter callback without advancing the plant.
+"""
 struct ParameterChanged{M}
     mailbox::M
 end
@@ -334,6 +353,11 @@ function (callback::ParameterChanged)(
     port === nothing && callback(filter, id, pod)
     return nothing
 end
+"""
+    ParameterOverflow(mailbox)
+
+Record rejection of an oversized source parameter in the callback.
+"""
 struct ParameterOverflow{M}
     mailbox::M
 end
@@ -343,8 +367,14 @@ function (callback::ParameterOverflow)(::Stream, id::UInt32, total::Int)
     return nothing
 end
 
-"""Read the pending scalar request while holding the source loop lock."""
-function pending(mailbox::Mailbox)
+"""
+    resolve_pending!(mailbox)
+
+Resolve any pending revocation and return the staged kind, token and run flag.
+Hold the source loop lock. A revocation cancels a superseded request and stages
+its rejection. The returned request remains pending until `publish!`.
+"""
+function resolve_pending!(mailbox::Mailbox)
     if mailbox.pending_revoke != 0
         if mailbox.kind != INITIAL
             reject!(mailbox, mailbox.kind, mailbox.token, Int32(-Base.Libc.ECANCELED))
@@ -463,7 +493,13 @@ function observe_clock!(state, now::Int64)
     return now
 end
 
-"""Apply one validated request outside the PipeWire lock, between exchanges.
+"""
+    apply!(state, kind, token, requested_running, now, period, reset_owner!)
+
+Apply a Run, Reset, Query or Revoke between exchanges outside the loop lock.
+Return zero on success or a negative native error code. The owner provides
+`host_ns`, `deadline_ns`, `last_request_id`, `running`, `completed` and `sequence`.
+The reset callback must reset the owner before the cursor is cleared.
 
 The owner passes its one signed nanosecond decision sample for the current loop.
 The host pacing period is independent of scientific model/exposure durations.

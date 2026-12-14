@@ -30,6 +30,10 @@ end
     @test P.SessionCLI.SessionLaunch === P.SessionLaunch
     @test P.SessionCLI.SessionInstall === P.SessionInstall
     for name in (
+        :Common,
+        :Placement,
+        :Schemas,
+        :DeploymentConfiguration,
         :SessionConfiguration,
         :SessionInstall,
         :SessionRuntime,
@@ -43,6 +47,19 @@ end
     )
         @test Base.ispublic(P, name)
         @test parentmodule(getproperty(P, name)) === P
+    end
+    for (owner, operations) in (
+        P.SessionRuntime => (:session_status, :ensure_running!),
+        P.SourceControl => (:resolve_pending!, :publish!, :publish_rejection!, :apply!),
+        P.AOSOwner => (:command_shapes, :command_items, :verify_external_pupil_declaration,
+            :verify_pupil_source_declaration),
+        P.InstrumentDefinition => (:mirror_properties, :verify_declaration),
+        P.Placement => (:pin_loop!,),
+    )
+        for operation in operations
+            @test Base.ispublic(owner, operation)
+            @test Docs.hasdoc(owner, operation)
+        end
     end
     for (script, name) in (
         ("configuration", :SessionConfiguration),

@@ -136,6 +136,7 @@ function pupil_source_configuration(path, document)
     )
 end
 
+"""Verify the configured pupil source against the instrument declaration."""
 function verify_pupil_source_declaration(options)
     IC = InstrumentConfiguration
     actual = InstrumentDefinition.load(options.instrument).document

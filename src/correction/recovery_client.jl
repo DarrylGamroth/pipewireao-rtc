@@ -16,14 +16,14 @@ struct SessionTransport{C<:SessionClient.Connection} <: AbstractRecoveryTranspor
     connection::C
 end
 transport_instance(transport::SessionTransport) =
-    transport.connection.selected.status.incarnation
+    SessionClient.selected_status(transport.connection).incarnation
 transport_initial_token(transport::SessionTransport) =
-    transport.connection.selected.status.query_token
+    SessionClient.selected_status(transport.connection).query_token
 transport_clock(::AbstractRecoveryTransport) = Clocks.SystemNanoClock()
 transport_clock(transport::SessionTransport) = transport.connection.client.clock
 transport_pause!(::AbstractRecoveryTransport, seconds::Float64) = sleep(seconds)
 request_native!(transport::SessionTransport, command; deadline::Int64, check) =
-    SessionClient.request!(transport.connection, command; deadline, check)
+    SessionClient.request!(transport.connection, command; deadline_ns = deadline, check)
 
 mutable struct RecoveryChannel{T<:AbstractRecoveryTransport}
     const transport::T

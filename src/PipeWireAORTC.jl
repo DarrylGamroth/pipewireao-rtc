@@ -5,6 +5,10 @@ Scientific algorithms and frame execution remain in their owning packages.
 module PipeWireAORTC
 
 public Analysis,
+    Common,
+    Placement,
+    Schemas,
+    DeploymentConfiguration,
     InstrumentExport,
     InstrumentCalibration,
     InstrumentConfiguration,

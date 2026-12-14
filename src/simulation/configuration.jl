@@ -13,6 +13,9 @@ import ..DeploymentConfiguration
 import ..InstrumentDefinition
 import ..InstrumentConfiguration
 
+public text, integer, node_name, command_shapes, command_items,
+    verify_external_pupil_declaration, verify_pupil_source_declaration
+
 public configuration, requires_proper, load_instrument, plant_settings, plant_declaration
 
 const MAX_RETAINED_BYTES = 512 * 1024 * 1024
@@ -29,12 +32,14 @@ struct FITSBinding{T}
     end
 end
 
+"""Require a nonempty configuration string without NUL bytes, at most 16 KiB."""
 text(value, label) = throw(ArgumentError("$label must be a nonempty string"))
 function text(value::String, label)
     !isempty(value) && ncodeunits(value) <= 16 * 1024 && !occursin('\0', value) ||
         throw(ArgumentError("$label must be a nonempty string"))
     return value
 end
+"""Return a non-Boolean integer as Int after checking inclusive bounds."""
 integer(value, label, lower, upper) =
     throw(ArgumentError("$label must be an integer in $lower:$upper"))
 integer(value::Bool, label, lower, upper) = integer(nothing, label, lower, upper)
@@ -68,6 +73,7 @@ function identifier(value, label)
         throw(ArgumentError("$label must be an identifier"))
     return Symbol(name)
 end
+"""Validate a PipeWire node name and return its unchanged spelling."""
 function node_name(value, label)
     name = text(value, label)
     occursin(r"^[a-zA-Z0-9_.-]{1,128}$", name) || throw(ArgumentError("invalid $label"))
@@ -204,8 +210,10 @@ end
 command_scale(value::Bool, label) =
     throw(ArgumentError("$label must be finite and positive"))
 command_scale(value, label) = throw(ArgumentError("$label must be finite and positive"))
+"""Return one-dimensional command shapes, preserving named port order."""
 command_shapes(count::Integer) = (count,)
 command_shapes(counts::NamedTuple) = map(count -> (count,), counts)
+"""Iterate one command value or the values of named ports in declaration order."""
 command_items(value) = (value,)
 command_items(values::NamedTuple) = Base.values(values)
 command_names(name::Symbol) = (name,)

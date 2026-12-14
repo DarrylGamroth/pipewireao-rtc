@@ -8,6 +8,8 @@ module Artifacts
 using FITSIO
 using SHA
 
+public checked_shape
+
 export FITSArtifact, PreparedArtifact, prepare, pack
 
 const MAX_FITS_BYTES = 512 * 1024 * 1024
@@ -73,6 +75,7 @@ struct PreparedArtifact{T,N}
     provenance::Dict{String,Any}
 end
 
+"""Return validated dimensions, bounding decoded bytes using the element width."""
 checked_shape(shape, width::Int) =
     throw(ArgumentError("artifact shape must be a nonempty tuple or vector"))
 function checked_shape(shape::Union{Tuple,AbstractVector}, width::Int)

@@ -10,7 +10,10 @@ import ..SessionCodec
 import ..SessionProfile
 import ..RunnerCommands
 
-export Connection, select_session, select_direct_session, request!, lifecycle, render_direct
+using ..SessionCodec: RunnerCommand, Completion, Rejection
+
+export Connection, select_session, request!, lifecycle, render_direct
+public selected_status, parse_command, RunnerCommand, Completion, Rejection, retryable_rejection
 
 const Discovery = SessionDiscovery
 const Runner = RunnerCodec
@@ -57,25 +60,44 @@ function _fresh_session_status(record::Discovery.SessionRecord, client, completi
     end
 end
 
-"""
-    select_session(entry; kwargs...)
+function _session_entry(session_id::AbstractString)
+    id = Discovery._session_id(session_id)
+    directory = Discovery.existing_registry_directory()
+    directory === nothing && throw(ArgumentError("no local RTC session registry exists"))
+    entries = filter(Discovery.list_sessions(directory)) do entry
+        entry.record !== nothing && entry.record.session_id == id
+    end
+    length(entries) == 1 ||
+        throw(ArgumentError("selected RTC session is absent from the local listing"))
+    return only(entries)
+end
 
-Select the exact RTC session and retain its binding.
 """
-select_session(entry::Discovery.DiscoveryEntry; kwargs...) =
-    select_direct_session(entry; kwargs...)
+    select_session(session_id; deadline_ns, clock)
+    select_session(entry; deadline_ns, clock, check)
 
+Verify a local listing with a fresh native Status. Retain the exact connection
+on success. The caller must close it. A session ID requires a unique verified
+endpoint and throws on failure. The discovery-entry method returns an updated
+listing on failure. Deadlines are absolute signed monotonic nanoseconds.
 """
-    select_direct_session(entry; deadline, check=()->nothing, clock=Clocks.SystemNanoClock())
+function select_session(
+    session_id::AbstractString;
+    clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
+    deadline_ns::Int64 = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
+)
+    result = select_session(_session_entry(session_id); deadline_ns, clock)
+    result isa Connection && return result
+    throw(ArgumentError("selected RTC session is $(result.verification): $(result.detail)"))
+end
 
-Select an RTC session using only the direct native session profile.
-"""
-function select_direct_session(
+function select_session(
     entry::Discovery.DiscoveryEntry;
-    deadline::Union{Int64,Float64},
+    deadline_ns::Int64,
     check = () -> nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
+    deadline = deadline_ns
     entry.record === nothing && return Discovery.DiscoveryEntry(
         nothing, Discovery.Malformed, "record cannot be selected"
     )
@@ -116,12 +138,45 @@ function _retain(failure::Discovery.DiscoveryEntry, client)
 end
 
 """
-    request!(connection, command; kwargs...)
+    selected_status(connection)
 
-Send an operator command on the retained, verified endpoint.
+Return the immutable status verified at selection, including the session ID,
+incarnation, owner PID, remote and Status query token. This snapshot does
+not refresh lifecycle.
 """
-request!(connection::Connection, command::Runner.RunnerCommand; kwargs...) =
-    ControlClient.request!(connection.client, command; kwargs...)
+selected_status(connection::Connection) = connection.selected.status
+
+"""Parse session command arguments into a typed command accepted by `request!`."""
+parse_command(argv::AbstractVector) = RunnerCommands.parse(argv)
+
+"""
+    request!(connection, command; deadline_ns, check)
+
+Send a single command constructed with `parse_command` or `RunnerCommand`.
+Use an absolute monotonic deadline in nanoseconds. An unknown outcome does
+not authorize resubmission.
+"""
+function request!(
+    connection::Connection, command::RunnerCommand; deadline_ns::Int64, check = ControlClient.NO_CHECK
+)
+    return ControlClient.request!(connection.client, command; deadline = deadline_ns, check)
+end
+
+"""
+    retryable_rejection(reply)
+
+Identify a pre-dispatch refusal caused by a busy slot or superseded token on
+the running session. Only a fresh request under the original deadline may
+retry these refusals. A completion never proves a pre-dispatch refusal.
+"""
+retryable_rejection(::Completion) = false
+function retryable_rejection(reply::Rejection)
+    reply.lifecycle == Runner.Running && reply.error.field == "session" || return false
+    return (reply.header.result == -Base.Libc.EBUSY &&
+            reply.error.message == "Session operation already pending") ||
+           (reply.header.result == -Base.Libc.ESTALE &&
+            reply.error.message == "Session token already used or superseded")
+end
 
 """
     render_direct(connection, reply)

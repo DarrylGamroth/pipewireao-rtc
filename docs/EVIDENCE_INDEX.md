@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Which public calls select the admitted RTC and handle source revocation? | [RTC 0.8 and HIL migration](validation/session-api-20261213.md) |
 | How does an admitted client reserve calibration writes and change simulator conditions? | [Live calibration controls and private-core checks](validation/live-calibration-20261213.md) |
 | Can an opt-in observation output feed GPI2 vibration spectra? | [Export, power, private CPU timing and live spectra](validation/observation-spectra-20261213/README.md) |
 | Can a stopped graph drain outstanding work during Reset? | [Control tests with a deterministic clock](../test/media_session_controls.jl) cover drain refusals, callback failures, stop identity, fresh tokens and deadline expiry. |
