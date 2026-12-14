@@ -734,7 +734,8 @@ function Endpoint(
                     nothing
                 end,
             )
-            publish!(endpoint)
+            # Connect publishes the initial set. A pre-connect update appends
+            # another copy of every record on the native filter.
             connect!(
                 something(endpoint.filter);
                 flags = FILTER_ASYNC | FILTER_INACTIVE,

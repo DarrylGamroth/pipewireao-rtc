@@ -142,6 +142,8 @@ function publication_fault(socket, directory, daemon, phase)
             Prepared;
             publisher,
         )
+        # The initial capability and both reply records belong to connect!.
+        @test publisher.calls == 0
         @test typeof(endpoint.clock) === Clocks.SystemNanoClock
         @test endpoint.last_at === nothing
         start!(loop)

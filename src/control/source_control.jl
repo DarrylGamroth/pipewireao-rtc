@@ -13,12 +13,17 @@ const RESET = Int32(2)
 const QUERY = Int32(3)
 const INVALID = Int32(4)
 const REVOKE = Int32(5)
+const LAB = Int32(6)
+const PRODUCTION = Int32(7)
+const CONDITIONS_PROPERTY = "pipewireao.source-conditions.version"
 const REVOCATION_PROPERTY = "pipewireao.source-revoke.version"
 const QUERY_NAMES = (
     "pipewireao.source-query.version",
     "pipewireao.source-query.request-token",
     "pipewireao.source-query.instance",
 )
+const LAB_NAMES = map(name -> replace(name, "source-query" => "source-lab"), QUERY_NAMES)
+const PRODUCTION_NAMES = map(name -> replace(name, "source-query" => "source-production"), QUERY_NAMES)
 const REVOKE_NAMES = map(name -> replace(name, "source-query" => "source-revoke"), QUERY_NAMES)
 const REVOKE_ACK_NAMES = (
     "pipewireao.source-revoke-ack.version",
@@ -114,6 +119,9 @@ mutable struct Mailbox{Q,S,P,A,AP}
     run_status::Base.RefValue{RunControlStatus}
     reset_status::Base.RefValue{ResetControlStatus}
     query::Q
+    lab::Q
+    production::Q
+    conditions::Bool
     revoke::Q
     revoke_ack::A
     revoke_ack_destination::Base.RefValue{Tuple{Int32,Int64,Int64,Int64,Int64,Int64}}
@@ -128,7 +136,7 @@ mutable struct Mailbox{Q,S,P,A,AP}
     parameters::P
 end
 
-function Mailbox(instance::Int64; revocation::Bool = false)
+function Mailbox(instance::Int64; revocation::Bool = false, conditions::Bool = false)
     instance > 0 || throw(ArgumentError("source instance must be positive"))
     query = PropsBuffer(QUERY_NAMES, query_values(Int64(0), instance))
     revoke = PropsBuffer(REVOKE_NAMES, query_values(Int64(0), instance))
@@ -179,6 +187,9 @@ function Mailbox(instance::Int64; revocation::Bool = false)
         Ref{RunControlStatus}(),
         Ref{ResetControlStatus}(),
         query,
+        PropsBuffer(LAB_NAMES, query_values(Int64(0), instance)),
+        PropsBuffer(PRODUCTION_NAMES, query_values(Int64(0), instance)),
+        conditions,
         revoke,
         revoke_ack,
         Ref(ack_values),
@@ -204,6 +215,7 @@ function source_properties(mailbox::Mailbox)
         "pipewireao.source-control.instance" => string(mailbox.instance),
         "pipewireao.source-control.owner-pid" => string(getpid()),
     )
+    mailbox.conditions && (properties[CONDITIONS_PROPERTY] = "1")
     mailbox.revocation && (properties[REVOCATION_PROPERTY] = "1")
     return properties
 end
@@ -280,6 +292,20 @@ function (callback::ParameterChanged)(
             reject!(mailbox, INVALID, Int64(0), Int32(-Base.Libc.EINVAL))
         else
             stage!(mailbox, QUERY, token)
+        end
+    elseif mailbox.conditions && parse_props!(mailbox.query_destination, mailbox.lab, pod) == 0
+        version, token, instance = mailbox.query_destination[]
+        if version != VERSION || token <= 0 || instance != mailbox.instance
+            reject!(mailbox, INVALID, Int64(0), Int32(-Base.Libc.EINVAL))
+        else
+            stage!(mailbox, LAB, token)
+        end
+    elseif mailbox.conditions && parse_props!(mailbox.query_destination, mailbox.production, pod) == 0
+        version, token, instance = mailbox.query_destination[]
+        if version != VERSION || token <= 0 || instance != mailbox.instance
+            reject!(mailbox, INVALID, Int64(0), Int32(-Base.Libc.EINVAL))
+        else
+            stage!(mailbox, PRODUCTION, token)
         end
     elseif parse_props!(mailbox.query_destination, mailbox.revoke, pod) == 0
         version, token, instance = mailbox.query_destination[]

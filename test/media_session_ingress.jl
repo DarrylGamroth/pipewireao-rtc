@@ -8,6 +8,11 @@ import PipeWireAORTC.MediaSession: Identity,
     SESSION_STOP_OPERATION,
     START_GROUP_OPERATION,
     STATUS_OPERATION,
+    GROUPS_OPERATION,
+    PROPERTIES_OPERATION,
+    PROPERTY_GENERATION_OPERATION,
+    PARAMETER_GENERATION_OPERATION,
+    PROPERTIES_SET_OPERATION,
     STOP_GROUP_OPERATION
 include(joinpath(@__DIR__, "..", "src", "media_session", "ingress.jl"))
 end
@@ -573,5 +578,51 @@ end
     @test only(select_actions(I.DispatchRequest, actions)).ticket.command ===
         SessionCodec.AdmitCommand()
     @test I.QUIT_OPERATION === S.QUIT_OPERATION
+end
+
+@testset "Calibration controls belong to the admitted connection" begin
+    g, _ = gate()
+    other = I.Controller(S.Identity(21, 22, 23, 24), "other")
+    peer = C.ControllerIdentity(UInt32(21), UInt64(22), Int64(23))
+    I.controllers!(g, [FACTS, other])
+    reserve(token, flag; controller = CONTROLLER) = request(
+        token, :properties_set, "@session",
+        Dict("calibration:reserved" => R.RunnerScalar(:bool, flag)); controller,
+    )
+    admit!(g, reserve(1, true))
+    @test g.reservation === nothing
+    I.state!(g, R.Running)
+    I.take_actions!(g)
+    actions = admit!(g, reserve(2, true))
+    @test isempty(select_actions(I.DispatchRequest, actions))
+    @test g.reservation == FACTS.identity
+    @test SessionCodec.decode_completion(g.completion).header.token == 2
+    for command in (
+        reserve(3, false; controller = peer),
+        reserve(4, true; controller = peer),
+        request(5, :reset; controller = peer),
+        request(6, :properties_set, "graph", Dict("x:closed" => R.RunnerScalar(:bool, true));
+            controller = peer),
+    )
+        @test isempty(select_actions(I.DispatchRequest, admit!(g, command)))
+        @test rejection(g).result == -Base.Libc.EBUSY
+    end
+    @test g.reservation == FACTS.identity
+    admit!(g, reserve(7, false))
+    @test g.reservation === nothing
+    admit!(g, reserve(8, true))
+    I.controller_removed!(g, FACTS.identity.global_id, FACTS.identity.serial)
+    @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == 1
+    @test g.reservation === nothing
+
+    for op in (:status, :groups, :session_stop, :quit)
+        g, _ = gate()
+        I.controllers!(g, [FACTS, other])
+        I.state!(g, R.Running)
+        I.take_actions!(g)
+        admit!(g, reserve(1, true))
+        actions = admit!(g, request(2, op; controller = peer))
+        @test length(select_actions(I.DispatchRequest, actions)) == 1
+    end
 end
 end

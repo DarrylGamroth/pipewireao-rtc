@@ -382,8 +382,40 @@ that origin explicitly. Native declarations and correction guards remain require
 """
 update_properties!(runtime, job, payload::Tuple) =
     update_properties!(runtime, job, job.ticket.origin, payload)
+function set_conditions!(runtime, job, origin, properties)
+    lab = get(properties, "calibration:lab", nothing)
+    length(properties) == 1 && lab !== nothing && lab.kind === :bool &&
+        origin isa RunningOrigin || throw(ArgumentError("invalid source conditions"))
+    source = only(runtime.sources)
+    source isa SourceControlBinding &&
+        property(runtime, source.handle, SourceControl.CONDITIONS_PROPERTY) == "1" ||
+        throw(ArgumentError("source does not support calibration conditions"))
+    if lab.value
+        found = false
+        for (name, handle) in runtime.graphs
+            properties = named_properties!(runtime, job, handle)
+            check_parameter_correction(properties)
+            for field in keys(properties)
+                startswith(field, CORRECTION_PREFIX) && endswith(field, ":closed.state") || continue
+                controller = chopsuffix(chopprefix(field, CORRECTION_PREFIX), ":closed.state")
+                correction_running!(runtime, origin, name, properties)
+                require_coherent_controller(properties, controller) &&
+                    throw(ArgumentError("open correction before calibration"))
+                found = true
+            end
+        end
+        found || throw(ArgumentError("no running correction controller"))
+    end
+    snapshot = source_control_operation!(runtime, job, source, lab.value ? :lab : :production)
+    snapshot.running || throw(ArgumentError("source stopped during conditions change"))
+    cursor = PolicyPod(Int64(snapshot.sequence))
+    row = PolicyPod(policy_struct(PolicyPod("calibration"), cursor, cursor))
+    return policy_struct(PolicyPod("@source"), PolicyPod(policy_struct(row)), PolicyPod(true))
+end
+
 function update_properties!(runtime, job, origin::AbstractOrigin, payload::Tuple)
     name, properties = payload
+    name == "@source" && return set_conditions!(runtime, job, origin, properties)
     1 <= length(properties) <= RunnerCodec.MAX_PROPERTIES ||
         throw(ArgumentError("invalid property transaction size"))
     updates = Dict{String,PolicyPod}()

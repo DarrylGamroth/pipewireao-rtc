@@ -9,6 +9,11 @@ import ..QUIT_OPERATION
 import ..SESSION_STOP_OPERATION
 import ..START_GROUP_OPERATION
 import ..STATUS_OPERATION
+import ..GROUPS_OPERATION
+import ..PROPERTIES_OPERATION
+import ..PROPERTY_GENERATION_OPERATION
+import ..PARAMETER_GENERATION_OPERATION
+import ..PROPERTIES_SET_OPERATION
 import ..STOP_GROUP_OPERATION
 import ...ControlCodec
 import ...ControlClient
@@ -121,6 +126,7 @@ end
     clock::C
     lifecycle::RunnerCodec.Lifecycle
     last_token::Int64
+    reservation::Union{Nothing,Identity}
     controllers::Vector{ControllerRecord}
     pending::Union{Nothing,AbstractTicket}
     retired::Union{Nothing,AbstractTicket}
@@ -353,6 +359,16 @@ function _check!(gate, ticket::AbstractTicket)
     return nothing
 end
 function _check!(gate)
+    owner = gate.reservation
+    if owner !== nothing
+        controller = admitted_controller(gate, owner.global_id)
+        if controller === nothing || controller.identity != owner
+            gate.reservation = nothing
+            if gate.lifecycle == RunnerCodec.Running && Hsm.current(gate) === :Open
+                _emit!(gate, AuthorityFailed("Calibration controller disappeared before release"))
+            end
+        end
+    end
     _check!(gate, gate.pending)
     # After Stop supersedes a group mutation, its retired request is retained
     # solely for the cancellation reply. Only Stop still owns the operation.
@@ -390,6 +406,39 @@ end
     _publish!(gate)
     return nothing
 end
+# A reservation belongs to a native controller incarnation. It spans many
+# requests on the same verified connection, with no per-frame work or file lock.
+const OBSERVATIONS = (
+    GROUPS_OPERATION, STATUS_OPERATION, PROPERTIES_OPERATION,
+    PROPERTY_GENERATION_OPERATION, PARAMETER_GENERATION_OPERATION,
+)
+function _reservation!(gate, ticket)
+    _, properties = ticket.command.args
+    value = get(properties, "calibration:reserved", nothing)
+    if length(properties) != 1 || value === nothing || value.kind !== :bool ||
+        gate.lifecycle != RunnerCodec.Running || ticket.header.token <= gate.last_token ||
+        _now(gate) >= ticket.deadline
+        _reject!(gate, ticket.header, -Base.Libc.EINVAL, "Invalid calibration reservation")
+        return nothing
+    end
+    if value.value ? gate.reservation !== nothing : gate.reservation != ticket.controller
+        _reject!(gate, ticket.header, -Base.Libc.EBUSY, "Calibration reservation conflict")
+        return nothing
+    end
+    token = ticket.header.token
+    generation = _struct(Pod("calibration"), Pod(token), Pod(token))
+    details = _struct(Pod("@session"), Pod(_struct(Pod(generation))), Pod(true))
+    payload = _struct(
+        Pod(SPA.Id(UInt32(gate.lifecycle))), Pod(SPA.Id(UInt32(RunnerCodec.Active))), Pod(details)
+    )
+    completion = Envelope.encode_completion(
+        _reply_header(gate, ticket.header, 0), payload; endpoint = :lifecycle
+    )
+    gate.last_token = token
+    gate.reservation = value.value ? ticket.controller : nothing
+    return _finish!(gate, ticket, completion)
+end
+
 @on_event function (gate::Gate, ::Open, ::Received, event)
     ticket = _candidate!(gate, event.pod, event.received)
     ticket === nothing && return Hsm.EventHandled
@@ -402,6 +451,17 @@ end
                          _group_operation(pending.header.operation)
         if !stopping_group
             _reject!(gate, ticket.header, -Base.Libc.EBUSY, "Session operation already pending")
+            return Hsm.EventHandled
+        end
+    end
+    if operation == PROPERTIES_SET_OPERATION && first(ticket.command.args) == "@session"
+        _reservation!(gate, ticket)
+        return Hsm.EventHandled
+    end
+    if !quitting && operation != SESSION_STOP_OPERATION && !(operation in OBSERVATIONS)
+        source = operation == PROPERTIES_SET_OPERATION && first(ticket.command.args) == "@source"
+        if (source || gate.reservation !== nothing) && gate.reservation != ticket.controller
+            _reject!(gate, ticket.header, -Base.Libc.EBUSY, "Session reserved for calibration")
             return Hsm.EventHandled
         end
     end
@@ -491,6 +551,7 @@ function Gate(
         clock,
         RunnerCodec.Offline,
         Int64(0),
+        nothing,
         ControllerRecord[],
         nothing,
         nothing,

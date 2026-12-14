@@ -10,6 +10,13 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
+### Running simulator calibration
+
+The session gate reserves scientific writes for one admitted controller.
+Observation, Stop and Quit remain available. An eligible simulator can
+switch detector sources on completed exchanges while the same RTC graph
+stays open. See [protocol and checks](validation/live-calibration-20261213.md).
+
 ### RTC lifecycle and protocols
 
 An asynchronous graph can still be draining its last result after Stop.

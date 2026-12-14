@@ -632,7 +632,10 @@ function source_control_snapshot(values, instance::Int64; rejection = false)
     elseif rejection && kind == SourceControl.INVALID
         token == 0 && result < 0
     else
-        kind in (SourceControl.RUN, SourceControl.RESET, SourceControl.QUERY, SourceControl.REVOKE) &&
+        kind in (
+            SourceControl.RUN, SourceControl.RESET, SourceControl.QUERY,
+            SourceControl.REVOKE, SourceControl.LAB, SourceControl.PRODUCTION,
+        ) &&
             token > 0 &&
             (rejection ? result < 0 : result <= 0)
     end
@@ -728,6 +731,10 @@ control_request(::Val{:reset}, token::Int64, argument, instance) =
     PipeWireAO.reset_control_request(token)
 control_request(::Val{:query}, token::Int64, argument, instance::Int64) =
     source_request(SourceControl.QUERY_NAMES, token, instance)
+control_request(::Val{:lab}, token::Int64, argument, instance::Int64) =
+    source_request(SourceControl.LAB_NAMES, token, instance)
+control_request(::Val{:production}, token::Int64, argument, instance::Int64) =
+    source_request(SourceControl.PRODUCTION_NAMES, token, instance)
 control_request(::Val{:revoke}, token::Int64, argument, instance::Int64) =
     source_request(SourceControl.REVOKE_NAMES, token, instance)
 function source_request(names, token::Int64, instance::Int64)
@@ -771,6 +778,10 @@ function matching_source_control_record(
         SourceControl.RUN
     elseif kind === :reset
         SourceControl.RESET
+    elseif kind === :lab
+        SourceControl.LAB
+    elseif kind === :production
+        SourceControl.PRODUCTION
     elseif kind === :revoke
         SourceControl.REVOKE
     else

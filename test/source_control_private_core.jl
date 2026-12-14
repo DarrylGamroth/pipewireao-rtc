@@ -12,7 +12,9 @@ const INITIAL_RECEIPT = Source.snapshot_values(INSTANCE, Source.INITIAL, Int64(0
 function check_source(socket)
     loop = ThreadLoop("source-control-test")
     context = owner_core = client_core = registry = filter = proxy = nothing
-    inbox = Source.Mailbox(INSTANCE; revocation=true)
+    inbox = Source.Mailbox(INSTANCE; revocation=true, conditions=true)
+    @test Source.source_properties(inbox)[Source.CONDITIONS_PROPERTY] == "1"
+    @test !haskey(Source.source_properties(Source.Mailbox(INSTANCE)), Source.CONDITIONS_PROPERTY)
     snapshot = PropsBuffer(Source.SNAPSHOT_NAMES, INITIAL_RECEIPT)
     rejection = PropsBuffer(Source.REJECTION_NAMES, INITIAL_RECEIPT)
     ack = PropsBuffer(Source.REVOKE_ACK_NAMES, (Source.VERSION, INSTANCE, Int64(0), Int64(1), Int64(0), Int64(0)))
@@ -102,6 +104,20 @@ function check_source(socket)
         end
         wait_for(() -> committed[][4] == 5, "Reset receipt")
         @test committed[][3:end] == (Source.RESET, 5, 0, 2, 0, false, false, 1, 4)
+
+        for (kind, names, token) in (
+            (Source.LAB, Source.LAB_NAMES, Int64(6)),
+            (Source.PRODUCTION, Source.PRODUCTION_NAMES, Int64(7)),
+        )
+            submit(PropsBuffer(names, Source.query_values(token, INSTANCE)).pod)
+            wait_for(() -> Source.pending(inbox) == (kind, token, false), "source selection")
+            with_thread_loop_lock(loop) do _
+                state = merge(paused, (; running=true, sequence=UInt64(token)))
+                Source.publish!(inbox, filter, kind, token, Int32(0), state, Int64(2))
+            end
+            wait_for(() -> committed[][4] == token, "source receipt")
+            @test committed[][3:8] == (kind, token, 0, 2, token, true)
+        end
     finally
         with_thread_loop_lock(loop) do _
             for resource in (proxy, filter, registry, client_core, owner_core, context)
