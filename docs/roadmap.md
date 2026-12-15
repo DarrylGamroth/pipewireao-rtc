@@ -22,7 +22,9 @@ and the scope of the 0.8 checks.
 ### Modal calibration and corrector allocation
 
 The opt-in [CPU graph](MODAL_CONTROL.md) composes weighted slope rejection,
-modal filtering, separate integrators and declared corrector allocation.
+separate integrators and declared corrector allocation. Each mode can use
+[cascaded biquads](MODAL_CONTROL.md#cascaded-biquads) for removal, low-order
+input filtering and the corrector split.
 The numerical preparation needs the companion AdaptiveOpticsCalibration
 revision until release. The [software checks](validation/modal-control-20261214.md)
 cover synchronous synthetic inputs. Instrument commissioning and qualification

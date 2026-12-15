@@ -73,6 +73,29 @@ OpenBLAS thread. The tests used no accelerator.
   Independent raw parameter edits and slow residual reuse remain outside the
   verified contract.
 
+## Cascaded biquads
+
+The follow-up started from RTC `7d08bd14661e6f8241026132221a3180b37a098b`
+on local `main` with the same 13 unrelated edits. It used the clean
+`biquad-check/rtc` worktree on `codex/modal-biquads-20261214` and the same
+companion revision and CPU package versions listed above. The `modal`
+selector passed 376 checks on Julia 1.13.5 at default optimization with
+`--compiled-modules=existing --threads=3,0`. CUDA was absent from the
+loaded modules after the run.
+
+The original graph builder rejected a two-section `biquads` mapping as
+invalid modal filter fields. With the [focus example](../MODAL_CONTROL.md#cascaded-biquads)
+in the synthetic recipe, the same call prepared a 5 × 2 × 3 removal bank.
+Reading the YAML through `bounded_yaml` produced section counts of 2 for
+removal, 2 for the low-order input and 1 for the corrector split.
+
+The [modal tests](../../test/modal_control.jl) compare the first six impulse
+samples against the expansion of the fourth-order transfer function and
+check the complementary output, identity padding, state reset and FITS
+reload. Invalid lists and poles that round to the unit circle in Float32
+fail during graph construction. The warmed two-section graph allocated
+zero Julia heap bytes in the tested call at default optimization.
+
 ## Validation boundary
 
 The input vectors are aligned on the same clock. These tests do not establish

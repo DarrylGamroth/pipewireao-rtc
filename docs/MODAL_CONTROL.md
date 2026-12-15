@@ -122,11 +122,49 @@ checks the monitor, filters and allocation maps against the same inputs.
 Independent replacement through raw graph parameter access would invalidate
 that calibration.
 
+## Cascaded biquads
+
+Each mode can specify an ordered `biquads` list for `removal`, `low_input`
+and, when the allocation permits it, `split`. Each list runs as a cascade
+of second-order sections in one FilterGraphAlgorithms node per path.
+The shorthand `lowpass_hz` still selects one first-order section. Use one
+form per filter. For example, this synthetic focus mode gives both inputs
+the same fourth-order low-pass response.
+
+```yaml
+- id: focus
+  units: rad
+  removal:
+    biquads:
+      - [0.0625, 0.125, 0.0625, -1, 0.25]
+      - [0.140625, 0.28125, 0.140625, -0.5, 0.0625]
+  low_input:
+    biquads:
+      - [0.0625, 0.125, 0.0625, -1, 0.25]
+      - [0.140625, 0.28125, 0.140625, -0.5, 0.0625]
+  allocation: exclusive
+```
+
+Each row is `[b0, b1, b2, a1, a2]` with a₀ = 1. Include each section's
+gain in its numerator. For each row in order, the output becomes the next
+section's input.
+
+```text
+H(z) = (b₀ + b₁ z⁻¹ + b₂ z⁻²) / (1 + a₁ z⁻¹ + a₂ z⁻²)
+```
+
+Preparation rejects empty cascades, nonfinite coefficients and poles on
+or outside the unit circle after Float32 conversion. Within each path the
+longest cascade sets the section count. Shorter cascades get trailing
+identity sections. Reset clears each mode's filter state. Supply coefficients
+designed for the declared frame period and verify gain, phase and closed-loop
+stability before use. Changing the frame period does not retune explicit rows.
+
 ## Operation and saturation
 
 On each accepted sample the high-order controller integrates
 u − B H(z) A u, where u = R s. For each mode `removal` selects `full`,
-`none` or a first-order `lowpass_hz` strictly below Nyquist. Subtracting
+`none`, a first-order `lowpass_hz` strictly below Nyquist or `biquads`. Subtracting
 the low-pass focus estimate leaves fast focus on the LGS path. The separate
 `low_input` filter defaults to full transmission. A matched low pass on the
 SFS input supplies slow focus. Both controller branches start at zero and
@@ -144,7 +182,7 @@ them to the high-order DM demand before its own limits.
 | `complementary` | q | l − q | Only the frequency complement transfers |
 | `residual` | q | l − d | The stage shortfall also transfers |
 
-Supply `split: {lowpass_hz: 25}` for a complementary mode. Residual modes
+Supply a `split` filter such as `{lowpass_hz: 25}` for a complementary mode. Residual modes
 default to q = l. Exclusive modes omit `split`. High limits are metres OPD
 and low limits are in native mode units. Each optional `slew` array uses
 the same order and units as its branch. Both feedback vectors are requested

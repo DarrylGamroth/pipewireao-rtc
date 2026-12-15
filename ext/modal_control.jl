@@ -9,21 +9,37 @@ function modal_number(value, label)
     return Float64(value)
 end
 
-function modal_section(filter, rate)
-    filter == "full" && return Float32[1, 0, 0, 0, 0]
-    filter == "none" && return zeros(Float32, 5)
-    IC.fields(filter, ("lowpass_hz",), ("lowpass_hz",), "modal filter")
-    return Calibration.lowpass_coefficients(
-        Float32; cutoff_frequency_hz = filter["lowpass_hz"], sample_rate_hz = rate
-    )
+function modal_sections(filter, rate)
+    filter == "full" && return reshape(Float32[1, 0, 0, 0, 0], 5, 1)
+    filter == "none" && return zeros(Float32, 5, 1)
+    IC.fields(filter, ("lowpass_hz", "biquads"), (), "modal filter")
+    length(filter) == 1 || throw(ArgumentError("select either lowpass_hz or biquads"))
+    if haskey(filter, "lowpass_hz")
+        section = Calibration.lowpass_coefficients(
+            Float32; cutoff_frequency_hz = filter["lowpass_hz"], sample_rate_hz = rate
+        )
+        return reshape(section, 5, 1)
+    end
+    sections = IC._declaration_array(filter["biquads"], "biquads"; nonempty = true)
+    coefficients = Matrix{Float32}(undef, 5, length(sections))
+    for (j, section) in enumerate(sections)
+        row = IC._declaration_array(section, "biquad section")
+        length(row) == 5 || throw(ArgumentError("expected [b0, b1, b2, a1, a2]"))
+        for (i, value) in enumerate(row)
+            coefficients[i, j] = modal_number(value, "biquad coefficient")
+        end
+    end
+    return coefficients
 end
 
 function modal_bank(modes, key, rate)
-    bank = zeros(Float32, 5, 1, length(modes))
-    for (i, mode) in enumerate(modes)
-        bank[:, 1, i] = modal_section(get(mode, key, "full"), rate)
+    regions = map(enumerate(modes)) do (i, mode)
+        (i:i) => modal_sections(get(mode, key, "full"), rate)
     end
-    return bank
+    depth = maximum(region -> size(last(region), 2), regions)
+    PipeWireAORTC.Artifacts.checked_shape((5, depth, length(modes)), sizeof(Float32))
+    # FGA pads shorter cascades with identity sections and checks Float32 poles.
+    return FGA.BiquadCascadePlan(regions, length(modes)).coefficients
 end
 
 function modal_branch(branch, n)
@@ -88,7 +104,7 @@ function modal_recipe(recipe, n, k)
             throw(ArgumentError("complementary allocation requires a split filter"))
         haskey(mode, "split") &&
             !(mode["split"] isa AbstractDict) &&
-            throw(ArgumentError("expected a low-pass split filter"))
+            throw(ArgumentError("expected a split filter mapping"))
     end
     allunique(mode["id"] for mode in modes) || throw(ArgumentError("duplicate mode id"))
     return (;
@@ -161,7 +177,7 @@ function Calibration.modal_control_graph(recipe, reconstructor, analysis, synthe
             "biquad-cascade-f32",
             Dict(
                 "extent" => k,
-                "section_count" => 1,
+                "section_count" => size(parameters[key], 2),
                 "per_mode" => true,
                 "initial_coefficients" => nothing,
                 "input_schema" => from,

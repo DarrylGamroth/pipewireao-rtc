@@ -82,6 +82,44 @@ function warmed_bytes(graph, outputs, inputs)
     return @allocated FilterGraphs.process!(outputs, graph, inputs)
 end
 
+function cascade_recipe()
+    r = recipe()
+    sections = [
+        [0.0625, 0.125, 0.0625, -1, 0.25], [0.140625, 0.28125, 0.140625, -0.5, 0.0625]
+    ]
+    r["modes"][3]["removal"] = Dict("biquads" => sections)
+    r["modes"][3]["low_input"] = Dict("biquads" => copy(sections))
+    return r
+end
+
+@testset "Cascaded biquads on independent modal paths" begin
+    r = cascade_recipe()
+    tilt = r["modes"][2]
+    tilt["allocation"] = "complementary"
+    tilt["split"] = deepcopy(r["modes"][3]["removal"])
+    R = Matrix{Float32}(I, 4, 4)
+    B = R[:, 1:3]
+    (; parameters) = K.modal_control_graph(r, R, B', B)
+    @test size(parameters["removal"]) == (5, 2, 3)
+    @test parameters["removal"][:, :, 3] == hcat(r["modes"][3]["removal"]["biquads"]...)
+    @test parameters["removal"][:, 2, 1] == [1, 0, 0, 0, 0]
+    # First terms of (9/1024)(1 + z⁻¹)⁴ / ((1 - z⁻¹/2)²(1 - z⁻¹/4)²).
+    impulse = (9 / 1024) .* [1, 11 / 2, 215 / 16, 159 / 8, 5353 / 256, 9037 / 512]
+    with_graph(r) do graph
+        for (i, response) in enumerate(impulse)
+            x = i == 1 ? 1.0f0 : 0.0f0
+            y = frame(graph, Float32[1, 0, x, 0], Float32[x, x, x])
+            @test y.stage ≈ [x, response, response] atol = 1e-7
+            @test y.dm ≈ [0, x - response, x - response, 0] atol = 1e-7
+        end
+        FilterGraphs.reset!(graph)
+        out = frame(graph, zeros(Float32, 4), zeros(Float32, 3))
+        @test all(iszero, values(out))
+        inputs = (; slopes = Float32[1 0; 1 0], low_modes = ones(Float32, 3))
+        @test warmed_bytes(graph, out, inputs) == 0
+    end
+end
+
 @testset "Focus band separation and failed-frame recovery" begin
     with_graph(recipe()) do graph
         out = frame(graph, zeros(Float32, 4), zeros(Float32, 3))
@@ -194,9 +232,24 @@ end
     end
     @test_throws ArgumentError K.modal_control_graph(recipe(), R, -B', B)
     @test_throws DimensionMismatch K.modal_control_graph(recipe(), R, B, B')
+    for invalid in (
+        Dict("biquads" => []),
+        Dict("biquads" => [1, 0, 0, 0, 0]),
+        Dict("biquads" => [[1, 0, 0, 0]]),
+        Dict("biquads" => [[1, 0, 0, 1, 0, 0]]),
+        Dict("biquads" => [Any[true, 0, 0, 0, 0]]),
+        Dict("biquads" => [[Inf, 0, 0, 0, 0]]),
+        Dict("biquads" => [[1, 0, 0, 0, 0], [1, 0, 0, 0, 1.1]]),
+        Dict("biquads" => [[1, 0, 0, -1 + 1e-9, 0]]),
+        Dict("biquads" => [[1, 0, 0, 0, 0]], "lowpass_hz" => 125),
+    )
+        r = recipe()
+        r["modes"][3]["low_input"] = invalid
+        @test_throws ArgumentError K.modal_control_graph(r, R, B', B)
+    end
 end
 
-function synthetic_bundle(root)
+function synthetic_bundle(root, spec, first_focus)
     D = Matrix{Float64}(I, 6, 4)
     B = Matrix{Float64}(I, 4, 3)
     noise = SH.SlopeNoiseInputs(
@@ -205,7 +258,7 @@ function synthetic_bundle(root)
     bundle = joinpath(root, "calibration")
     report = K.write_modal_bundle(
         bundle,
-        recipe(),
+        spec,
         D,
         noise,
         D[:, 1:2];
@@ -221,6 +274,7 @@ function synthetic_bundle(root)
         y = frame(graph, Float32[10, 20, 1, 3, 0, 0], Float32[1, 2, 1])
         @test y.dm[[1, 2, 4]] ≈ [0, 0, 3] atol = 1e-6
         @test y.stage[1:2] == [1, 2]
+        @test y.stage[3] ≈ first_focus atol = 1e-6
         @test y.dm[3] + y.stage[3] ≈ 1
     finally
         FilterGraphPipeWire.close_execution(graph)
@@ -243,7 +297,10 @@ if !isdefined(SH, :SlopeNoise)
 else
     @testset "Projected calibration through FITS and a real CPU graph" begin
         mktempdir() do root
-            bundle = synthetic_bundle(root)
+            synthetic_bundle(root, cascade_recipe(), 9 / 1024)
+        end
+        mktempdir() do root
+            bundle = synthetic_bundle(root, recipe(), 1 - sqrt(0.5))
             # A stale monitor can have a correct individual hash.
             monitor = joinpath(bundle, "artifacts", "monitor.fits")
             K.write_fits(monitor, zeros(Float32, 3, 4))
