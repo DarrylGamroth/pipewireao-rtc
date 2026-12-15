@@ -88,19 +88,24 @@ scheduling:
       isolated-cpus: [6, 7]
       cpus: [6, 7]
       leader-cpu: 7
+      cuda-worker-cpu: 6
       rt-priority: 20
       data-loops:
         rtc-data-loop: [7]
-      threads:
-        - {cpus: [6], policy: other, priority: 0, count: 1}
 ```
 
-Select the declared role and native loop name for the application. Set worker
-affinity through the owner's supported interface. The thread requirement
-checks placement and never assigns it. To split a worker and loop across
+Select the declared role and native loop name for the application. Set
+`cuda-worker-cpu` on the native FGN host (the `rtc` placement) or on the
+Julia graph owner that prepares a dedicated Agent runner. The generated
+owner service sets `FILTERGRAPH_CUDA_WORKER_CPU` before startup. The owner
+checks its own affinity and the RTC independently checks for one ordinary
+thread pinned to this CPU. Reserve that CPU for the worker within the
+owner. Do not select it for another loop or helper. Omit the field on
+synchronous and progressive graphs without a polling worker. This setting
+can also be used without an isolated partition. To split a worker and loop across
 two cores with sibling pairs 6–7 and 8–9, reserve 6–9 in systemd, set
 `isolated-cpus: [6, 7, 8, 9]`, assign the worker to 8, include it in
-`cpus` and update the thread requirement. Re-export and reinstall the profile.
+`cpus` and update `cuda-worker-cpu`. Re-export and reinstall the profile.
 
 Before publishing Ready, placement verification follows the process's
 unified cgroup to its partition, compares the effective mask with the

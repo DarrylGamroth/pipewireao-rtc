@@ -227,6 +227,21 @@ end
     @test count(call -> first(call) === :command, S.test_calls) == 1
 end
 
+@testset "Only the declared owner places its CUDA worker" begin
+    render(env, placement) =
+        SO.owner_service_unit("graph", ["/usr/bin/julia"], env, "/tmp", placement)
+    placement = Dict{String,Any}("cpus" => [2, 3], "leader-cpu" => 2)
+    key = "FILTERGRAPH_CUDA_WORKER_CPU"
+    @test occursin("UnsetEnvironment=$key", render(Dict(), placement))
+    placement["cuda-worker-cpu"] = 3
+    unit = render(Dict(), placement)
+    @test occursin("Environment=\"$key=3\"", unit)
+    @test occursin("CPUAffinity=2\n", unit)
+    @test_throws SO.OwnerError render(Dict(key => "2"), placement)
+    placement["cuda-worker-cpu"] = 4
+    @test_throws SO.OwnerError render(Dict(), placement)
+end
+
 @testset "owner runtime preserves inherited ROCr helper affinity" begin
     owner = SO.Coordinator(
         "pipewireao-rtc@test.service", INVOCATION, "/user.slice/core.service"

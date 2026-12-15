@@ -4,7 +4,8 @@ const SCHEDULING_DEFAULTS = Dict{String,Any}(
     "rt-priority" => 0, "locked-bytes" => 0, "threads" => []
 )
 const PLACEMENT_FIELDS = (
-    "cpus", "leader-cpu", "rt-priority", "locked-bytes", "threads", "isolated-cpus"
+    "cpus", "leader-cpu", "rt-priority", "locked-bytes", "threads",
+    "isolated-cpus", "cuda-worker-cpu",
 )
 
 function host_scheduling(host)

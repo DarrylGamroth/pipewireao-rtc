@@ -192,6 +192,19 @@ end
     end
 end
 
+@testset "The CUDA worker has its own CPU inside the graph envelope" begin
+    host = host_profile()
+    graph = host["scheduling"]["processes"]["rtc"]
+    graph["cuda-worker-cpu"] = 2
+    placement = E.combine_profile(Dict(), host)["placement"]
+    @test placement["rtc"]["cuda-worker-cpu"] == 2
+    @test !haskey(placement["core"], "cuda-worker-cpu")
+    for cpu in (3, 4, "2", true)
+        graph["cuda-worker-cpu"] = cpu
+        @test_throws "cuda-worker-cpu" E.combine_profile(Dict(), host)
+    end
+end
+
 @testset "The host can require a CPU partition for selected processes" begin
     host = host_profile()
     core = host["scheduling"]["processes"]["core"]
