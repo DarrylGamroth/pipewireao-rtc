@@ -1,10 +1,11 @@
 # Projected calibration and modal control
 
-Use this opt-in CPU workflow to prepare a coupled high-order and low-order
-correction graph from accepted calibration measurements. It uses the ordinary
-[calibration bundle](CALIBRATION_METHOD_USAGE.md) and FilterGraphs execution
-contracts. No instrument, installed service or external HEART process is
-selected by this workflow. The example is synthetic and non-actuating.
+The standard RTC graph packages prepare coupled high-order and low-order
+controllers. An instrument declares its control policy and selects the
+matching [calibration bundle](CALIBRATION_METHOD_USAGE.md). The same graph
+export and execution paths serve every instrument. There is no global enable
+switch. Existing graph declarations retain their behavior. The example is
+synthetic and non-actuating.
 
 ## Inputs and coordinates
 
@@ -82,7 +83,6 @@ With this YAML in `modal.yaml`, run the following in a fresh directory.
 ```julia
 using LinearAlgebra, PipeWireAORTC, AdaptiveOpticsCalibration
 using FilterGraphs, FilterGraphAlgorithms, FilterGraphPipeWire
-using AdaptiveOpticsSim, AdaptiveOpticsSimPipeWireHIL
 
 K = PipeWireAORTC.InstrumentCalibration
 recipe = PipeWireAORTC.InstrumentConfiguration.bounded_yaml("modal.yaml")
@@ -114,13 +114,61 @@ finally
 end
 ```
 
+Preparation automatically publishes `bundle/diagnostics.html` and its
+digest with the policy, graph, calibration inputs and runtime parameters.
+The separate `inspection.html` above adds optional snapshots. A failed
+diagnostics write prevents publication of the new bundle.
+
 For an already calibrated set of matrices, `K.modal_control_graph(recipe, R, A, B)`
 returns a document and parameter bindings without writing files. Bind
 the complete set together before starting. Keep them cold for the run.
 On load, RTC reconstructs the expected graph, verifies the round trip and
 checks the monitor, filters and allocation maps against the same inputs.
 Independent replacement through raw graph parameter access would invalidate
-that calibration.
+that calibration. The standard graph packages can prepare a calibrated
+graph without a simulator. Only the numerical fit needs the companion
+AdaptiveOpticsCalibration revision.
+
+## Declare the controller in an instrument
+
+Add a `modal-control` mapping to the instrument's `graph-configurations`
+entry. The policy is bounded instrument YAML in the format above. The
+operator selects a reviewed calibration by the SHA-256 of its exact
+`result.yaml` bytes. Supply the expected prescription and source graph
+digest from the accepted measurement. Replace all placeholders before
+building the application.
+
+```yaml
+graph-configurations:
+  - path: rtc/graph.conf
+    modal-control:
+      policy: calibration/modal.yaml
+      result: calibration/bundle/result.yaml
+      result_sha256: "<SHA-256 of result.yaml>"
+      source_prescription_identity: "<expected prescription>"
+      source_graph_sha256: "<expected measurement graph SHA-256>"
+      bindings: rtc/parameters.conf
+```
+
+Declare `controller.command_count` in the RTC configuration. For the example
+use 4. Provide a graph template containing only `node.name = coupled` and
+`graph.rate = 1000/1`, and a bindings template containing `parameters = []`.
+Use the graph and binding paths in the ordinary Julia graph owner declaration.
+Session Links still select the two aligned inputs and their consumers.
+The resolved session rate and any graph rate override must match the policy.
+
+Export checks the pinned result, source identity, policy, dimensions,
+declared rate, graph structure and every generated parameter. It rejects
+missing mode allocation, incompatible projections and inconsistent filter,
+limit, feedback or post-limit monitor bindings. Each exported FITS binding
+pins the file digest. Loading checks the exact bytes before decoding them.
+Individual calibration overrides of pinned ports fail. Refit and select a
+complete bundle to change a policy. Earlier standalone modal bundles remain
+readable but require regeneration with a policy and diagnostics to export.
+
+These checks establish agreement with the selected calibration. Instrument
+acceptance still requires held-out measurements, cadence and saturation
+tests, and closed-loop qualification.
 
 ## Cascaded biquads
 

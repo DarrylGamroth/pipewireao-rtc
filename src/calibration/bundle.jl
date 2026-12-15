@@ -139,12 +139,15 @@ interpretation belongs to the caller.
 """
 read_bundle(directory::AbstractString) = _read_bundle(directory).bundle
 
-function _read_bundle(directory::AbstractString)
+function _read_bundle(directory::AbstractString; result_sha256 = nothing)
     isdir(directory) && !islink(directory) ||
         throw(ArgumentError("calibration bundle must be a non-symlink directory"))
     entries = Set(readdir(directory))
     required = Set(("result.yaml", "context.yaml", "graph.conf", "artifacts"))
-    allowed = union(required, Set(("recipe.yaml", "recipe.conf", "inputs", "README.md")))
+    allowed = union(
+        required,
+        Set(("recipe.yaml", "recipe.conf", "inputs", "README.md", "diagnostics.html")),
+    )
     issubset(required, entries) && issubset(entries, allowed) ||
         throw(ArgumentError("calibration bundle contains missing or unknown files"))
     for name in entries
@@ -158,9 +161,13 @@ function _read_bundle(directory::AbstractString)
                 throw(ArgumentError("calibration bundle $name must be a regular file"))
         end
     end
-    report = _bundle_report(
-        Common.read_yaml(_bundle_file(directory, "result.yaml"; maximum = 1024^2))
-    )
+    result_path = _bundle_file(directory, "result.yaml"; maximum = 1024^2)
+    result_bytes = Artifacts.file_snapshot(result_path, 1024^2; check = Returns(nothing))
+    if !isnothing(result_sha256)
+        bytes2hex(sha256(result_bytes)) == _bundle_hash(result_sha256, "result") ||
+            throw(ArgumentError("calibration result hash mismatch"))
+    end
+    report = _bundle_report(Common.parse_yaml(result_bytes, result_path))
     _bundle_version(get(report, "version", nothing))
     for key in _BUNDLE_INTEGRITY_FIELDS
         haskey(report, key) || throw(ArgumentError("calibration result is missing $key"))
@@ -178,6 +185,18 @@ function _read_bundle(directory::AbstractString)
         throw(ArgumentError("calibration artifacts must be a non-symlink directory"))
     manifest = report["artifact_sha256"]
     _bundle_mapping(manifest, "artifact_sha256")
+    _validate_modal_report(report, context)
+    if haskey(context, "modal_control")
+        _bundle_snapshot(
+            directory,
+            "diagnostics.html",
+            Artifacts.MAX_IMAGE_BYTES,
+            report,
+            "diagnostics_sha256",
+        )
+    elseif "diagnostics.html" in entries || haskey(report, "diagnostics_sha256")
+        throw(ArgumentError("unexpected modal diagnostics"))
+    end
     for name in keys(manifest)
         _bundle_name(name; artifact = true)
     end
@@ -255,9 +274,10 @@ function write_bundle(
     artifact_sources = Dict{String,String}(),
 )
     _bundle_report(report)
-    any(key -> haskey(report, key), _BUNDLE_INTEGRITY_FIELDS) && throw(
-        ArgumentError("calibration report must not supply generated integrity fields")
-    )
+    any(key -> haskey(report, key), (_BUNDLE_INTEGRITY_FIELDS..., "diagnostics_sha256")) &&
+        throw(
+            ArgumentError("calibration report must not supply generated integrity fields")
+        )
     _bundle_mapping(context, "context")
     _bundle_artifact_mappings(parameters, diagnostics)
     arrays = Dict{String,Any}()
@@ -307,6 +327,16 @@ function write_bundle(
         result["context_sha256"] = Common.sha256_file(joinpath(temporary, "context.yaml"))
         result["graph_sha256"] = Common.sha256_file(joinpath(temporary, "graph.conf"))
         result["artifact_sha256"] = hashes
+        if haskey(context, "modal_control")
+            function artifact(name, shape)
+                haskey(arrays, name) && size(arrays[name]) == shape ||
+                    throw(ArgumentError("expected modal $name with shape $shape"))
+                return arrays[name]
+            end
+            html = _modal_html(artifact, result)
+            write(joinpath(temporary, "diagnostics.html"), html)
+            result["diagnostics_sha256"] = bytes2hex(sha256(html))
+        end
         Common.write_yaml(joinpath(temporary, "result.yaml"), result)
         read_bundle(temporary)
         # force=false preserves an output created concurrently while staging.

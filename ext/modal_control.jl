@@ -1,5 +1,4 @@
 # Cold graph composition. Scientific state belongs to the graph algorithms.
-const MODAL_METHOD = "projected-centroid-ls-v1"
 const MODAL_SCHEMA = FGA.RECONSTRUCTED_MODES_V1
 const MODAL_MATRIX = "pipewireao/modal-linear-map-f32/1"
 
@@ -67,7 +66,7 @@ function modal_branch(branch, n)
     return (; gain, pole, limits = [lower, upper], slew)
 end
 
-function modal_recipe(recipe, n, k)
+function Calibration._modal_recipe(recipe, n, k)
     keys = (
         "version",
         "frame_period_s",
@@ -123,7 +122,7 @@ function Calibration.modal_control_graph(recipe, reconstructor, analysis, synthe
     iseven(m) &&
     size(analysis) == (k, n) &&
     size(synthesis) == (n, k) || throw(DimensionMismatch("incompatible modal calibration"))
-    (; modes, rate, high, low) = modal_recipe(recipe, n, k)
+    (; modes, rate, high, low) = Calibration._modal_recipe(recipe, n, k)
     R, A, B = map(x -> Matrix{Float32}(x), (reconstructor, analysis, synthesis))
     all(x -> all(isfinite, x), (R, A, B)) ||
         throw(ArgumentError("nonfinite Float32 calibration"))
@@ -293,112 +292,12 @@ function validate_modal_bindings(report, document, prepared)
     data = Dict(String(port) => artifact.data for (port, artifact) in prepared)
     all(name -> haskey(data, name), ("reconstructor", "analysis", "synthesis")) ||
         throw(ArgumentError("incomplete modal calibration"))
+    size(data["reconstructor"]) == (report["command_count"], report["measurement_count"]) ||
+        throw(DimensionMismatch("modal report and reconstructor dimensions differ"))
     expected = Calibration.modal_control_graph(
         report["recipe"], data["reconstructor"], data["analysis"], data["synthesis"]
     )
     expected.document == document && expected.parameters == data ||
         throw(ArgumentError("modal graph or derived calibration differs from the recipe"))
     return nothing
-end
-
-function Calibration.write_modal_bundle(
-    directory,
-    recipe,
-    interaction,
-    noise,
-    nuisance;
-    command_modes = nothing,
-    calibration_slopes = nothing,
-    source_prescription_identity,
-    source_graph_sha256,
-    acquisition_id,
-)
-    isdefined(AOC.Reconstructors, :ProjectedReconstructor) || throw(
-        ArgumentError(
-            "load AdaptiveOpticsCalibration with projected reconstruction support"
-        ),
-    )
-    IC.ispositive_integer(acquisition_id) && acquisition_id <= typemax(Int64) ||
-        throw(ArgumentError("a positive Int64 acquisition ID is required"))
-    m, n = size(interaction)
-    for shape in ((m, m), (n, n), (m, n))
-        PipeWireAORTC.Artifacts.checked_shape(shape, sizeof(Float64))
-    end
-    iseven(m) || throw(DimensionMismatch("expected interleaved x,y slopes"))
-    isnothing(command_modes) != isnothing(calibration_slopes) ||
-        throw(ArgumentError("supply command modes or calibration slopes"))
-    k = size(isnothing(command_modes) ? calibration_slopes : command_modes, 2)
-    modal_recipe(recipe, n, k)
-    errors = AOC.process(AOC.prepare(AOC.ShackHartmann.SlopeNoise(), m ÷ 2), noise)
-    fit = AOC.Reconstructors.ProjectedReconstructor(; rtol = Float64(recipe["tsvd_rtol"]))
-    spec = AOC.Reconstructors.ReconstructorSpecification(m, n)
-    inputs = AOC.Reconstructors.ProjectedReconstructorInputs(
-        interaction,
-        Matrix(LA.Diagonal(errors.variance)),
-        nuisance;
-        valid = errors.valid,
-        command_modes,
-        calibration_slopes,
-    )
-    product = AOC.process(AOC.prepare(fit, spec), inputs)
-    (; document, parameters) = Calibration.modal_control_graph(
-        recipe, product.matrix, product.analysis, product.synthesis
-    )
-    report = Dict(
-        "recipe" => recipe,
-        "source_prescription_identity" => source_prescription_identity,
-        "source_graph_sha256" => source_graph_sha256,
-        "acquisition_id" => Int64(acquisition_id),
-        "method" => MODAL_METHOD,
-        "slope_order" => "interleaved-xy",
-        "measurement_count" => m,
-        "command_count" => n,
-        "nuisance_count" => size(nuisance, 2),
-        "retained_rank" => product.rank,
-        "sample_rate_hz" => inv(Float64(recipe["frame_period_s"])),
-        "mode_source" => isnothing(command_modes) ? "calibration_slopes" : "command_modes",
-    )
-    diagnostics = Dict{String,Any}(
-        "interaction" => Matrix{Float64}(interaction),
-        "flux" => errors.flux,
-        "inverse_gain" => errors.inverse_gain,
-        "pixels" => collect(Int64, noise.pixels),
-        "read_noise" => collect(Float64, noise.read_noise),
-        "enabled" => collect(Bool, noise.enabled),
-        "snr" => errors.snr,
-        "variance" => errors.variance,
-        "weight" => errors.weight,
-        "valid" => collect(errors.valid),
-        "projector" => product.projector,
-        "projected_covariance" => product.projected_covariance,
-        "unsuppressed" => product.unsuppressed,
-        "folded" => product.folded,
-        "recovery" => product.recovery,
-        "modal_response" => product.modal_response,
-        "singular_values" => product.singular_values,
-    )
-    diagnostics[report["mode_source"]] = Matrix{Float64}(
-        isnothing(command_modes) ? calibration_slopes : command_modes
-    )
-    isempty(nuisance) || (diagnostics["nuisance"] = Matrix{Float64}(nuisance))
-    units = recipe["measurement_units"]
-    return Calibration.write_bundle(
-        directory,
-        report,
-        Dict(),
-        document,
-        parameters;
-        diagnostics,
-        artifact_units = Dict(
-            "flux" => "electron",
-            "read_noise" => "electron",
-            "inverse_gain" => units,
-            "variance" => "($units)^2",
-            "weight" => "1/($units)^2",
-            "projected_covariance" => "($units)^2",
-            "interaction" => "$units/m",
-            "reconstructor" => "m/$units",
-            "folded" => "m/$units",
-        ),
-    )
 end

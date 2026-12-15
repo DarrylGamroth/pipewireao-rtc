@@ -715,6 +715,7 @@ function Calibration.prepare_initial_calibration(
                 "initial calibration overrides are restricted to background, mask and reference",
             ),
         )
+        GraphOwner.check_overrides(entries, sources)
         expected = [
             GraphOwner.FITSBinding(entry.port, get(sources, entry.port, entry.source)) for
             entry in entries
@@ -723,6 +724,7 @@ function Calibration.prepare_initial_calibration(
             a.port == b.port &&
             a.source.path == b.source.path &&
             a.source.hdu == b.source.hdu &&
+            a.source.sha256 == b.source.sha256 &&
             a.source.axes == b.source.axes
         length(expected) == length(descriptor.bindings) &&
         all(pair -> same_source(pair...), zip(expected, descriptor.bindings)) || throw(

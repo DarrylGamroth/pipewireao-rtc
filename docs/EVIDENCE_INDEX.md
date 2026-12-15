@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| How does a coupled controller select and verify its calibration? | [Modal graph export and admission](validation/modal-control-20261214.md#standard-graph-export) |
 | How do slope rejection, filtered cleanup and saturation interact? | [Modal calibration and CPU graph checks](validation/modal-control-20261214.md) |
 | Which RTC dependencies and accelerator backends were checked on 14 December? | [Package resolutions, device replay and installation](validation/dependency-refresh-20261214.md) |
 | Which public calls select the admitted RTC and handle source revocation? | [RTC 0.8 and HIL migration](validation/session-api-20261213.md) |

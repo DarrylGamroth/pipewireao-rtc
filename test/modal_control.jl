@@ -1,11 +1,12 @@
 module ModalControlTests
 
 using Test, LinearAlgebra, PipeWireAORTC, FilterGraphAlgorithms, FilterGraphs
-using AdaptiveOpticsCalibration, AdaptiveOpticsSim, AdaptiveOpticsSimPipeWireHIL
+using AdaptiveOpticsCalibration
 using FilterGraphPipeWire
 
 const K = PipeWireAORTC.InstrumentCalibration
 const SH = AdaptiveOpticsCalibration.ShackHartmann
+const Common = PipeWireAORTC.Common
 
 branch(n, limit; pole = 0) = Dict{String,Any}(
     "gain" => 1, "pole" => pole, "lower" => fill(-limit, n), "upper" => fill(limit, n)
@@ -269,6 +270,10 @@ function synthetic_bundle(root, spec, first_focus)
     )
     @test report["retained_rank"] == 2
     @test report["sample_rate_hz"] == 1000
+    @test K.read_bundle(bundle).context["modal_control"] == spec
+    html_path = joinpath(bundle, "diagnostics.html")
+    @test occursin("Modal response", read(html_path, String))
+    @test K.digest(html_path) == report["diagnostics_sha256"]
     graph = K.prepare_bundle_graph(bundle)
     try
         y = frame(graph, Float32[10, 20, 1, 3, 0, 0], Float32[1, 2, 1])
@@ -292,12 +297,123 @@ function synthetic_bundle(root, spec, first_focus)
     return bundle
 end
 
+function export_controller(root, bundle, spec)
+    rtc = mkdir(joinpath(root, "rtc"))
+    graph = joinpath(rtc, "graph.conf")
+    bindings = joinpath(rtc, "parameters.conf")
+    policy = joinpath(root, "control.yaml")
+    template = Dict("node.name" => "coupled", "graph.rate" => "1000/1")
+    Common.write_json(graph, template)
+    Common.write_json(bindings, Dict("parameters" => []))
+    Common.write_json(
+        joinpath(root, "instrument.json"),
+        Dict("wavefront_sensors" => Dict(), "deformable_mirrors" => Dict()),
+    )
+    result = joinpath(bundle, "result.yaml")
+    selection = Dict{String,Any}(
+        "result" => relpath(result, root),
+        "result_sha256" => K.digest(result),
+        "policy" => "control.yaml",
+        "bindings" => "rtc/parameters.conf",
+        "source_prescription_identity" => "synthetic",
+        "source_graph_sha256" => repeat("a", 64),
+    )
+    entry = Dict("path" => "rtc/graph.conf", "modal-control" => selection)
+    function materialize(count = 4)
+        return PipeWireAORTC.InstrumentExport.prepare_graph_configurations!(
+            root,
+            [entry],
+            "instrument.json",
+            ENV["PIPEWIREAO_PREFIX"];
+            dimensions = Dict("controller_command_count" => count),
+        )
+    end
+    Common.write_yaml(policy, recipe())
+    @test_throws r"declared modal policy" materialize()
+    Common.write_yaml(policy, spec)
+    @test_throws DimensionMismatch materialize(5)
+    for key in ("source_prescription_identity", "source_graph_sha256")
+        expected = selection[key]
+        selection[key] = repeat("b", 64)
+        @test_throws r"differs from declared" materialize()
+        selection[key] = expected
+    end
+    Common.write_json(graph, merge(template, Dict("graph.rate" => "500/1")))
+    @test_throws r"graph rate differs" materialize()
+    Common.write_json(graph, template)
+    selection["result_sha256"] = repeat("0", 64)
+    @test_throws r"result hash mismatch" materialize()
+    selection["result_sha256"] = K.digest(result)
+    @test Common.read_json(graph) == template
+    @test isempty(Common.read_json(bindings)["parameters"])
+    @test isempty(materialize())
+    function check_rates(session)
+        return PipeWireAORTC.InstrumentExport.validate_modal_rates(
+            root, [entry], session, ENV["PIPEWIREAO_PREFIX"]
+        )
+    end
+    @test isnothing(check_rates(Dict("rate" => "2000/2")))
+    @test_throws r"session rate differs" check_rates(Dict("rate" => "500/1"))
+    @test_throws r"session graph rate differs" check_rates(
+        Dict(
+            "rate" => "1000/1", "graphs" => [merge(template, Dict("graph.rate" => "50/1"))]
+        ),
+    )
+    @test_throws r"cannot override pinned" K.controller_graph(
+        root; overrides = Dict(:monitor => zeros(Float32, 3, 4))
+    )
+    controller = K.controller_graph(root)
+    try
+        y = frame(controller, Float32[0, 0, 1, 0, 0, 0], Float32[0, 0, 1])
+        @test y.stage[3] ≈ 9 / 1024
+        @test y.dm[3] + y.stage[3] ≈ 1
+        @test y.dm_modes[3] ≈ y.dm[3]
+    finally
+        FilterGraphPipeWire.close_execution(controller)
+    end
+    monitor = joinpath(bundle, "artifacts", "monitor.fits")
+    source = read(monitor)
+    try
+        K.write_fits(monitor, zeros(Float32, 3, 4))
+        @test_throws r"FITS snapshot hash mismatch" K.controller_graph(root)
+    finally
+        write(monitor, source)
+    end
+end
+
 if !isdefined(SH, :SlopeNoise)
     @test_skip isdefined(SH, :SlopeNoise)
 else
     @testset "Projected calibration through FITS and a real CPU graph" begin
         mktempdir() do root
-            synthetic_bundle(root, cascade_recipe(), 9 / 1024)
+            spec = cascade_recipe()
+            bundle = synthetic_bundle(root, spec, 9 / 1024)
+            export_controller(root, bundle, spec)
+            result = joinpath(bundle, "result.yaml")
+            report = Common.read_yaml(result)
+            for key in ("method", "diagnostics_sha256", "acquisition_id", "mode_source")
+                Common.write_yaml(result, delete!(copy(report), key))
+                @test_throws ArgumentError K.prepare_bundle_graph(bundle)
+            end
+            for (key, value) in (("method", "unweighted"), ("sample_rate_hz", 10))
+                Common.write_yaml(result, merge(report, Dict(key => value)))
+                @test_throws ArgumentError K.prepare_bundle_graph(bundle)
+            end
+            Common.write_yaml(result, report)
+            write(joinpath(bundle, "diagnostics.html"), "stale")
+            @test_throws r"diagnostics_sha256 mismatch" K.read_bundle(bundle)
+            # Early standalone bundles kept the policy in the report alone.
+            rm(joinpath(bundle, "diagnostics.html"))
+            delete!(report, "diagnostics_sha256")
+            context = joinpath(bundle, "context.yaml")
+            Common.write_yaml(context, Dict())
+            report["context_sha256"] = K.digest(context)
+            Common.write_yaml(result, report)
+            FilterGraphPipeWire.close_execution(K.prepare_bundle_graph(bundle))
+            delete!(report, "method")
+            delete!(report, "mode_source")
+            Common.write_yaml(result, report)
+            @test_throws r"invalid modal method" K.prepare_bundle_graph(bundle)
         end
         mktempdir() do root
             bundle = synthetic_bundle(root, recipe(), 1 - sqrt(0.5))

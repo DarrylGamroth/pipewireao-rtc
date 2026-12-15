@@ -17,24 +17,29 @@ const MAX_IMAGE_BYTES = 256 * 1024 * 1024
 const TARGET_TYPES = (Float32, Float64, UInt8, UInt16, UInt32, Int32, Bool)
 
 """
-    FITSArtifact(path; hdu=1, axes=nothing)
+    FITSArtifact(path; hdu=1, axes=nothing, sha256=nothing)
 
 Select a FITS image using a one-based HDU number. `axes` lists FITS NAXIS
 dimensions in the owner's logical dimension order, as for `permutedims`.
 For example, `axes=(2,1)` maps an image to logical row/column dimensions.
 Multidimensional images require an explicit permutation, including square images.
 Vectors may omit `axes` to select `(1,)`.
+When supplied, `sha256` pins the exact file snapshot used for decoding.
 """
 struct FITSArtifact
     path::String
     hdu::Int
     axes::Union{Nothing,Tuple{Vararg{Int}}}
-    function FITSArtifact(path::AbstractString; hdu = 1, axes = nothing)
+    sha256::Union{Nothing,String}
+    function FITSArtifact(path::AbstractString; hdu = 1, axes = nothing, sha256 = nothing)
         !isempty(path) && !occursin('\0', path) ||
             throw(ArgumentError("FITS artifact path must be nonempty and contain no NUL"))
         hdu = checked_hdu(hdu)
         permutation = checked_axes(axes)
-        new(abspath(path), Int(hdu), permutation)
+        isnothing(sha256) ||
+            (sha256 isa String && occursin(r"\A[0-9a-f]{64}\z", sha256)) ||
+            throw(ArgumentError("expected a lowercase FITS SHA-256 digest"))
+        new(abspath(path), Int(hdu), permutation, sha256)
     end
 end
 
@@ -266,9 +271,20 @@ function read_fits_data(source::FITSArtifact, ::Type{T}, shape) where {T}
 end
 
 function decode_fits(
-    f::F, source::FITSArtifact, ::Type{T}, shape, original::Vector{UInt8}; check
+    f::F,
+    source::FITSArtifact,
+    ::Type{T},
+    shape,
+    original::Vector{UInt8};
+    check,
+    original_hash = nothing,
 ) where {F,T}
     check()
+    if !isnothing(source.sha256)
+        digest = isnothing(original_hash) ? bytes2hex(SHA.sha256(original)) : original_hash
+        digest == source.sha256 ||
+            throw(ArgumentError("FITS snapshot hash mismatch: $(source.path)"))
+    end
     T in TARGET_TYPES || throw(ArgumentError("unsupported artifact target type: $T"))
     target_shape = checked_shape(shape, sizeof(T))
     # A byte-vector FITS handle has no filename parser and cannot reopen the source.
@@ -306,7 +322,7 @@ function prepare_snapshot(
     check()
     original_hash = bytes2hex(SHA.sha256(original))
     return decode_fits(
-        source, T, shape, original; check
+        source, T, shape, original; check, original_hash
     ) do data, image, header, permutation, source_shape, target_shape
         provenance = Dict{String,Any}(
             "source" => source.path,

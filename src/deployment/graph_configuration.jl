@@ -336,6 +336,9 @@ function append_observation_outputs!(graph, declarations)
     return added
 end
 
+# Implemented by the standard graph extension. Load it only for graph work.
+function modal_graph_export end
+
 "Materialize declared source graphs before sealing; never read or modify a live session."
 function prepare_graph_configurations!(
     application,
@@ -354,9 +357,11 @@ function prepare_graph_configurations!(
     isempty(declarations) && selected === nothing && return observation_outputs
     instrument = Common.read_json(D.relative_asset(application, instrumentpath))
     paths = Set{String}()
+    modal_bindings = Dict{String,Any}()
     prepared = map(declarations) do entry
         InstrumentDefinition.object_value(entry) &&
-        Set(keys(entry)) ⊆ Set(["path", "source", "observation-outputs"]) &&
+        Set(keys(entry)) ⊆
+        Set(["path", "source", "observation-outputs", "modal-control"]) &&
         haskey(entry, "path") || throw(ArgumentError("invalid graph-configurations entry"))
         path = D.relative_asset(application, entry["path"])
         path in paths && throw(ArgumentError("duplicate graph configuration path"))
@@ -364,7 +369,28 @@ function prepare_graph_configurations!(
         context = graph_context(instrument; dimensions, mirror_controls, calibration)
         source = get(entry, "source", entry["path"])
         sourcepath = D.relative_asset(application, source)
-        graph = resolve_graph_configuration(D.decode(sourcepath, prefix), context)
+        template = D.decode(sourcepath, prefix)
+        graph = if haskey(entry, "modal-control")
+            isnothing(selected) ||
+                throw(ArgumentError("conflicting calibration selections"))
+            Base.require(Main, :FilterGraphPipeWire)
+            resolved = Base.invokelatest(
+                modal_graph_export,
+                application,
+                path,
+                template,
+                entry["modal-control"],
+                dimensions,
+                prefix,
+            )
+            haskey(modal_bindings, resolved.path) && throw(
+                ArgumentError("multiple controllers target the same FITS bindings")
+            )
+            modal_bindings[resolved.path] = resolved.bindings
+            resolved.graph
+        else
+            resolve_graph_configuration(template, context)
+        end
         added = append_observation_outputs!(graph, get(entry, "observation-outputs", []))
         if !isempty(added)
             name = graph["node.name"]
@@ -382,6 +408,11 @@ function prepare_graph_configurations!(
     all(
         entry -> entry.sourcepath == entry.path || !(entry.sourcepath in paths), prepared
     ) || throw(ArgumentError("graph destination must not overwrite another graph's source"))
+    any(
+        entry ->
+            haskey(modal_bindings, entry.path) || haskey(modal_bindings, entry.sourcepath),
+        prepared,
+    ) && throw(ArgumentError("modal bindings overlap a graph source or destination"))
     exports = Dict{String,Any}()
     if selected !== nothing
         expected = Set(keys(selected.graphs))
@@ -403,6 +434,13 @@ function prepare_graph_configurations!(
                 "added_outputs" => added,
             )
         end
+    end
+    for (path, bindings) in modal_bindings
+        ScienceExport.write_spa_config(
+            path,
+            bindings;
+            header = "Generated from the declared modal calibration. Rebuild the instrument to regenerate.",
+        )
     end
     for entry in prepared
         ScienceExport.write_spa_config(entry.path, entry.graph; header = entry.header)

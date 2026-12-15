@@ -346,6 +346,19 @@ end
         @test only(GraphOwner.bindings(relaxed)).source.axes == (2, 1)
         formats = (; reference = (; element_type = Float32, shape = (3, 2)))
         updates = GraphOwner.prepare_bindings(entries, formats)
+        pinned = PipeWireAORTC.Common.read_json(manifest)
+        reference = only(pinned["parameters"])
+        reference["sha256"] = PipeWireAORTC.Common.sha256_file(path)
+        @test GraphOwner.prepare_bindings(GraphOwner.bindings(manifest, pinned), formats) ==
+            updates
+        reference["sha256"] = repeat("0", 64)
+        @test_throws r"FITS snapshot hash mismatch" GraphOwner.prepare_bindings(
+            GraphOwner.bindings(manifest, pinned), formats
+        )
+        for invalid in ("bad", nothing, true)
+            reference["sha256"] = invalid
+            @test_throws ArgumentError GraphOwner.bindings(manifest, pinned)
+        end
         @test only(updates).first === :reference
         @test only(updates).second == permutedims(values)
         @test only(updates).second isa Matrix{Float32}

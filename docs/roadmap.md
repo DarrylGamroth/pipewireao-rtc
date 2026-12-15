@@ -21,8 +21,10 @@ and the scope of the 0.8 checks.
 
 ### Modal calibration and corrector allocation
 
-The opt-in [CPU graph](MODAL_CONTROL.md) composes weighted slope rejection,
-separate integrators and declared corrector allocation. Each mode can use
+Standard [graph export](MODAL_CONTROL.md#declare-the-controller-in-an-instrument)
+checks the coupled controller policy against its pinned calibration and
+publishes the graph and FITS bindings. The CPU graph composes weighted slope
+rejection, separate integrators and declared corrector allocation. Each mode can use
 [cascaded biquads](MODAL_CONTROL.md#cascaded-biquads) for removal, low-order
 input filtering and the corrector split.
 The numerical preparation needs the companion AdaptiveOpticsCalibration

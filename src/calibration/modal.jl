@@ -1,3 +1,73 @@
+const MODAL_METHOD = "projected-centroid-ls-v1"
+
+function _modal_recipe end
+
+# The context pins new modal policies. The first version stored only the
+# recipe and mode source in the result, so check those on legacy reads too.
+function _validate_modal_report(report, context)
+    recipe = report["recipe"]
+    method = get(report, "method", nothing)
+    declared = haskey(context, "modal_control")
+    legacy = all(key -> haskey(recipe, key), ("modes", "high", "low", "roundtrip_atol"))
+    declared || legacy || method == MODAL_METHOD || return nothing
+    method == MODAL_METHOD || throw(ArgumentError("missing or invalid modal method"))
+    if declared
+        InstrumentExport.exact_graph_value(context["modal_control"], recipe) ||
+            throw(ArgumentError("modal policy differs from calibration context"))
+        _bundle_hash(get(report, "diagnostics_sha256", nothing), "modal diagnostics")
+    end
+    for key in ("measurement_count", "command_count", "acquisition_id", "retained_rank")
+        value = get(report, key, nothing)
+        InstrumentConfiguration.ispositive_integer(value) && value <= typemax(Int) ||
+            throw(ArgumentError("invalid modal $key"))
+    end
+    m, n = report["measurement_count"], report["command_count"]
+    count = get(report, "nuisance_count", nothing)
+    count isa Integer &&
+    !(count isa Bool) &&
+    0 <= count < m &&
+    iseven(m) &&
+    report["retained_rank"] <= min(n, m - count) ||
+        throw(ArgumentError("inconsistent modal calibration dimensions"))
+    period = get(recipe, "frame_period_s", nothing)
+    rate = get(report, "sample_rate_hz", nothing)
+    InstrumentConfiguration.isfinite_real(period) &&
+    period > 0 &&
+    InstrumentConfiguration.isfinite_real(rate) &&
+    rate == inv(Float64(period)) ||
+        throw(ArgumentError("modal calibration sample rate differs from the policy"))
+    source = get(report, "mode_source", nothing)
+    source in ("command_modes", "calibration_slopes") &&
+    get(report, "slope_order", nothing) == "interleaved-xy" ||
+        throw(ArgumentError("invalid modal basis or slope order"))
+    files = report["artifact_sha256"]
+    for name in (
+        source,
+        "interaction",
+        "flux",
+        "inverse_gain",
+        "pixels",
+        "read_noise",
+        "enabled",
+        "snr",
+        "variance",
+        "weight",
+        "valid",
+        "projector",
+        "projected_covariance",
+        "unsuppressed",
+        "folded",
+        "recovery",
+        "modal_response",
+        "singular_values",
+    )
+        haskey(files, name * ".fits") || throw(ArgumentError("missing modal $name"))
+    end
+    haskey(files, "nuisance.fits") == (count > 0) ||
+        throw(ArgumentError("modal nuisance declaration differs from calibration"))
+    return nothing
+end
+
 """
     modal_control_graph(recipe, reconstructor, analysis, synthesis)
 
@@ -6,7 +76,9 @@ a modal recipe and matched calibration. Inputs are synchronous residual
 `slopes` and independent `low_modes` in declared order. The reconstructor
 maps slopes to metres OPD before command-space cleanup. Analysis converts
 metres to native mode units, synthesis converts back. Return fresh arrays.
-Load the calibration science extension before calling this function.
+Load FilterGraphAlgorithms, FilterGraphs and FilterGraphPipeWire. The recipe
+must declare removal and allocation for every mode. Invalid projections,
+unstable biquad sections and inconsistent limits fail during preparation.
 """
 function modal_control_graph end
 
@@ -18,8 +90,9 @@ function modal_control_graph end
 Prepare weighted calibration and write a new hash-verified modal graph bundle.
 Supply accepted measurement-by-command derivatives per metre OPD, a
 ShackHartmann.SlopeNoiseInputs, and independent nuisance columns in interleaved
-x,y order. Supply one command basis or its sensor responses. Load the
-calibration science extension with projected reconstruction support.
+x,y order. Supply one command basis or its sensor responses. Load the graph
+packages and AdaptiveOpticsCalibration with projected reconstruction support.
+Publish the policy and diagnostics.html with the same calibration generation.
 """
 function write_modal_bundle end
 
@@ -36,11 +109,8 @@ function write_modal_diagnostics(
     target = require_fresh_output((directory,), path)
     bundle = read_bundle(directory)
     report = bundle.report
-    get(report, "method", nothing) == "projected-centroid-ls-v1" ||
+    get(report, "method", nothing) == MODAL_METHOD ||
         throw(ArgumentError("expected a projected centroid calibration"))
-    m, n = report["measurement_count"], report["command_count"]
-    modes = [mode["id"] for mode in report["recipe"]["modes"]]
-    k = length(modes)
     function artifact(name, shape)
         filename = name * ".fits"
         source = Artifacts.FITSArtifact(
@@ -51,6 +121,19 @@ function write_modal_diagnostics(
             throw(ArgumentError("diagnostic artifact changed during loading"))
         return Artifacts.prepare_snapshot(source, Float64, shape, bytes).data
     end
+    html = _modal_html(artifact, report; pixels, slopes)
+    mktemp(dirname(target)) do temporary, io
+        write(io, html)
+        close(io)
+        mv(temporary, target; force = false)
+    end
+    return target
+end
+
+function _modal_html(artifact, report; pixels = nothing, slopes = nothing)
+    m, n = report["measurement_count"], report["command_count"]
+    modes = [mode["id"] for mode in report["recipe"]["modes"]]
+    k = length(modes)
     function image(values, rows, columns)
         return (;
             height = size(values, 1),
@@ -93,11 +176,5 @@ function write_modal_diagnostics(
     )
     template = read(joinpath(@__DIR__, "modal_diagnostics.html"), String)
     payload = replace(JSON.json(data), "<" => "\\u003c")
-    html = replace(template, "__CALIBRATION_DATA__" => payload)
-    mktemp(dirname(target)) do temporary, io
-        write(io, html)
-        close(io)
-        mv(temporary, target; force = false)
-    end
-    return target
+    return replace(template, "__CALIBRATION_DATA__" => payload)
 end

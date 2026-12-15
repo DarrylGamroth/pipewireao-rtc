@@ -8,7 +8,7 @@ const Control = PipeWireAORTC.ControlClient
 include("helpers/calibration_application.jl")
 
 @testset "Calibration execution consumes manifest-verified graph and FITS snapshots" begin
-    extension = Base.get_extension(PipeWireAORTC, :PipeWireAORTCCalibrationExt)
+    extension = Base.get_extension(PipeWireAORTC, :PipeWireAORTCGraphExt)
     document = Dict("filter.graph" => Dict(
         "nodes" => [Dict(
             "type" => "ndarray", "name" => "pixels", "label" => "pixel-calibration-u16-f32",

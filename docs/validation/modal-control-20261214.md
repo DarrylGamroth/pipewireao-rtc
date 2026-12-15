@@ -96,6 +96,40 @@ reload. Invalid lists and poles that round to the unit circle in Float32
 fail during graph construction. The warmed two-section graph allocated
 zero Julia heap bytes in the tested call at default optimization.
 
+## Standard graph export
+
+The follow-up started at `bd6160f4bc8778ad074dad9f5f06db2511a04ab0` on
+local `main` with the original 13 unrelated changes. It reused the dedicated
+`codex/modal-biquads-20261214` worktree. The CPU tests used Julia 1.13.5,
+the same graph packages and the same local numerical revision as above.
+
+The [instrument declaration](../MODAL_CONTROL.md#declare-the-controller-in-an-instrument)
+selects a bounded YAML policy and one result digest. Preparation checks the
+source graph, prescription, command count, policy and graph rate. The test
+used a 1 kHz controller, accepted an equivalent 2000/2 session rate and
+rejected a 500 Hz session and a 50 Hz graph override. It loaded the exported
+FITS bindings through the ordinary controller API and recovered the expected
+first focus sample, 9/1024, along with the complementary DM contribution.
+
+Independent review identified the loss of FITS digests between export and
+loading, the absence of independent source and cadence checks, and the risk
+of skipping consistency checks on legacy results with missing labels. A
+same-shape monitor replacement now fails during FITS snapshot verification.
+An individual parameter override, mismatched prescription, stale diagnostics
+and a missing method all fail. Original single-section and generic graph
+cases remain in the regression suites.
+
+The [CPU modal selector](../../test/science/README.md#modal-control) passed
+408 checks. The [registered graph-owner selector](../../test/graph/README.md)
+passed 122. Neither loaded the simulator or accelerator packages. Calibration
+projection and calibrated graph export passed 79 checks. The graph-owner
+and calibration-bundle files passed 229 checks in a fresh process. An
+earlier core process had loaded the old binding parser before the new tests
+were added and rejected the new `sha256` field in two assertions. The full
+rerun with the final sources passed all 676 test sets with `TMPDIR=/var/tmp`
+and `Pkg.test(; allow_reresolve=false)`, including the 31 FITS graph contract
+checks and 46 calibration bundle integrity checks.
+
 ## Validation boundary
 
 The input vectors are aligned on the same clock. These tests do not establish

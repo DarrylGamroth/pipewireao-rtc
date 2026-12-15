@@ -62,7 +62,6 @@ function Calibration.calibration_frame!(system, commands::NamedTuple)
 end
 
 include("modal_completion.jl")
-include("modal_control.jl")
 include("pupil_feedback.jl")
 include("calibration_transport.jl")
 include("calibration_capture.jl")

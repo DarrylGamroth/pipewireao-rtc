@@ -15,7 +15,9 @@ the separately qualified upstream expected-reference acquisition remain on Host.
 
 The version-1 bundle contains `result.yaml`, `context.yaml`, concrete
 `graph.conf` and typed FITS files in `artifacts/`. The result hashes context,
-graph and artifacts. Git retains earlier selections and provenance; staging
+graph and artifacts. [Coupled modal calibration](MODAL_CONTROL.md) also
+publishes a verified `diagnostics.html` and records the policy in context.
+Git retains earlier selections and provenance. Staging
 does not copy archive directories or create `history_sha256` manifests.
 
 `prepare_bundle_graph` builds a self-contained graph from the verified

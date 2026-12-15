@@ -63,6 +63,9 @@ AdaptiveOpticsCalibration revision `e91eefd53bb0e003049816ba11e5d68e8b4a31f4`.
 That local change adds projected reconstruction and centroid noise estimation
 to the 0.18.1 source. The published 0.18.1 supports the calibrated graph tests
 and skips the new calibration round trip. The `modal` selector requires both.
+It prepares the controller through the standard graph extension, exports
+the declared policy and verifies the pinned FITS bindings without loading
+the simulator packages.
 
 From the RTC root, set `AOC_SOURCE` to the companion checkout. Prepare an
 isolated copy of the science Project with both local sources and run the

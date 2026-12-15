@@ -260,6 +260,7 @@ end
     bindings(path, document)
 
 Read declared FITS Parameter Port bindings without loading image data.
+An optional `sha256` pins a source and excludes independent overrides.
 When `document` is supplied, resolve its relative paths beside `path`.
 """
 function bindings(path::AbstractString)
@@ -292,10 +293,19 @@ function bindings(path::AbstractString, document::AbstractDict)
             joinpath(dirname(abspath(path)), entry["path"]);
             hdu = get(entry, "hdu", 1),
             axes,
+            sha256 = get(entry, "sha256", nothing),
         )
         push!(result, FITSBinding(port, source))
     end
     return result
+end
+
+function check_overrides(entries, overrides)
+    for entry in entries
+        !isnothing(entry.source.sha256) &&
+            haskey(overrides, entry.port) &&
+            throw(ArgumentError("cannot override pinned FITS parameter $(entry.port)"))
+    end
 end
 
 """Validate every declaration before reading FITS; retain arrays and their snapshot provenance."""
@@ -538,8 +548,9 @@ binding_entries(value) = throw(ArgumentError("FITS parameters must be an array")
 
 binding_entry(value) = throw(ArgumentError("invalid FITS binding fields"))
 function binding_entry(value::AbstractDict)
-    all(key -> key in ("port", "path", "hdu", "axes"), keys(value)) ||
+    all(key -> key in ("port", "path", "hdu", "axes", "sha256"), keys(value)) ||
         return binding_entry(nothing)
+    haskey(value, "sha256") && isnothing(value["sha256"]) && return binding_entry(nothing)
     return value
 end
 

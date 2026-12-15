@@ -7,12 +7,19 @@ import PipeWireAO
 import FilterGraphAlgorithms
 import ThreadPinning
 import Clocks
+import LinearAlgebra as LA
+
+const FGA = FilterGraphAlgorithms
+const IC = PipeWireAORTC.InstrumentConfiguration
+const Calibration = PipeWireAORTC.InstrumentCalibration
 
 const Owner = PipeWireAORTC.GraphOwner
 const Bootstrap = PipeWireAORTC.OwnerBootstrapRuntime
 const Common = PipeWireAORTC.Common
 
 include("analysis.jl")
+include("modal_control.jl")
+include("bundle_graph.jl")
 include("correction_supervision.jl")
 include("correction_priming.jl")
 include("latest_output.jl")
@@ -20,7 +27,6 @@ include("latest_output.jl")
 function PipeWireAORTC.InstrumentConfiguration.controlled_actuators(
     declaration::NamedTuple, selection::AbstractDict, count::Int
 )
-    IC = PipeWireAORTC.InstrumentConfiguration
     E = PipeWireAORTC.InstrumentExport
     D = PipeWireAORTC.DeploymentConfiguration
     prefix = get(ENV, "PIPEWIREAO_PREFIX", "/opt/pipewireao")
@@ -141,6 +147,7 @@ end
 
 function PipeWireAORTC.InstrumentCalibration.controller_graph(application; overrides = Dict())
     entries = Owner.bindings(joinpath(application, "rtc", "parameters.conf"))
+    Owner.check_overrides(entries, overrides)
     return FilterGraphPipeWire.prepare_service_graph(
         joinpath(application, "rtc", "graph.conf");
         initial_parameters = formats -> [
