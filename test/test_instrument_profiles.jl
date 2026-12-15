@@ -191,3 +191,16 @@ end
         end
     end
 end
+
+@testset "The host can require a CPU partition for selected processes" begin
+    host = host_profile()
+    core = host["scheduling"]["processes"]["core"]
+    core["isolated-cpus"] = [2, 3, 4, 5]
+    placement = E.combine_profile(Dict(), host)["placement"]
+    @test placement["core"]["isolated-cpus"] == [2, 3, 4, 5]
+    @test !haskey(placement["rtc"], "isolated-cpus")
+    core["isolated-cpus"] = [3, 4, 5]
+    @test_throws "process envelope" E.combine_profile(Dict(), host)
+    core["isolated-cpus"] = [2, 3, 3]
+    @test_throws "distinct integers" E.combine_profile(Dict(), host)
+end

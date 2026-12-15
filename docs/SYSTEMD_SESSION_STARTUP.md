@@ -3,6 +3,10 @@
 Under RTC-ARCH-026 the headless RTC owns admission, application Links and
 source release. Systemd owns process lifetime.
 
+For deployments with a dedicated service account, the system manager can
+[reserve whole CPU cores](CPU_ISOLATION.md) before the user manager starts.
+Host profiles can require the RTC to verify the reservation at admission.
+
 ## Startup
 
 Installation validates the deployment, topology, Julia environment and selected
