@@ -529,6 +529,7 @@ end
 
 """
     prepare(source, destination; profile, manifest=nothing, git_export=false,
+            validate_bundle=nothing,
             julia=Base.julia_cmd().exec[1], prefix=get(ENV, "PIPEWIREAO_PREFIX", "/opt/pipewireao"))
 
 Copy an instrument into a fresh application and record the runtime file inventory.
@@ -538,6 +539,11 @@ instrument omits Project.toml, use the Project.toml beside that Manifest.
 Omit it for offline preparation. The installer checks exported runtime inputs
 against the deployment inventory. Set `git_export=true` to record a sibling
 Git repository for the completed export when Git is available.
+
+For each `calibration-bundle` graph, supply an instrument validator
+`validate_bundle(bundle, document, prepared; dimensions, rate)`. It must
+inspect the verified snapshots without modifying them and return `true`
+to accept the graph. An absent validator or failure aborts export.
 """
 function prepare(
     source::AbstractString,
@@ -546,6 +552,7 @@ function prepare(
     julia = Base.julia_cmd().exec[1],
     manifest = nothing,
     git_export::Bool = false,
+    validate_bundle = nothing,
     prefix = get(ENV, "PIPEWIREAO_PREFIX", "/opt/pipewireao"),
 )
     source, destination = checked_path(source), checked_path(destination)
@@ -673,6 +680,7 @@ function prepare(
             mirror_controls = rtc.controls["deformable_mirrors"],
             calibration = rtc.calibration,
             configuration = something(configuration, "rtc/configuration.yaml"),
+            validate_bundle,
         )
         prepare_session_configuration!(
             application,

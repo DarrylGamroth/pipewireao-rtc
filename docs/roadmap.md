@@ -19,18 +19,15 @@ Start. Simulator owners resolve revocations under the loop lock.
 The [API migration record](validation/session-api-20261213.md) lists caller changes
 and the scope of the 0.8 checks.
 
-### Modal calibration and corrector allocation
+### Calibrated graph export
 
-Standard [graph export](MODAL_CONTROL.md#declare-the-controller-in-an-instrument)
-checks the coupled controller policy against its pinned calibration and
-publishes the graph and FITS bindings. The CPU graph composes weighted slope
-rejection, separate integrators and declared corrector allocation. Each mode can use
-[cascaded biquads](MODAL_CONTROL.md#cascaded-biquads) for removal, low-order
-input filtering and the corrector split.
-The numerical preparation needs the companion AdaptiveOpticsCalibration
-revision until release. The [software checks](validation/modal-control-20261214.md)
-cover synchronous synthetic inputs. Instrument commissioning and qualification
-at different sensor rates remain open.
+[Graph export](CALIBRATION_METHOD_USAGE.md#export-a-calibrated-graph) checks
+the pinned bundle, graph formats, FITS bytes and session rate. The instrument
+builder must validate the exact graph and parameter snapshots before export.
+The coupled modal graph, recipe, calibration and diagnostics now live in
+`adaptive-optics-simulations/tools/modal_control`. The
+[CPU evidence](validation/modal-control-20261214.md) covers synchronous
+synthetic inputs. Instrument commissioning and multirate qualification remain open.
 
 ### Running simulator calibration
 

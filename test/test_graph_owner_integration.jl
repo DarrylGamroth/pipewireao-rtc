@@ -17,9 +17,6 @@ using PipeWireAO: PipeWireAO, Pod, SPA
 @test hasmethod(PipeWireAORTC.GraphOwner.run_owner, Tuple{Any,Any,Any})
 @test hasmethod(PipeWireAORTC.InstrumentCalibration.controller_graph, (String,))
 @test hasmethod(PipeWireAORTC.InstrumentCalibration.prepare_bundle_graph, (String,))
-@test hasmethod(
-    PipeWireAORTC.InstrumentCalibration.modal_control_graph, (Dict, Matrix, Matrix, Matrix)
-)
 @test Base.get_extension(PipeWireAORTC, :PipeWireAORTCCalibrationExt) === nothing
 @test !any(
     id -> id.name in ("AdaptiveOpticsSim", "AdaptiveOpticsSimPipeWireHIL", "CUDA", "AMDGPU"),

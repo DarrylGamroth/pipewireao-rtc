@@ -43,6 +43,12 @@
   versioned contracts. Compose declared complete-frame and row-block owners
   through those contracts. Keep frame processing and scheduling outside the RTC
   runner and keep SPA callbacks and worker machinery out of Algorithms.
+- Implement controller algorithms in FilterGraphAlgorithms for Julia and
+  filtergraph-rs for Rust. Keep controller graphs, policies and their
+  scientific validation in
+  [adaptive-optics-simulations](https://github.com/DarrylGamroth/adaptive-optics-simulations).
+  PipeWireAORTC manages graph admission, bindings and lifecycle through
+  [generic graph contracts](docs/CALIBRATION_METHOD_USAGE.md#export-a-calibrated-graph).
 - [AdaptiveOpticsSimPipeWireHIL](https://github.com/DarrylGamroth/AdaptiveOpticsSimPipeWireHIL)
   owns simulator execution and startup settings. Use its public repository for
   HIL development and its registered releases for instrument environments.

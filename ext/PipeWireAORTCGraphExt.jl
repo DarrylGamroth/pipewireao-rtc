@@ -7,7 +7,6 @@ import PipeWireAO
 import FilterGraphAlgorithms
 import ThreadPinning
 import Clocks
-import LinearAlgebra as LA
 
 const FGA = FilterGraphAlgorithms
 const IC = PipeWireAORTC.InstrumentConfiguration
@@ -18,7 +17,6 @@ const Bootstrap = PipeWireAORTC.OwnerBootstrapRuntime
 const Common = PipeWireAORTC.Common
 
 include("analysis.jl")
-include("modal_control.jl")
 include("bundle_graph.jl")
 include("correction_supervision.jl")
 include("correction_priming.jl")

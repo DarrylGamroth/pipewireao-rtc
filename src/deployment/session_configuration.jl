@@ -518,7 +518,7 @@ function prepare_session_configuration!(
         (; entry.path, entry.format, document)
     end
     session = first(prepared).document
-    validate_modal_rates(application, declarations, session, prefix)
+    validate_bundle_rates(application, declarations, session, prefix)
     prepare_latest_outputs!(
         spec, application, latest_outputs, prepared, get(context, "graphs", Dict()), prefix
     )
@@ -538,18 +538,18 @@ function prepare_session_configuration!(
     return nothing
 end
 
-function validate_modal_rates(application, declarations, session, prefix)
+function validate_bundle_rates(application, declarations, session, prefix)
     for entry in declarations
-        haskey(entry, "modal-control") || continue
+        haskey(entry, "calibration-bundle") || continue
         document = D.decode(D.relative_asset(application, entry["path"]), prefix)
         rate = PipeWireAORTC.SessionLaunch.graph_rate
         declared = rate(document["graph.rate"])
         rate(get(session, "rate", nothing)) == declared ||
-            throw(ArgumentError("session rate differs from modal graph"))
+            throw(ArgumentError("session rate differs from calibrated graph"))
         for graph in get(session, "graphs", [])
             graph["node.name"] == document["node.name"] || continue
             rate(get(graph, "graph.rate", declared)) == declared ||
-                throw(ArgumentError("session graph rate differs from modal graph"))
+                throw(ArgumentError("session graph rate differs from calibrated graph"))
         end
     end
     return nothing

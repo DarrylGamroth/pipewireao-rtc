@@ -337,7 +337,7 @@ function append_observation_outputs!(graph, declarations)
 end
 
 # Implemented by the standard graph extension. Load it only for graph work.
-function modal_graph_export end
+function bundle_graph_export end
 
 "Materialize declared source graphs before sealing; never read or modify a live session."
 function prepare_graph_configurations!(
@@ -349,6 +349,7 @@ function prepare_graph_configurations!(
     mirror_controls::AbstractDict = Dict(),
     calibration::AbstractDict = Dict(),
     configuration = nothing,
+    validate_bundle = nothing,
 )
     InstrumentDefinition.array_value(declarations) ||
         throw(ArgumentError("graph-configurations must be an array"))
@@ -357,11 +358,11 @@ function prepare_graph_configurations!(
     isempty(declarations) && selected === nothing && return observation_outputs
     instrument = Common.read_json(D.relative_asset(application, instrumentpath))
     paths = Set{String}()
-    modal_bindings = Dict{String,Any}()
+    bundle_bindings = Dict{String,Any}()
     prepared = map(declarations) do entry
         InstrumentDefinition.object_value(entry) &&
         Set(keys(entry)) ⊆
-        Set(["path", "source", "observation-outputs", "modal-control"]) &&
+        Set(["path", "source", "observation-outputs", "calibration-bundle"]) &&
         haskey(entry, "path") || throw(ArgumentError("invalid graph-configurations entry"))
         path = D.relative_asset(application, entry["path"])
         path in paths && throw(ArgumentError("duplicate graph configuration path"))
@@ -370,23 +371,26 @@ function prepare_graph_configurations!(
         source = get(entry, "source", entry["path"])
         sourcepath = D.relative_asset(application, source)
         template = D.decode(sourcepath, prefix)
-        graph = if haskey(entry, "modal-control")
+        graph = if haskey(entry, "calibration-bundle")
             isnothing(selected) ||
                 throw(ArgumentError("conflicting calibration selections"))
+            isnothing(validate_bundle) && throw(
+                ArgumentError("a calibration bundle requires an instrument validator"),
+            )
             Base.require(Main, :FilterGraphPipeWire)
             resolved = Base.invokelatest(
-                modal_graph_export,
+                bundle_graph_export,
                 application,
                 path,
                 template,
-                entry["modal-control"],
+                entry["calibration-bundle"],
                 dimensions,
                 prefix,
+                validate_bundle,
             )
-            haskey(modal_bindings, resolved.path) && throw(
-                ArgumentError("multiple controllers target the same FITS bindings")
-            )
-            modal_bindings[resolved.path] = resolved.bindings
+            haskey(bundle_bindings, resolved.path) &&
+                throw(ArgumentError("multiple graphs target the same FITS bindings"))
+            bundle_bindings[resolved.path] = resolved.bindings
             resolved.graph
         else
             resolve_graph_configuration(template, context)
@@ -410,9 +414,10 @@ function prepare_graph_configurations!(
     ) || throw(ArgumentError("graph destination must not overwrite another graph's source"))
     any(
         entry ->
-            haskey(modal_bindings, entry.path) || haskey(modal_bindings, entry.sourcepath),
+            haskey(bundle_bindings, entry.path) ||
+            haskey(bundle_bindings, entry.sourcepath),
         prepared,
-    ) && throw(ArgumentError("modal bindings overlap a graph source or destination"))
+    ) && throw(ArgumentError("bundle bindings overlap a graph source or destination"))
     exports = Dict{String,Any}()
     if selected !== nothing
         expected = Set(keys(selected.graphs))
@@ -435,11 +440,11 @@ function prepare_graph_configurations!(
             )
         end
     end
-    for (path, bindings) in modal_bindings
+    for (path, bindings) in bundle_bindings
         ScienceExport.write_spa_config(
             path,
             bindings;
-            header = "Generated from the declared modal calibration. Rebuild the instrument to regenerate.",
+            header = "Generated from the declared calibration bundle. Rebuild the instrument to regenerate.",
         )
     end
     for entry in prepared

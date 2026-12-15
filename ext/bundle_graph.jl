@@ -1,11 +1,16 @@
-function Calibration.prepare_bundle_graph(calibration::AbstractString)
-    return prepare_bundle_graph(Calibration._read_bundle(calibration))
+function Calibration.prepare_bundle_graph(calibration::AbstractString; validate = nothing)
+    return prepare_bundle_graph(Calibration._read_bundle(calibration); validate)
 end
 
 function prepare_bundle_graph(
-    verified, document = FilterGraphs._parse_spa_json(verified.graph_text)
+    verified,
+    document = FilterGraphs._parse_spa_json(verified.graph_text);
+    validate = nothing,
 )
     bundle = verified.bundle
+    isnothing(validate) &&
+        haskey(bundle.report, "method") &&
+        throw(ArgumentError("calibration method requires an instrument validator"))
     haskey(document, "filter.composition") && throw(
         ArgumentError(
             "calibration bundle requires a self-contained graph; composition files are outside its manifest",
@@ -34,8 +39,9 @@ function prepare_bundle_graph(
             artifact.provenance["original_sha256"] == manifest[name] ||
                 throw(ArgumentError("calibration artifact hash mismatch: $name"))
         end
-        if get(bundle.report, "method", nothing) == Calibration.MODAL_METHOD
-            validate_modal_bindings(bundle.report, document, prepared)
+        if !isnothing(validate)
+            validate(bundle, document, prepared) === true ||
+                throw(ArgumentError("instrument rejected the calibration bundle"))
         end
         isempty(prepared) || FilterGraphs.replace_parameters!(
             graph, (port => artifact.data for (port, artifact) in prepared)...
@@ -47,8 +53,8 @@ function prepare_bundle_graph(
     end
 end
 
-function PipeWireAORTC.InstrumentExport.modal_graph_export(
-    application, destination, template, declaration, dimensions, prefix
+function PipeWireAORTC.InstrumentExport.bundle_graph_export(
+    application, destination, template, declaration, dimensions, prefix, validate_bundle
 )
     D = PipeWireAORTC.DeploymentConfiguration
     E = PipeWireAORTC.InstrumentExport
@@ -60,40 +66,37 @@ function PipeWireAORTC.InstrumentExport.modal_graph_export(
         "source_prescription_identity",
         "source_graph_sha256",
     )
-    IC.fields(declaration, fields, fields, "modal-control")
+    IC.fields(declaration, fields, fields, "calibration-bundle")
     template_fields = ("node.name", "graph.rate")
-    IC.fields(template, template_fields, template_fields, "modal graph template")
-    IC._declaration_text(template["node.name"], "modal graph name")
+    IC.fields(template, template_fields, template_fields, "calibration graph template")
+    IC._declaration_text(template["node.name"], "calibration graph name")
     result = D.relative_asset(application, declaration["result"])
-    basename(result) == "result.yaml" || throw(ArgumentError("expected modal result.yaml"))
+    basename(result) == "result.yaml" ||
+        throw(ArgumentError("expected calibration result.yaml"))
     root = dirname(result)
     path = D.relative_asset(application, declaration["bindings"])
     E.outside(relpath(destination, root)) && E.outside(relpath(path, root)) ||
-        throw(ArgumentError("modal export would overwrite calibration inputs"))
+        throw(ArgumentError("calibration export would overwrite calibration inputs"))
     isempty(Owner.bindings(path, D.decode(path, prefix))) ||
-        throw(ArgumentError("modal export requires empty binding slots"))
-    digest = Calibration._bundle_hash(declaration["result_sha256"], "modal result")
+        throw(ArgumentError("calibration export requires empty binding slots"))
+    digest = Calibration._bundle_hash(declaration["result_sha256"], "calibration result")
     verified = Calibration._read_bundle(root; result_sha256 = digest)
     bundle = verified.bundle
     policy = IC.bounded_yaml(D.relative_asset(application, declaration["policy"]))
-    haskey(bundle.context, "modal_control") &&
-    E.exact_graph_value(bundle.context["modal_control"], policy) ||
-        throw(ArgumentError("declared modal policy differs from the calibration"))
+    E.exact_graph_value(bundle.report["recipe"], policy) ||
+        throw(ArgumentError("declared policy differs from the calibration"))
     for key in ("source_graph_sha256", "source_prescription_identity")
         declaration[key] == bundle.report[key] ||
-            throw(ArgumentError("modal calibration differs from declared $key"))
+            throw(ArgumentError("calibration differs from declared $key"))
     end
-    count = get(dimensions, "controller_command_count", nothing)
-    IC.ispositive_integer(count) && count == bundle.report["command_count"] ||
-        throw(DimensionMismatch("controller and modal calibration command counts differ"))
     rate = PipeWireAORTC.SessionLaunch.graph_rate(template["graph.rate"])
-    numerator, denominator = parse.(Int, split(rate, '/'))
-    denominator / numerator == Float64(policy["frame_period_s"]) ||
-        throw(ArgumentError("graph rate differs from modal policy"))
+    function validate(bundle, document, prepared)
+        return validate_bundle(bundle, document, prepared; dimensions, rate)
+    end
 
     # Validate the exact graph and typed FITS snapshots before publishing either file.
     document = FilterGraphs._parse_spa_json(verified.graph_text)
-    graph = prepare_bundle_graph(verified, document)
+    graph = prepare_bundle_graph(verified, document; validate)
     try
         formats = FilterGraphs.parameter_formats(graph)
         entries = map(bundle.parameter_names) do name

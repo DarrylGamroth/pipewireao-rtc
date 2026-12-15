@@ -15,8 +15,8 @@ the separately qualified upstream expected-reference acquisition remain on Host.
 
 The version-1 bundle contains `result.yaml`, `context.yaml`, concrete
 `graph.conf` and typed FITS files in `artifacts/`. The result hashes context,
-graph and artifacts. [Coupled modal calibration](MODAL_CONTROL.md) also
-publishes a verified `diagnostics.html` and records the policy in context.
+graph and artifacts. Pass `diagnostics_html` to `write_bundle` to include an
+instrument-generated `diagnostics.html`. The reader checks its digest too.
 Git retains earlier selections and provenance. Staging
 does not copy archive directories or create `history_sha256` manifests.
 
@@ -116,6 +116,31 @@ matching RTC implementation until its coordinated registered release is
 available. Application environments continue to use registered package
 releases. The [2026-10-26 migration evidence](validation/standard-calibration-20261026/README.md)
 records the validation results and limits.
+
+## Export a calibrated graph
+
+An instrument can declare a self-contained graph with a `calibration-bundle`
+mapping under `graph-configurations`. Provide application-relative paths for
+`policy` (the exact recipe), `result` (the bundle's `result.yaml`) and
+`bindings` (an empty parameter template). Pin `result_sha256`,
+`source_graph_sha256` and `source_prescription_identity` independently.
+The graph template contains only `node.name` and `graph.rate`. The session
+and graph rates must agree.
+
+The instrument build tool supplies
+`InstrumentExport.prepare(...; validate_bundle)`. The callback receives
+`(bundle, document, prepared; dimensions, rate)` after the byte, manifest
+and graph format checks. Inspect the graph and port-to-artifact pairs as
+read-only inputs. Return `true` only when the instrument policy, topology
+and calibration agree. Missing validation or rejection stops export before
+publication. The exported FITS bindings pin the verified digests. Rebuild
+the whole bundle to change a pinned parameter.
+
+For offline execution, pass `validate` to `InstrumentCalibration.prepare_bundle_graph`.
+This validator takes the same three positional arguments without
+deployment keywords. A report declaring a `method` requires a validator.
+The [instrument repository](https://github.com/DarrylGamroth/adaptive-optics-simulations)
+owns the graph definitions, calibration workflows and scientific checks.
 
 ## Simulation modal temporal coefficients
 

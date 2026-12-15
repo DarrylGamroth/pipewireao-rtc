@@ -185,8 +185,7 @@ function _read_bundle(directory::AbstractString; result_sha256 = nothing)
         throw(ArgumentError("calibration artifacts must be a non-symlink directory"))
     manifest = report["artifact_sha256"]
     _bundle_mapping(manifest, "artifact_sha256")
-    _validate_modal_report(report, context)
-    if haskey(context, "modal_control")
+    if haskey(report, "diagnostics_sha256")
         _bundle_snapshot(
             directory,
             "diagnostics.html",
@@ -194,8 +193,8 @@ function _read_bundle(directory::AbstractString; result_sha256 = nothing)
             report,
             "diagnostics_sha256",
         )
-    elseif "diagnostics.html" in entries || haskey(report, "diagnostics_sha256")
-        throw(ArgumentError("unexpected modal diagnostics"))
+    elseif "diagnostics.html" in entries
+        throw(ArgumentError("unverified calibration diagnostics"))
     end
     for name in keys(manifest)
         _bundle_name(name; artifact = true)
@@ -254,11 +253,13 @@ end
 
 """
     write_bundle(directory, report, context, concrete_graph, parameters;
-                 diagnostics=Dict(), artifact_units=Dict(), artifact_sources=Dict())
+                 diagnostics=Dict(), diagnostics_html=nothing, artifact_units=Dict(),
+                 artifact_sources=Dict())
 
 Publish a fresh version-1 calibration bundle by renaming a complete sibling
 staging directory. Parameters and diagnostics map port/artifact stems to arrays;
-only parameters are listed in parameter_names. Generated integrity fields cannot
+only parameters are listed in parameter_names. Supply optional self-contained
+`diagnostics_html` to include a hash-verified report. Generated integrity fields cannot
 be supplied in report. Use `artifact_sources` to retain the exact bytes of
 an existing FITS input keyed by artifact stem. Its primary image must match
 the supplied array in the bundle's axis order. Return the generated report.
@@ -270,6 +271,7 @@ function write_bundle(
     concrete_graph,
     parameters;
     diagnostics = Dict(),
+    diagnostics_html::Union{Nothing,AbstractString} = nothing,
     artifact_units = Dict(),
     artifact_sources = Dict{String,String}(),
 )
@@ -327,15 +329,9 @@ function write_bundle(
         result["context_sha256"] = Common.sha256_file(joinpath(temporary, "context.yaml"))
         result["graph_sha256"] = Common.sha256_file(joinpath(temporary, "graph.conf"))
         result["artifact_sha256"] = hashes
-        if haskey(context, "modal_control")
-            function artifact(name, shape)
-                haskey(arrays, name) && size(arrays[name]) == shape ||
-                    throw(ArgumentError("expected modal $name with shape $shape"))
-                return arrays[name]
-            end
-            html = _modal_html(artifact, result)
-            write(joinpath(temporary, "diagnostics.html"), html)
-            result["diagnostics_sha256"] = bytes2hex(sha256(html))
+        if !isnothing(diagnostics_html)
+            write(joinpath(temporary, "diagnostics.html"), diagnostics_html)
+            result["diagnostics_sha256"] = bytes2hex(sha256(diagnostics_html))
         end
         Common.write_yaml(joinpath(temporary, "result.yaml"), result)
         read_bundle(temporary)

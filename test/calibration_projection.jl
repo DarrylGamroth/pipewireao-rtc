@@ -41,6 +41,27 @@ include("helpers/calibration_application.jl")
 
     mktempdir() do root
         bundle = joinpath(root, "calibration")
+        tagged = merge(report, Dict("method" => "test-background"))
+        Calibration.write_bundle(
+            bundle, tagged, Dict(), document, Dict(:background => background)
+        )
+        @test_throws r"requires an instrument validator" Calibration.prepare_bundle_graph(
+            bundle
+        )
+        @test_throws r"instrument rejected" Calibration.prepare_bundle_graph(
+            bundle; validate = Returns(false)
+        )
+        function validate(verified, graph, prepared)
+            @test verified.report["method"] == "test-background"
+            @test graph == document
+            return Dict(prepared)[:background].data == background
+        end
+        @test calibrated(Calibration.prepare_bundle_graph(bundle; validate)) ==
+            raw .- background
+    end
+
+    mktempdir() do root
+        bundle = joinpath(root, "calibration")
         Calibration.write_bundle(bundle, report, Dict(), document, Dict(:background => background))
         @test calibrated(Calibration.prepare_bundle_graph(bundle)) == raw .- background
         @test calibrated(

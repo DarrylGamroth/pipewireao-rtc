@@ -1,7 +1,9 @@
 # Modal calibration and CPU graph checks, 2026-12-14
 
-This record covers the [opt-in modal workflow](../MODAL_CONTROL.md) and
-the [CPU science selector](../../test/science/README.md#modal-control).
+The original results below refer to the RTC sources through `4d650c42`.
+The controller and tests moved to `adaptive-optics-simulations`. See
+[graph bundle export](../CALIBRATION_METHOD_USAGE.md#export-a-calibrated-graph)
+for the current RTC interface.
 It does not change the external HEART contract.
 
 ## Scope
@@ -84,12 +86,12 @@ selector passed 376 checks on Julia 1.13.5 at default optimization with
 loaded modules after the run.
 
 The original graph builder rejected a two-section `biquads` mapping as
-invalid modal filter fields. With the [focus example](../MODAL_CONTROL.md#cascaded-biquads)
+invalid modal filter fields. With the focus example in `tools/modal_control/README.md`
 in the synthetic recipe, the same call prepared a 5 × 2 × 3 removal bank.
 Reading the YAML through `bounded_yaml` produced section counts of 2 for
 removal, 2 for the low-order input and 1 for the corrector split.
 
-The [modal tests](../../test/modal_control.jl) compare the first six impulse
+The instrument tests in `test/modal_control.jl` compare the first six impulse
 samples against the expansion of the fourth-order transfer function and
 check the complementary output, identity padding, state reset and FITS
 reload. Invalid lists and poles that round to the unit circle in Float32
@@ -103,7 +105,7 @@ local `main` with the original 13 unrelated changes. It reused the dedicated
 `codex/modal-biquads-20261214` worktree. The CPU tests used Julia 1.13.5,
 the same graph packages and the same local numerical revision as above.
 
-The [instrument declaration](../MODAL_CONTROL.md#declare-the-controller-in-an-instrument)
+The instrument declaration at that revision
 selects a bounded YAML policy and one result digest. Preparation checks the
 source graph, prescription, command count, policy and graph rate. The test
 used a 1 kHz controller, accepted an equivalent 2000/2 session rate and
@@ -119,7 +121,7 @@ An individual parameter override, mismatched prescription, stale diagnostics
 and a missing method all fail. Original single-section and generic graph
 cases remain in the regression suites.
 
-The [CPU modal selector](../../test/science/README.md#modal-control) passed
+The original CPU modal selector passed
 408 checks. The [registered graph-owner selector](../../test/graph/README.md)
 passed 122. Neither loaded the simulator or accelerator packages. Calibration
 projection and calibrated graph export passed 79 checks. The graph-owner
@@ -129,6 +131,48 @@ were added and rejected the new `sha256` field in two assertions. The full
 rerun with the final sources passed all 676 test sets with `TMPDIR=/var/tmp`
 and `Pkg.test(; allow_reresolve=false)`, including the 31 FITS graph contract
 checks and 46 calibration bundle integrity checks.
+
+## Graph ownership
+
+The move started on `main` at PipeWireAORTC
+`4d650c42cb53792eb039d083beb9d5351b330a66` with 13 unrelated worktree edits,
+and adaptive-optics-simulations `3e36e2ff76e769e8b222b9cccb876d666fcd3437`
+with 18 unrelated staged changes and two untracked Copper files. Separate
+`graph-ownership/rtc` and `graph-ownership/instruments` worktrees used
+`codex/graph-ownership-20261214` in their respective repositories. The
+Julia versions and CPU dependencies above stayed the same.
+
+The instrument's `tools/modal_control` defines the graph, validates derived
+bindings and calls the calibration package. RTC checks generic hashes, typed
+bindings and rates. Export requires an instrument validator to explicitly
+accept the verified snapshots. The declaration key is now `calibration-bundle`.
+The existing public low-pass coefficient helper remains available for
+existing calibration clients. No instrument mode or frozen calibration changed.
+
+- The full RTC core run passed all 676 test sets, including all 50
+  calibration-bundle integrity checks, with Julia 1.13.5,
+  `TMPDIR=/var/tmp` and `Pkg.test(; allow_reresolve=false)`. The missing
+  Git object diagnostic came from the configuration store retrieval test.
+- The Julia graph-owner, calibration projection and calibrated export tests
+  passed 207 checks including the accelerator import check. The test used
+  an isolated CPU science environment with the local RTC and calibration
+  revisions. The documented example produced the expected complementary
+  focus sample and both HTML reports. An ordinary REVOLT Copper managed
+  profile exported offline with its example CPU host.
+- The instrument repository's `test/modal_control.jl` and
+  `test/application_tools.jl` passed 462 checks together, including an
+  explicit check for accelerator imports. An absent validator, a false or
+  missing acceptance result, a changed policy and an inconsistent monitor
+  all failed admission. The fit tests require the projected reconstruction
+  revision. `tools/format.jl --check` and 58 formatting tests passed.
+- In an isolated copy of filtergraph-rs `v0.3.4` (`c29246f6`),
+  `cargo test --offline --locked -p filtergraph-algorithms --no-default-features`
+  passed 680 tests. The tag has two unused `num_traits::Float` imports in
+  array statistics and corrector allocation. A temporary integration test
+  deserialized and prepared all 17 node configurations across six labels
+  from a Julia-generated graph with two-section residual sharing. This
+  checked configuration compatibility only. Rust FGN link execution, live
+  properties and numerical equivalence of the complete graph remain untested.
 
 ## Validation boundary
 
