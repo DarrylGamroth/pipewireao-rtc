@@ -248,14 +248,17 @@ function scheduler(tid)
     parse(Int, priority.captures[1])
 end
 
+include("cpu_isolation.jl")
+
 """
     snapshot(pid, contract)
 
 Collect thread placement and scheduling for `pid` and check it against the declared
-contract.
+contract. When requested, verify the owning CPU partition before and after inspection.
 """
 function snapshot(pid::Integer, contract::AbstractDict)
     envelope = cpu_set(contract["cpus"])
+    isolation = isolation_snapshot(pid, envelope, contract)
     task = "/proc/$pid/task"
     before = sort(parse.(Int, readdir(task)))
     threads = Dict{String,Any}[]
@@ -309,7 +312,13 @@ function snapshot(pid::Integer, contract::AbstractDict)
     locked >= contract["locked-bytes"] || fail(
         "process $pid locked $locked bytes, below requested $(contract["locked-bytes"])"
     )
-    Dict{String,Any}("pid" => pid, "threads" => threads, "locked_bytes" => locked)
+    result = Dict{String,Any}("pid" => pid, "threads" => threads, "locked_bytes" => locked)
+    if isolation !== nothing
+        isolation_snapshot(pid, envelope, contract) == isolation ||
+            fail("process $pid changed CPU partition during placement verification")
+        result["isolation"] = isolation
+    end
+    return result
 end
 
 end

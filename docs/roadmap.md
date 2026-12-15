@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-14. The active scope is the non-actuating development RTC.
+Updated 2026-12-15. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -9,6 +9,17 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 [Operating requirements](operations.md#requirements) · [Task index](README.md)
 
 ## Current work
+
+### CPU isolation
+
+Host profiles can now [require an isolated CPU partition](CPU_ISOLATION.md)
+for selected processes. The system manager reserves cores for a dedicated
+RTC account. The RTC checks the live reservation during admission. Use
+[SMT siblings by default](CPU_ISOLATION.md#choose-the-worker-placement)
+for dedicated CUDA deployments. Next, apply worker affinity through the
+graph owners at startup and verify the installed Rust and Julia services
+without the replay harness assigning thread affinity. Target deployment
+qualification remains open.
 
 ### Session clients and simulator owners
 

@@ -803,6 +803,12 @@ function validate_placements(placements::AbstractDict, roles)
     for (role, placement) in placements
         validate_process_placement(placement, role)
         envelope = valid_cpu_list(placement["cpus"])
+        if haskey(placement, "isolated-cpus")
+            require(
+                envelope ⊆ valid_cpu_list(placement["isolated-cpus"]),
+                "isolated-cpus must contain the process envelope for $role",
+            )
+        end
         require(
             typeof(placement["leader-cpu"]) === Int && placement["leader-cpu"] in envelope,
             "process leader CPU must belong to its declared envelope",
@@ -1285,7 +1291,7 @@ manifest_dependency_matches(candidates, required::AbstractVector, dependency) =
 validate_process_placement(placement, role) = fail("invalid placement contract for $role")
 function validate_process_placement(placement::AbstractDict, role)
     require(
-        Set(keys(placement)) ==
+        setdiff(keys(placement), ("isolated-cpus",)) ==
         Set(["cpus", "leader-cpu", "rt-priority", "threads", "locked-bytes"]),
         "invalid placement contract for $role",
     )
