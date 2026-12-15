@@ -45,7 +45,7 @@ PipeWireAORTCOffsetsExt = ["AdaptiveOpticsSimPipeWireHIL", "FilterGraphAlgorithm
 PipeWireAORTCOpticsExt = "AdaptiveOpticsSim"
 
 [compat]
-AMDGPU = "2.11"
+AMDGPU = "2.13.1"
 AdaptiveOpticsCalibration = "0.18.1"
 AdaptiveOpticsSim = "0.4.2"
 AdaptiveOpticsSimPipeWireHIL = "0.6.1"
