@@ -294,6 +294,14 @@ function snapshot(pid::Integer, contract::AbstractDict)
     end
     before == sort(parse.(Int, readdir(task))) ||
         fail("process $pid changed threads during readiness inspection")
+    if haskey(contract, "cuda-worker-cpu")
+        cpu = contract["cuda-worker-cpu"]
+        matches = count(threads) do thread
+            thread["cpus"] == [cpu] && thread["policy"] == 0 && thread["priority"] == 0
+        end
+        matches == 1 ||
+            fail("process $pid requires one SCHED_OTHER worker on CPU $cpu, observed $matches")
+    end
     for required in contract["threads"]
         matches = count(
             thread ->

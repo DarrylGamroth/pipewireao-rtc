@@ -163,6 +163,10 @@ end
             snapshot = LoopPlacement.snapshot(pid, contract)
             @test snapshot["pid"] == pid
             @test !haskey(snapshot, "isolation")
+            missing = merge(contract, Dict(
+                "cpus" => [cpu, cpu + 1], "cuda-worker-cpu" => cpu + 1
+            ))
+            @test_throws "observed 0" LoopPlacement.snapshot(pid, missing)
             mask = "/sys/fs/cgroup/cpuset.cpus.isolated"
             if isfile(mask) && isempty(strip(read(mask, String)))
                 isolated = merge(contract, Dict("isolated-cpus" => [cpu]))
