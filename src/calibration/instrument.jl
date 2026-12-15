@@ -2,6 +2,7 @@
 module InstrumentCalibration
 
 using LinearAlgebra, SHA
+import JSON
 import ..Common
 import ..Artifacts
 import ..InstrumentConfiguration
@@ -12,6 +13,9 @@ import ..InstrumentExport
 import ..AOSOwner
 
 public modal_completion,
+    modal_control_graph,
+    write_modal_bundle,
+    write_modal_diagnostics,
     digest,
     source_completion,
     read_parameters,
@@ -732,6 +736,7 @@ mutates simulation state and requires the optional calibration science extension
 function calibration_frame! end
 
 include("bundle.jl")
+include("modal.jl")
 include("recipe.jl")
 
 end

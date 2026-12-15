@@ -4,6 +4,7 @@ import PipeWireAORTC
 import PipeWireAORTC.InstrumentCalibration: calibration_endpoint, calibration_port
 import FilterGraphPipeWire
 import FilterGraphs
+import AdaptiveOpticsCalibration as AOC
 import AdaptiveOpticsSim
 import AdaptiveOpticsSimPipeWireHIL
 import Clocks
@@ -61,6 +62,7 @@ function Calibration.calibration_frame!(system, commands::NamedTuple)
 end
 
 include("modal_completion.jl")
+include("modal_control.jl")
 include("pupil_feedback.jl")
 include("calibration_transport.jl")
 include("calibration_capture.jl")

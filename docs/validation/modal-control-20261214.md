@@ -1,0 +1,83 @@
+# Modal calibration and CPU graph checks, 2026-12-14
+
+This record covers the [opt-in modal workflow](../MODAL_CONTROL.md) and
+the [CPU science selector](../../test/science/README.md#modal-control).
+It does not change the external HEART contract.
+
+## Scope
+
+| Source | Starting revision | Working state |
+| --- | --- | --- |
+| PipeWireAORTC | `2d5a2c12dc7fe2ccc1e54e4f105e50b941c9bf12` | `main` with 13 unrelated edits to development configurations, workspace, sustained HIL notes, endpoint and private-core fixtures |
+| AdaptiveOpticsCalibration | `34aa8d3f53c986b487c71bd73f78e815f5e99746` | Clean public package checkout on `main` |
+
+Both changes were prepared on `codex/modal-control-20261214` in separate
+`rtc` and `aoc` worktrees under the task directory
+`01a275d3-b493-7c90-ba5a-933154319f9d`. Tests used the clean starting
+trees plus this work. The companion numerical commit is
+`e91eefd53bb0e003049816ba11e5d68e8b4a31f4`. No package was published.
+
+The local Juliaup database selected Julia 1.13.5 stable. Both packages
+exclude Julia 1.10.14 LTS. The CPU selector used FilterGraphAlgorithms
+0.13.14, FilterGraphs 0.11.9 and FilterGraphPipeWire 0.5.23 with one
+OpenBLAS thread. The tests used no accelerator.
+
+## Evidence
+
+- The RTC core suite passed 16,218 checks with `TMPDIR=/var/tmp` and
+  `Pkg.test(; allow_reresolve=false)`. A sandboxed run timed out at private
+  core startup. An earlier unsandboxed attempt ended on SIGTERM without an
+  assertion failure. The completed run preserved the original deadlines.
+  The configuration store test deliberately removes a loose Git object to
+  verify retrieval failure, producing a Git diagnostic.
+- AdaptiveOpticsCalibration passed 4,142 checks with `Pkg.test()` including Aqua, public
+  documentation, CPU kernels and ambiguity checks. The first run identified
+  two new allocating plan families missing from the interface inventory.
+  Both are now explicit. The 52 focused checks include independent nuisance
+  regression with correlated noise in Float32 and Float64, masked rows,
+  unsuppressed calibration, deficient bases and an unobservable fit.
+- With the original registered CPU packages the 316 graph checks and 19
+  existing calibration projection checks passed. That environment explicitly
+  skips the companion numerical round trip. Its private socket needs an
+  environment that permits Unix socket binding.
+- The new modal selector passed 330 checks at default optimization with
+  `--compiled-modules=existing --threads=3,0`. The common-rate unit-response
+  plant includes one sample of delay and simultaneous spurious LGS tilt,
+  natural guide star correction and focus. After 80 updates the four-coordinate
+  residual norm was below 2 × 10⁻⁶ in synthetic units. Separate checks used
+  alternating LGS focus and constant SFS focus, independent poles, slew and
+  all three stage allocation policies.
+- The warmed exclusive graph measured zero Julia heap bytes per tested call
+  with preallocated inputs and outputs at default optimization. At `-O0`
+  it allocated 512 bytes and failed the zero-allocation assertion. The other
+  329 checks passed there. There is no latency or deployment qualification.
+- A zero-mean three-actuator demand [2, 2, −4] clipped to [2, 2, −2].
+  The post-limit monitor reported the expected 2/3 mode amplitude within
+  10⁻⁶. A failed frame left caller outputs unchanged. The reset test clears
+  state before further use. Node commits need not be atomic across branches.
+- The integrity checks reject changed FITS bytes and a stale monitor even
+  with a regenerated file hash. The standalone YAML and Julia example ran
+  from a fresh directory. GPU-disabled Chromium loaded the local HTML,
+  selected all six matrices and returned the expected row and column values.
+  WFS images and slopes in this example are supplied snapshots.
+- A second synthetic report used 32 subapertures, 25 Gaussian derivative
+  response columns, unequal fluxes and a common tilt pair. The 64 × 25
+  interaction matrix had both signs and the fit retained 24 directions at
+  a relative cutoff of 0.02. The reloaded graph published all five outputs.
+  This is an array check with artificial geometry.
+- The independent design review checked the reduced weighted solve and
+  identified saturation leakage, the standard slope interface, paired maps
+  and the dense image size boundary. The CPU implementation now monitors
+  the final demand, uses the standard Shack–Hartmann reconstructor, validates
+  derived cold bindings on reload and checks dense image extents before fitting.
+  Independent raw parameter edits and slow residual reuse remain outside the
+  verified contract.
+
+## Validation boundary
+
+The input vectors are aligned on the same clock. These tests do not establish
+a multirate SFS handoff, closed-loop optical stability, actuator response,
+calibration drift, physical registration, timing or hardware performance.
+A deployed profile needs independent held-out measurements and its own
+cadence and saturation qualification. Existing profiles keep their previous
+controllers and allocation policies.

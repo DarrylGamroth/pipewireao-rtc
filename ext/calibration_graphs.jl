@@ -419,6 +419,9 @@ function prepare_bundle_graph(verified)
             artifact.provenance["original_sha256"] == manifest[name] ||
                 throw(ArgumentError("calibration artifact hash mismatch: $name"))
         end
+        if get(bundle.report, "method", nothing) == MODAL_METHOD
+            validate_modal_bindings(bundle.report, document, prepared)
+        end
         isempty(prepared) || FilterGraphs.replace_parameters!(
             graph, (port => artifact.data for (port, artifact) in prepared)...,
         )

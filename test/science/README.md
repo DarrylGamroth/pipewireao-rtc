@@ -55,3 +55,33 @@ The process ID separates results from the test process and its Julia children. T
 disposable sockets. Installed-session, instrument-data, timing, and hardware
 qualification use the [integration checks](../integration/README.md) and
 instrument-specific procedures.
+
+## Modal control
+
+The [modal recipe and control example](../../docs/MODAL_CONTROL.md) uses
+AdaptiveOpticsCalibration revision `e91eefd53bb0e003049816ba11e5d68e8b4a31f4`.
+That local change adds projected reconstruction and centroid noise estimation
+to the 0.18.1 source. The published 0.18.1 supports the calibrated graph tests
+and skips the new calibration round trip. The `modal` selector requires both.
+
+From the RTC root, set `AOC_SOURCE` to the companion checkout. Prepare an
+isolated copy of the science Project with both local sources and run the
+CPU selector. This leaves the registered test project unchanged.
+
+```sh
+export MODAL_ENV="$(mktemp -d)"
+julia --startup-file=no --project="$MODAL_ENV" -e '
+using Pkg, TOML
+project = TOML.parsefile("test/science/Project.toml")
+project["sources"]["PipeWireAORTC"]["path"] = pwd()
+project["sources"]["AdaptiveOpticsCalibration"] = Dict("path" => abspath(ENV["AOC_SOURCE"]))
+open(joinpath(ENV["MODAL_ENV"], "Project.toml"), "w") do io
+    TOML.print(io, project)
+end
+Pkg.activate(ENV["MODAL_ENV"])
+Pkg.instantiate()'
+julia --startup-file=no --project="$MODAL_ENV" --threads=3,0 test/science/runtests.jl modal
+```
+
+Use the same environment for the example. It requires neither a PipeWire core
+nor an accelerator. Retire the temporary environment after completing the checks.

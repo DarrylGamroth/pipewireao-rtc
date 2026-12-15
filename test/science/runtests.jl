@@ -26,6 +26,7 @@ const COLD = (
     "calibration_type_dispatch",
     "calibration_projection",
     "test_modal_completion",
+    "modal_control",
     "physical_offsets_observer",
     "test_session_configuration_integration",
 )
@@ -41,6 +42,7 @@ const PRIVATE_CORE = (
 
 const SELECTIONS = (
     cold = COLD,
+    modal = ("modal_control",),
     graph_owner = ("test_graph_owner_integration",),
     private_core = PRIVATE_CORE,
     retained_owner = ("persistent_graph_owner", "persistent_graph_owner_faults"),
@@ -52,6 +54,13 @@ const USAGE = "Select one of " * join(keys(SELECTIONS), ", ")
 length(ARGS) == 1 || error(USAGE)
 const SELECTION = Symbol(only(ARGS))
 hasproperty(SELECTIONS, SELECTION) || error(USAGE)
+
+if SELECTION == :modal
+    import AdaptiveOpticsCalibration
+    isdefined(AdaptiveOpticsCalibration.Reconstructors, :ProjectedReconstructor) || error(
+        "The modal selector needs the projected reconstruction revision of AdaptiveOpticsCalibration",
+    )
+end
 
 const PREFIX = String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir)
 withenv(
