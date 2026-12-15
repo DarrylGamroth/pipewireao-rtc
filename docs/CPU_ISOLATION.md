@@ -11,6 +11,21 @@ services under that manager must fit the reservation too. Use a separate
 account for competing work. Enabling linger can keep the reservation active
 after the last session stops.
 
+## Choose the worker placement
+
+For a dedicated CUDA RTC, use an isolated physical core by default. Pin
+the polling CUDA worker to one SMT sibling and the PipeWire data loop to
+the other. Keep the site CPU numbers explicit in the host profile. If SMT
+is unavailable, reserve two complete cores.
+
+Keep separate cores as a site option for Julia CUDA at 2 kHz. In four
+matched SPIDERS replay rounds on a Ryzen 7 6800H and RTX 3080, that layout
+gave Julia lower command p99 at 2 kHz. SMT siblings gave lower p99 for
+Rust at both rates and Julia at 100 Hz. Both layouts reserved the same
+two cores throughout the comparison. The replay harness pinned the threads
+and measured software command receipt. Verify actual worker placement
+and deadline delivery on each installed target before adopting an override.
+
 ## Configure the system manager
 
 The site administrator installs the following root-owned files. Do this with

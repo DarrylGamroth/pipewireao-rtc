@@ -14,8 +14,12 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 Host profiles can now [require an isolated CPU partition](CPU_ISOLATION.md)
 for selected processes. The system manager reserves cores for a dedicated
-RTC account. The RTC checks the live reservation during admission. Target
-deployment qualification remains open.
+RTC account. The RTC checks the live reservation during admission. Use
+[SMT siblings by default](CPU_ISOLATION.md#choose-the-worker-placement)
+for dedicated CUDA deployments. Next, apply worker affinity through the
+graph owners at startup and verify the installed Rust and Julia services
+without the replay harness assigning thread affinity. Target deployment
+qualification remains open.
 
 ### Session clients and simulator owners
 
