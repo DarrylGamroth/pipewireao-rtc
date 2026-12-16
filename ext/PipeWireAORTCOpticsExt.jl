@@ -2,6 +2,7 @@
 module PipeWireAORTCOpticsExt
 
 using AdaptiveOpticsSim
+using PrecompileTools: @compile_workload
 using AdaptiveOpticsSim.AlgorithmGraphs
 import AdaptiveOpticsSim.Optics
 import PipeWireAORTC
@@ -41,6 +42,14 @@ function Instruments._influence_modes(
         command_indices = metadata.command_indices,
         opd_scale_m = metadata.opd_scale_m,
         reference_command_m = metadata.reference_command_m,
+    )
+end
+
+include("aos/configuration_workload.jl")
+
+@compile_workload begin
+    Instruments.prepare_system(
+        configuration_workload(); target = Backends.HostComputeDevice(), execution = nothing
     )
 end
 

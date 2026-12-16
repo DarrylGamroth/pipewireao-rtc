@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| What does the optical configuration workload precompile? | [Instrument startup and graph preparation](validation/optical-configuration-20261215.md) |
 | How did the installed CUDA graph owners handle sustained replay and missed inputs? | [Worker placement and delivery](validation/cuda-workers-20261215.md) |
 | How does admission distinguish pinning from a whole-core reservation? | [CPU isolation and systemd cleanup](validation/cpu-isolation-20261215.md) |
 | Which public calls select the admitted RTC and handle source revocation? | [RTC 0.8 and HIL migration](validation/session-api-20261213.md) |

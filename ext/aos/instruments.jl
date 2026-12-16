@@ -7,6 +7,14 @@ function Instruments.validate_prepared_optics(declaration::NamedTuple)
     return nothing
 end
 
+# ZEMAX supplies string keys, vectors and JSON scalars. Reuse the decoder's
+# normalization pass without specializing the caller on a whole prescription.
+Base.@nospecializeinfer function mutable_optical_document(
+    @nospecialize(document::AbstractDict)
+)
+    return Instruments.Common.json_number(document)
+end
+
 function Instruments.prepare_optical_components!(
     graph::AbstractDict, declaration::NamedTuple, configured::AbstractDict
 )
@@ -31,7 +39,7 @@ function Instruments.prepare_optical_components!(
             phase_screens = get(config, "phase_screens", ()),
             pupil_grid = get(config, "pupil_grid", nothing),
         )
-        concrete = Instruments.json_value(prepared.config)
+        concrete = mutable_optical_document(prepared.config)
         for key in Instruments.OPTIONAL_OPTICAL_CONFIG
             key in ("phase_screens", "pupil_grid") && continue
             haskey(config, key) && (concrete[key] = deepcopy(config[key]))
@@ -116,9 +124,8 @@ function Instruments.optical_graph_document(
         declaration.instrument.directory; settings = configured
     )
     haskey(graphs, mode) || throw(ArgumentError("unknown prepared optical path $mode"))
-    # AOS freezes bounded generator documents. RTC's cold component/profile
-    # expansion uses its ordinary mutable JSON document shape before sealing.
-    document = Instruments.json_value(graphs[mode])
+    # The detector sampling override belongs to this copy, never the generator.
+    document = mutable_optical_document(graphs[mode])
     observations = get(declaration.document, "observations", Dict())
     variants = get(declaration.document["optical_model"], "variants", Dict())
     branch = haskey(variants, mode) ? variants[mode]["branch"] : mode
@@ -316,15 +323,11 @@ function Instruments.prepare_system(
     driver =
         boundary === nothing ? nothing :
         FixedStepModelTimeDriver(PeriodicSchedule(; period_ns))
-    mirror_names = Tuple(
-        Symbol.(collect(keys(declaration.instrument.document["deformable_mirrors"])))
-    )
-    mirror_descriptions = NamedTuple{mirror_names}(
-        Tuple(
-            Instruments.mirror(declaration, configured, name).description for
-            name in keys(declaration.instrument.document["deformable_mirrors"])
-        ),
-    )
+    mirror_keys = Tuple(keys(declaration.instrument.document["deformable_mirrors"]))
+    descriptions = map(mirror_keys) do name
+        Instruments.mirror(declaration, configured, name).description
+    end
+    mirror_descriptions = NamedTuple{map(Symbol, mirror_keys)}(descriptions)
     return (;
         definition,
         graph,

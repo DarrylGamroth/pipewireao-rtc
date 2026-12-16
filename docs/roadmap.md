@@ -10,6 +10,12 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
+### Optical preparation
+
+The optics extensions precompile instrument configuration. Prepared ZEMAX
+documents now expand into independent mutable copies in memory. The external
+JSON contracts remain unchanged. See the [configuration measurements](validation/optical-configuration-20261215.md).
+
 ### CPU isolation
 
 Host profiles can now [require an isolated CPU partition](CPU_ISOLATION.md)
