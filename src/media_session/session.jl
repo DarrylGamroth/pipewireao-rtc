@@ -7,6 +7,8 @@ struct ShutdownRequested <: AbstractEvent
 end
 ShutdownRequested() = ShutdownRequested(false)
 
+include("access.jl")
+
 mutable struct Admission
     deployment::SessionAdmission.InstalledAdmission
     remote::String
@@ -31,6 +33,7 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     core::C
     registry::R
     registry_listener::ManagedListener
+    access::Union{Nothing,SessionAccess}
     endpoint::F
     controller_endpoint::G
     const owner::Task
@@ -574,6 +577,7 @@ function observe_controllers!(session::Session)
     if observations != session.controller_facts
         Ingress.controllers!(session.ingress, observations)
         session.controller_facts = observations
+        session.access === nothing || authorize_controllers!(session, session.access)
     end
     session.admitted_local = Ingress.admitted_controller(session.ingress, local_id)
     if local_controller_identity === nothing
@@ -595,6 +599,10 @@ function update!(session::Session, event::ControllerAdded)
     return nothing
 end
 function update!(session::Session, event::GlobalRemoved)
+    if session.access !== nothing
+        delete!(session.access.clients, event.id)
+        delete!(session.access.writers, event.id)
+    end
     object = find_object(session, event.id)
     if object !== nothing
         count = length(session.ingress.controllers)
@@ -730,9 +738,19 @@ function endpoint_properties(profile, instance, name)
     return properties
 end
 
-session_core(context, remote, queue) =
+# CoreConnection takes ownership of its descriptor, even on failure.
+function manager_fd(socket::Base.PipeEndpoint)
+    # Linux F_DUPFD_CLOEXEC keeps the manager connection out of child processes.
+    fd = ccall(:fcntl, Cint, (Cint, Cint, Cint...), reinterpret(Cint, Base._fd(socket)), 1030, 3)
+    Base.systemerror("fcntl", fd == -1)
+    close(socket)
+    return fd
+end
+
+session_core(context, remote, queue, manager = nothing) =
     CoreConnection(
         context;
+        fd = manager === nothing ? nothing : manager_fd(manager),
         properties = Dict("remote.name" => remote),
         on_info = (_, info) -> stage!(queue, CoreUpdated(info)),
         on_done = (_, id, sequence) -> stage!(queue, CoreDone(id, sequence)),
@@ -966,6 +984,7 @@ The creating task must stay on its creating OS thread.
 function Session(
     path::AbstractString; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     attachment = nothing,
+    manager = nothing,
 )
     file = realpath(path)
     override = get(ENV, "PIPEWIREAO_CONFIG_NAME", file)
@@ -1007,6 +1026,11 @@ function Session(
     admission = deployment === nothing ? nothing : Admission(
         deployment, config["context.properties"]["remote.name"], false, false,
     )
+    remote = config["context.properties"]["remote.name"]
+    managed = DeploymentConfiguration.has_managed_graphs(spec)
+    managed == (manager !== nothing) ||
+        throw(ArgumentError("session-controlled graphs require an exclusive manager connection"))
+    access = managed ? SessionAccess(remote) : nothing
     queue = EventQueue()
     objects = Dict{UInt32,Object}()
     loop = MainLoop()
@@ -1018,7 +1042,7 @@ function Session(
     controller = nothing
     try
         context = Context(loop; properties = Dict("config.name" => file))
-        core = session_core(context, config["context.properties"]["remote.name"], queue)
+        core = session_core(context, remote, queue, manager)
         if attachment !== nothing
             pid = deployment.record["owners"]["core"]["pid"]
             deadline = min(
@@ -1032,6 +1056,9 @@ function Session(
         listener = add_listener!(
             registry;
             on_global_added = (_, object) -> begin
+                if access !== nothing && visible_object(object)
+                    stage!(queue, AccessAdded(object.id, _serial(object.properties)))
+                end
                 if object.type == "PipeWire:Interface:Node"
                     name = get(object.properties, "node.name", "")
                     if name == controller_name || startswith(name, ControlClient.CONTROLLER_NODE_PREFIX)
@@ -1080,6 +1107,7 @@ function Session(
             core,
             registry,
             listener,
+            access,
             endpoint,
             controller,
             current_task(),
@@ -1227,8 +1255,10 @@ function main(arguments = ARGS)
     return SessionAdmission.with_installed_attachment(Base.Fix1(run_session, config), config)
 end
 
-function run_session(config, attachment)
-    session = Session(config; attachment)
+run_session(config, manager::Base.PipeEndpoint) = run_session(config, nothing; manager)
+
+function run_session(config, attachment; manager = nothing)
+    session = Session(config; attachment, manager)
     result = try
         serve!(session)
     catch primary

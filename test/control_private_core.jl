@@ -33,6 +33,7 @@ function with_control_private_core(
     temporary_prefix = "pipewireao-native-envelope-",
     remote_name = nothing,
     telemetry_loop = false,
+    managed = false,
     modules = "",
     objects = "",
     spa_libraries = "",
@@ -76,6 +77,13 @@ context.modules = [
 context.objects = [ $objects ]
 """,
         )
+        if managed
+            chmod(runtime, 0o700)
+            path = joinpath(config, "private-core.conf")
+            core = PipeWireAORTC.DeploymentConfiguration.decode(path, prefix)
+            PipeWireAORTC.SessionLaunch.managed_core!(core, remote)
+            PipeWireAORTC.ScienceExport.write_spa_config(path, core)
+        end
         write(
             joinpath(config, "client.conf"),
             """

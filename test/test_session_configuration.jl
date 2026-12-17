@@ -2,6 +2,19 @@ import PipeWireAO
 using Test, PipeWireAORTC, Sockets
 using PipeWireAORTC: SessionConfiguration
 
+@testset "independent cores cannot reserve graph writes" begin
+    deployment = PipeWireAORTC.DeploymentConfiguration
+    graph = Dict("node.name" => "test.graph")
+    spec = Dict("graphs" => [graph])
+    @test_throws "RTC-owned private core" deployment.require_private_graph_core(spec)
+    graph["ownership"] = "external"
+    graph["run-control"] = "session"
+    @test_throws "RTC-owned private core" deployment.require_private_graph_core(spec)
+    graph["run-control"] = "application"
+    @test isnothing(deployment.require_private_graph_core(spec))
+    @test isnothing(deployment.require_private_graph_core(Dict()))
+end
+
 @testset "declared core-hosted session nodes" begin
     spec = Dict(
         "name" => "core-session",

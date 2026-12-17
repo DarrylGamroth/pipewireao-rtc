@@ -233,8 +233,19 @@ function prepare_fixture(path, unit, root, launcher)
             key in ("RTC_CONFIG", "PIPEWIREAO_REMOTE", "PIPEWIREAORTC_PROJECT")
         ),
     )
-    S.notify_ready!()
-    wait(Base.Event())
+    # Exercise the real permission owner before inspecting the graph as a peer.
+    session = withenv(Launch.ADMISSION_UNIT_ENV => nothing) do
+        RTC.MediaSession.Session(prepared.config; manager = prepared.manager)
+    end
+    try
+        S.notify_ready!()
+        while !session.done
+            RTC.MediaSession.Agent.do_work(session)
+            sleep(0.001)
+        end
+    finally
+        close(session)
+    end
 end
 
 function host_has_parameter_port(record, prefix)
@@ -397,6 +408,7 @@ ExecStopPost=$launcher cleanup --invocation \${INVOCATION_ID} --runtime-root $ro
             @test S.properties(unit)["ActiveState"] == "active"
             @test record["owners"]["fgn"]["graph-nodes"] == ["managed.scale"]
             @test ispath(record["remote"])
+            @test !ispath(record["remote"] * "-manager")
             wait_proof(
                 () -> host_has_parameter_port(record, prefix),
                 15,

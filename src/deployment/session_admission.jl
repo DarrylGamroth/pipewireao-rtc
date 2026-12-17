@@ -95,8 +95,12 @@ function with_installed_attachment(f, config)
         throw(ArgumentError("RTC configuration is outside this systemd invocation"))
     D.verify_session_process(getpid(), D.session_process_binding(activation, config))
     request = SessionLaunch.Request(package, activation["prefix"], unit, activation["launcher"], root)
-    SessionLaunch.prepare!(request; render!, activation)
-    return f(nothing)
+    prepared = SessionLaunch.prepare!(request; render!, activation)
+    try
+        return f(prepared.manager)
+    finally
+        prepared.manager === nothing || close(prepared.manager)
+    end
 end
 
 mutable struct InstalledAdmission

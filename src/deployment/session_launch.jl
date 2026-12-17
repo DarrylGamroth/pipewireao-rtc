@@ -202,6 +202,21 @@ struct Prepared
     remote::String
     config::String
     owners::Dict{String,Any}
+    manager::Union{Nothing,Base.PipeEndpoint}
+end
+
+# Take the only manager connection before starting any graph or source.
+# Only the invocation that created the listener may retire its pathname.
+function claim_manager(remote)
+    path = N.private_remote(remote * "-manager")
+    socket = Sockets.connect(path)
+    try
+        rm(path)
+        return socket
+    catch
+        close(socket)
+        rethrow()
+    end
 end
 
 function cleanup_hook_valid(commands, request::Request, source_role::AbstractString)
@@ -343,6 +358,29 @@ end
 function graph_templates(package)
     directory = joinpath(package, "graphs")
     return isdir(directory) ? filter(name -> endswith(name, ".conf.in"), readdir(directory)) : String[]
+end
+
+# Render socket policy after substitution, including for previously exported
+# core templates. Clients wait for native permissions from MediaSession.
+function managed_core!(config, remote)
+    modules = config["context.modules"]
+    function arguments(name)
+        matches = filter(m -> m["name"] == "libpipewire-module-" * name, modules)
+        length(matches) == 1 || fail("managed core requires one $name module")
+        entry = only(matches)
+        isempty(get(entry, "flags", "")) || fail("managed core requires $name unconditionally")
+        return get!(entry, "args", Dict{String,Any}())
+    end
+    native = arguments("protocol-native")
+    access = arguments("access")
+    haskey(native, "sockets") && fail("managed core requires RTC-owned sockets")
+    isempty(access) || fail("managed core requires RTC-owned access policy")
+    manager = remote * "-manager"
+    native["sockets"] = [
+        Dict("name" => name, "mode" => "0600") for name in (remote, manager)
+    ]
+    access["access.socket"] = Dict(remote => "rtc", manager => "unrestricted")
+    return config
 end
 
 function render_inputs!(request, spec, bindings, runtime; graphs = graph_templates(request.package))
@@ -553,6 +591,7 @@ end
 function wait_core!(
     service,
     socket;
+    managed = false,
     seconds = 15,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
@@ -564,8 +603,9 @@ function wait_core!(
         previous = current
         current < deadline || break
         S.alive(service) || fail("private core exited before its socket was available")
-        if ispath(socket)
+        if ispath(managed ? socket * "-manager" : socket)
             try
+                managed && return claim_manager(socket)
                 close(Sockets.connect(socket))
                 return nothing
             catch error
@@ -761,6 +801,16 @@ function prepare!(request::Request; activation, render!::Function)
     paths = activation["paths"]
     graphs = activation["graph-templates"]
     session = render_inputs!(request, spec, bindings, runtime; graphs)
+    external === nothing || D.require_private_graph_core(session)
+    managed = D.has_managed_graphs(session)
+    if managed
+        ncodeunits(remote * "-manager") <= 107 ||
+            fail("manager socket path exceeds the Unix socket bound")
+        path = joinpath(runtime, "core", "daemon.conf")
+        core_config = managed_core!(D.decode(path, request.prefix), remote_name)
+        E.write_spa_config(path, core_config)
+    end
+    manager = nothing
     declared_links = D.session_links(session)
     parameters = parameter_owner!(request, spec, session, declared_links, bindings, runtime; project)
     if parameters !== nothing
@@ -854,7 +904,7 @@ function prepare!(request::Request; activation, render!::Function)
             S.reload_fragments!(record)
             S.start_services!([core], core.unit, runtime, record)
         end
-        wait_core!(core, remote)
+        manager = wait_core!(core, remote; managed)
         if external !== nothing
             client_env = owner_environment(paths, spec, bindings, runtime, "rtc")
             verify_external_core(request.prefix, remote, S.pid(core), client_env)
@@ -1000,9 +1050,10 @@ function prepare!(request::Request; activation, render!::Function)
         end
         apply_session_environment!(session_env, spec["session-runtime"]["environment"], process_binding)
         return Prepared(
-            invocation, runtime, remote, String(config), deepcopy(owner_records)
+            invocation, runtime, remote, String(config), deepcopy(owner_records), manager
         )
     catch error
+        manager === nothing || close(manager)
         record["phase"] = "failed"
         record["error"] = sprint(showerror, error)
         launch_record!(runtime, record)
