@@ -857,6 +857,9 @@ function profile(path::AbstractString, prefix::AbstractString)
 end
 
 # Both installation and activation require the complete session contract.
+session_profile(package::AbstractString, prefix::AbstractString) =
+    session_profile(profile(joinpath(package, "deployment.conf"), prefix))
+
 function session_profile(spec)
     haskey(spec, "node-owners") ||
         fail("RTC session requires exact node-owners in deployment.conf")

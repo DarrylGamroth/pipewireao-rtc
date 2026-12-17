@@ -129,9 +129,7 @@ function _main_identity(request, invocation, record, config; manager = nothing, 
         deadline,
         clock,
     )
-    values["LoadState"] == "loaded" &&
-    values["ActiveState"] == "activating" &&
-    SessionLaunch.session_lifetime_valid(values) ||
+    SessionLaunch.startup_policy_valid(values) ||
         throw(ArgumentError("RTC unit has unexpected startup policy"))
     pid = getpid()
     S.valid_invocation(values["InvocationID"]) == invocation &&
@@ -139,7 +137,7 @@ function _main_identity(request, invocation, record, config; manager = nothing, 
         throw(ArgumentError("RTC is not this invocation's systemd MainPID"))
     group = values["ControlGroup"]
     ticks = S.start_ticks(pid)
-    startswith(group, "/") && group != "/" && S.process_identity(pid, ticks, group) ||
+    SessionLaunch.main_process_valid(pid, ticks, group) ||
         throw(ArgumentError("RTC MainPID is outside its unit cgroup"))
     direct = get(record, "direct_attach", false)
     (direct ? SessionLaunch.direct_retirement_hook_valid(values["ExecStopPost"], request) :

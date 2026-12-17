@@ -567,9 +567,7 @@ function start!(
     deadline = nothing,
 )
     source = realpath(package)
-    spec = DeploymentConfiguration.profile(joinpath(source, "deployment.conf"), prefix)
-    haskey(spec, "session-runtime") && haskey(spec, "node-owners") ||
-        throw(ArgumentError("calibration package has no RTC session contract"))
+    spec = DeploymentConfiguration.session_profile(source, prefix)
     startup_ms = DeploymentConfiguration.startup_timeout_ms(spec)
     environment = DeploymentConfiguration.application_environment(spec, source)
     owners = filter(!DeploymentConfiguration.uses_external_stream, spec["owners"])

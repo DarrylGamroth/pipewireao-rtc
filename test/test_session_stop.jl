@@ -75,6 +75,14 @@ end
     @test SessionLaunch.stop_hook_valid(hook, request)
     exec = PipeWireAORTC.SystemdOwners.ExecCommand
     argv = [request.launcher, "request-stop", "--runtime-root", request.runtime_root]
+    cleanup = [request.launcher, "cleanup", "--invocation", "\${INVOCATION_ID}",
+               "--runtime-root", request.runtime_root, "--source-role", "sensor"]
+    cleanup_text = replace(hook, join(argv, " ") => join(cleanup, " "))
+    for commands in (cleanup_text, [exec(request.launcher, cleanup, false)])
+        @test SessionLaunch.cleanup_hook_valid(commands, request, "sensor")
+        @test !SessionLaunch.cleanup_hook_valid(commands, request, "other")
+        @test !SessionLaunch.stop_hook_valid(commands, request)
+    end
     command = exec(request.launcher, argv, false)
     @test SessionLaunch.stop_hook_valid([command], request)
     for commands in (typeof(command)[], [command, command], [exec("/other", argv, false)],

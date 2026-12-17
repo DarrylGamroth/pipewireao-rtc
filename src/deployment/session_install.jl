@@ -86,9 +86,6 @@ function write_launcher(path, script)
     return path
 end
 
-session_spec(package, prefix) =
-    D.session_profile(D.profile(joinpath(package, "deployment.conf"), prefix))
-
 function session_assets(spec, package, prefix)
     D.session_executable(spec, package, prefix)
     ScienceExport.validate_rtc(joinpath(package, "rtc"))
@@ -462,7 +459,7 @@ function install(options)
     end
     follow_symlinks = repository === nothing
     if follow_symlinks
-        source_spec = session_spec(source, prefix)
+        source_spec = D.session_profile(source, prefix)
         haskey(source_spec["artifacts"], "systemd/pipewireao-session@.service") &&
             throw(ArgumentError("export must not seal an installation-specific session unit"))
         session_assets(source_spec, source, prefix)
@@ -757,7 +754,7 @@ function finish_install(
     external_owners = Dict{String,String}(), sysimage = nothing, site_runtime = nothing,
     site_project = nothing, instrument_project = true,
 )
-    installed_spec = session_spec(destination, prefix)
+    installed_spec = D.session_profile(destination, prefix)
     haskey(installed_spec["artifacts"], "systemd/pipewireao-session@.service") &&
         throw(ArgumentError("export must not seal an installation-specific session unit"))
     session_assets(installed_spec, destination, prefix)

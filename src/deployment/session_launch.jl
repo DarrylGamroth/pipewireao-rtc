@@ -204,25 +204,10 @@ struct Prepared
     owners::Dict{String,Any}
 end
 
-function cleanup_hook_valid(
-    value::AbstractString, request::Request, source_role::AbstractString
-)
-    prefix =
-        "{ path=" *
-        request.launcher *
-        " ; argv[]=" *
-        request.launcher *
-        " cleanup --invocation \${INVOCATION_ID} --runtime-root " *
-        request.runtime_root *
-        " --source-role " *
-        source_role *
-        " ; ignore_errors=no ; "
-    startswith(value, prefix) || return false
-    suffix = chopprefix(value, prefix)
-    occursin(
-        r"^start_time=[^;{}]* ; stop_time=[^;{}]* ; pid=[0-9]+ ; code=[^;{}]* ; status=[^;{}]* \}$",
-        suffix,
-    )
+function cleanup_hook_valid(commands, request::Request, source_role::AbstractString)
+    argv = [request.launcher, "cleanup", "--invocation", "\${INVOCATION_ID}",
+            "--runtime-root", request.runtime_root, "--source-role", String(source_role)]
+    return shutdown_hook_valid(commands, argv)
 end
 
 function shutdown_hook_valid(commands::Vector{S.ExecCommand}, argv::Vector{String})
@@ -240,15 +225,11 @@ end
 stop_hook_argv(request::Request) =
     [request.launcher, "request-stop", "--runtime-root", request.runtime_root]
 
-stop_hook_valid(commands::Vector{S.ExecCommand}, request::Request) =
+stop_hook_valid(commands, request::Request) =
     shutdown_hook_valid(commands, stop_hook_argv(request))
 
-function stop_hook_valid(value::AbstractString, request::Request)
-    prefix =
-        "{ path=" *
-        request.launcher *
-        " ; argv[]=" *
-        join(stop_hook_argv(request), " ") * " ; ignore_errors=no ; "
+function shutdown_hook_valid(value::AbstractString, argv::Vector{String})
+    prefix = "{ path=$(first(argv)) ; argv[]=$(join(argv, " ")) ; ignore_errors=no ; "
     startswith(value, prefix) || return false
     suffix = chopprefix(value, prefix)
     occursin(
@@ -266,25 +247,30 @@ function session_lifetime_valid(values)
            values["KillMode"] == "control-group"
 end
 
+function main_process_valid(pid, ticks, group)
+    return startswith(group, "/") && group != "/" && S.process_identity(pid, ticks, group)
+end
+
+function startup_policy_valid(values)
+    return values["LoadState"] == "loaded" &&
+           values["ActiveState"] == "activating" &&
+           session_lifetime_valid(values)
+end
+
 function preparation_identity(request::Request, source_role::AbstractString)
     values = S.properties(
         request.unit;
         extra = "ExecStop,ExecStopPost,InactiveExitTimestampMonotonic," *
                 LIFETIME_PROPERTIES,
     )
-    values["LoadState"] == "loaded" && values["ActiveState"] == "activating" ||
-        fail("RTC unit is not in start preparation")
-    tryparse(Int, values["MainPID"]) == getpid() || fail("RTC is not the unit MainPID")
+    startup_policy_valid(values) || fail("RTC unit has unexpected startup policy")
+    S.property_pid(values["MainPID"]) == getpid() || fail("RTC is not the unit MainPID")
     invocation = S.valid_invocation(values["InvocationID"])
     S.valid_invocation(get(ENV, "INVOCATION_ID", "")) == invocation ||
         fail("launcher invocation environment differs from systemd")
     group = values["ControlGroup"]
-    observed = S.proc_cgroup(getpid())
-    startswith(group, "/") &&
-    group != "/" &&
-    (observed == group || startswith(observed, group * "/")) ||
+    main_process_valid(getpid(), S.start_ticks(getpid()), group) ||
         fail("launcher is outside the RTC unit cgroup")
-    session_lifetime_valid(values) || fail("RTC unit has unexpected lifetime policy")
     cleanup_hook_valid(values["ExecStopPost"], request, source_role) ||
         fail("RTC unit lacks its exact emergency cleanup hook")
     stop_hook_valid(values["ExecStop"], request) ||

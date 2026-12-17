@@ -27,7 +27,7 @@ Base.include(@__MODULE__, joinpath(@__DIR__, "composition_documents.jl"))
         function prepare()
             C.write_json(path, spec)
             E.seal!(package)
-            return PipeWireAORTC.SessionInstall.session_spec(package, PREFIX)
+            return D.session_profile(package, PREFIX)
         end
 
         @test_throws r"packaged Julia RTC launcher" prepare()
