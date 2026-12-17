@@ -94,6 +94,26 @@ end
     end
 end
 
+@testset "A different open generation cannot authorize a single-controller close" begin
+    for when in (:held, :releasing)
+        transport = ScriptedTransport()
+        deadline = Int64(2_000_000_000)
+        operation = CR.protective_open!(transport, "science"; deadline)
+        if when === :held
+            # A second writer has already adopted an open command.
+            transport.requested += 1
+            transport.active = transport.requested
+        else
+            transport.mode = :foreign_open_on_release
+        end
+        @test_throws CR.RecoveryError CR.resume!(operation; deadline)
+        @test CR.state(operation.coordinator) === :Unverified
+        @test isempty(writes(transport, "correction:closed"))
+        @test length(writes(transport, "pipewireao-recovery:release-token")) ==
+            (when === :held ? 0 : 1)
+    end
+end
+
 @testset "Release refusal, lost readiness and stale source prevent close" begin
     for mode in (
         :release_refused,

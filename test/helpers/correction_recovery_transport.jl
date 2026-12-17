@@ -187,6 +187,10 @@ function respond!(t, command::Runner.RunnerCommand{:properties})
         t.virtual_active = t.virtual_requested
         t.recovery_state = t.mode === :release_refused ? :release_refused : :released
         t.inhibited = t.mode === :release_refused
+        if t.mode === :foreign_open_on_release
+            t.requested += 1
+            t.active = t.requested
+        end
     elseif t.recovery_state === :idle && t.requested != t.active && t.phase_polls >= 2
         t.active = t.requested
         t.closed = t.target_closed

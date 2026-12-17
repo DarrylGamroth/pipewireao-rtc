@@ -438,11 +438,22 @@ function pause_control!(operation::Operation; deadline::Int64, check)
     return nothing
 end
 
-function require_open(snapshot::RecoverySnapshot)
-    all_open(snapshot) && generations_match(snapshot) && adoption_matches(snapshot) ||
-        throw(ControlClient.UnknownOutcome("controller is not coherently held open"))
+# Once the operation's open command has been adopted, matching requested and
+# active values alone are insufficient. Both must still name our generation.
+function require_controller_values(
+    operation::Operation,
+    snapshot::RecoverySnapshot,
+    target = open_target(controller_scope(snapshot)),
+)
+    closed(snapshot) == target &&
+    generations_match(snapshot) &&
+    requested_generation(snapshot) == operation.coordinator.loop_generation ||
+        throw(ControlClient.UnknownOutcome("controller state or generation changed"))
+    adoption_matches(snapshot) ||
+        throw(ControlClient.UnknownOutcome("controller adoption is not coherent"))
     return nothing
 end
+
 function require_scope(operation::Operation, snapshot::RecoverySnapshot)
     snapshot.request_token == operation.request_token &&
     snapshot.recovery_generation == operation.coordinator.recovery_generation ||
@@ -616,7 +627,7 @@ function restore_reference!(
             if snapshot.active_generation == virtual_generation &&
                 snapshot.recovery_state === :applied
                 applied = snapshot!(operation; deadline, check)
-                require_open(applied)
+                require_controller_values(operation, applied)
                 require_scope(operation, applied)
                 applied.requested_generation ==
                 applied.active_generation ==
@@ -636,7 +647,7 @@ function restore_reference!(
                 )
             end
         elseif bound && state(coordinator) === :Verifying
-            require_open(snapshot)
+            require_controller_values(operation, snapshot)
             require_scope(operation, snapshot)
             snapshot.recovery_state === :applied && snapshot.inhibited || throw(
                 ControlClient.UnknownOutcome(

@@ -17,39 +17,23 @@ function selected_controllers(
     return names
 end
 
-# A single controller relies on the recovery reference itself for readiness.
-fresh_controllers(::Operation, ::RecoverySnapshot{SingleController}, ::Bool, _) = true
-function fresh_controllers(
-    operation::Operation,
-    snapshot::RecoverySnapshot{<:CoupledControllers},
-    selected,
-    after_sequence,
+function fresh_close_evidence(
+    operation, snapshot, selected, after_sequence; require_reference = true
 )
+    require_reference && !fresh_reference(operation, snapshot, after_sequence) && return false
+    # Scalar recovery uses the reference alone. Even a one-member coupled
+    # scope must provide separate evidence from each selected controller.
+    proofs = controller_readiness(snapshot)
+    isnothing(proofs) && return true
     now = Clocks.time_nanos(operation.coordinator.clock)
     timeout = min(operation.reference_timeout_ns, snapshot.reference_timeout_ns)
     return all(eachindex(selected)) do index
-        selected[index] || return true
-        proof = controller_readbacks(snapshot)[index].readiness
-        proof.guarded &&
-            proof.ready &&
-            proof.sequence > after_sequence &&
+        proof = proofs[index]
+        !selected[index] || (
+            proof.guarded && proof.ready && proof.sequence > after_sequence &&
             fresh_within(now, proof.timestamp_ns, timeout)
+        )
     end
-end
-
-require_controller_values(::Operation, snapshot::RecoverySnapshot{SingleController}, ::Bool) =
-    require_open(snapshot)
-function require_controller_values(
-    operation::Operation, snapshot::RecoverySnapshot{<:CoupledControllers}, target
-)
-    closed(snapshot) == target &&
-    generations_match(snapshot) &&
-    requested_generation(snapshot) == operation.coordinator.loop_generation || throw(
-        ControlClient.UnknownOutcome("coupled controller state or generation changed")
-    )
-    adoption_matches(snapshot) ||
-        throw(ControlClient.UnknownOutcome("coupled controller adoption is not coherent"))
-    return nothing
 end
 
 function require_released(operation, snapshot, virtual_generation)
@@ -61,14 +45,6 @@ function require_released(operation, snapshot, virtual_generation)
         throw(ControlClient.UnknownOutcome("recovery release changed during close adoption"))
     return nothing
 end
-
-function verify_release(operation, snapshot::RecoverySnapshot{SingleController}, _)
-    snapshot.release_token == operation.coordinator.recovery_generation ||
-        throw(ControlClient.UnknownOutcome("release generation changed"))
-    return nothing
-end
-verify_release(operation, snapshot::RecoverySnapshot{<:CoupledControllers}, generation) =
-    require_released(operation, snapshot, generation)
 
 release_for_close!(
     operation::Operation,
@@ -101,18 +77,15 @@ function release_for_close!(
     snapshot = snapshot!(operation; deadline, check)
     while state(coordinator) === :Releasing
         sample_cycle!(operation)
-        require_controller_values(
-            operation, snapshot, open_target(controller_scope(coordinator))
-        )
+        require_controller_values(operation, snapshot)
         require_scope(operation, snapshot)
         snapshot.requested_generation == virtual_generation &&
         snapshot.active_generation <= virtual_generation ||
             throw(ControlClient.UnknownOutcome("release transaction generation changed"))
         if snapshot.recovery_state === :released &&
             snapshot.active_generation == virtual_generation
-            verify_release(operation, snapshot, virtual_generation)
-            if fresh_reference(operation, snapshot, before.source_sequence) &&
-                fresh_controllers(operation, snapshot, pending, before.source_sequence)
+            require_released(operation, snapshot, virtual_generation)
+            if fresh_close_evidence(operation, snapshot, pending, before.source_sequence)
                 close = observe_release!(
                     coordinator,
                     ReleaseObservation(
@@ -189,13 +162,6 @@ function close_selection(::CoupledControllers, operation, controllers)
     return (; pending, target)
 end
 
-# Only coupled operations can resume again after a partial close.
-record_close!(::SingleController, operation, snapshot) = operation
-function record_close!(::CoupledControllers, operation, snapshot)
-    operation.reference_sequence = snapshot.source_sequence
-    return operation
-end
-
 """
     resume!(operation; deadline, check=ControlClient.NO_CHECK, controllers=nothing)
 
@@ -233,14 +199,10 @@ function resume!(
             else
                 require_released(operation, before, before.requested_generation)
             end
-            reference =
-                !first_close ||
-                fresh_reference(operation, before, operation.reference_sequence)
-            reference &&
-                fresh_controllers(
-                    operation, before, pending, operation.reference_sequence
-                ) &&
-                break
+            fresh_close_evidence(
+                operation, before, pending, operation.reference_sequence;
+                require_reference = first_close,
+            ) && break
             fresh_within(
                 Clocks.time_nanos(coordinator.clock), started, coordinator.timeout_ns
             ) || throw(
@@ -279,8 +241,11 @@ function resume!(
             sample_cycle!(operation)
             require_released(operation, snapshot, virtual_generation)
             observe_loop!(coordinator, snapshot)
-            if state(coordinator) in (:Closed, :PartiallyClosed)
-                return record_close!(scope, operation, snapshot)
+            state(coordinator) === :Closed && return operation
+            if state(coordinator) === :PartiallyClosed
+                # A later subset must supply evidence newer than this adoption.
+                operation.reference_sequence = snapshot.source_sequence
+                return operation
             end
             pause_control!(operation; deadline, check)
             snapshot = snapshot!(operation; deadline, check)
