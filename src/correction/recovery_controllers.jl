@@ -1,5 +1,5 @@
-# Included inside CorrectionRecovery. Plural scopes retain one global recovery
-# transaction and exact independent controller adoption generations.
+# Included inside CorrectionRecovery. Both scopes use a single release. Coupled
+# scopes additionally track readiness and adoption for each selected controller.
 selected_controllers(scope::Tuple, ::Nothing) = scope
 selected_controllers(scope::Tuple, selection) = throw(
     ArgumentError("resume requires a nonempty bounded collection of controller names")
@@ -17,8 +17,13 @@ function selected_controllers(
     return names
 end
 
+# A single controller relies on the recovery reference itself for readiness.
+fresh_controllers(::Operation, ::RecoverySnapshot{SingleController}, ::Bool, _) = true
 function fresh_controllers(
-    operation::Operation, snapshot::RecoverySnapshot, selected, after_sequence
+    operation::Operation,
+    snapshot::RecoverySnapshot{<:CoupledControllers},
+    selected,
+    after_sequence,
 )
     now = Clocks.time_nanos(operation.coordinator.clock)
     timeout = min(operation.reference_timeout_ns, snapshot.reference_timeout_ns)
@@ -32,7 +37,11 @@ function fresh_controllers(
     end
 end
 
-function require_controller_values(operation, snapshot, target)
+require_controller_values(::Operation, snapshot::RecoverySnapshot{SingleController}, ::Bool) =
+    require_open(snapshot)
+function require_controller_values(
+    operation::Operation, snapshot::RecoverySnapshot{<:CoupledControllers}, target
+)
     closed(snapshot) == target &&
     generations_match(snapshot) &&
     requested_generation(snapshot) == operation.coordinator.loop_generation || throw(
@@ -49,9 +58,17 @@ function require_released(operation, snapshot, virtual_generation)
     !snapshot.inhibited &&
     snapshot.release_token == operation.coordinator.recovery_generation &&
     snapshot.requested_generation == snapshot.active_generation == virtual_generation ||
-        throw(ControlClient.UnknownOutcome("coupled recovery release changed"))
+        throw(ControlClient.UnknownOutcome("recovery release changed during close adoption"))
     return nothing
 end
+
+function verify_release(operation, snapshot::RecoverySnapshot{SingleController}, _)
+    snapshot.release_token == operation.coordinator.recovery_generation ||
+        throw(ControlClient.UnknownOutcome("release generation changed"))
+    return nothing
+end
+verify_release(operation, snapshot::RecoverySnapshot{<:CoupledControllers}, generation) =
+    require_released(operation, snapshot, generation)
 
 release_for_close!(
     operation::Operation,
@@ -93,7 +110,7 @@ function release_for_close!(
             throw(ControlClient.UnknownOutcome("release transaction generation changed"))
         if snapshot.recovery_state === :released &&
             snapshot.active_generation == virtual_generation
-            require_released(operation, snapshot, virtual_generation)
+            verify_release(operation, snapshot, virtual_generation)
             if fresh_reference(operation, snapshot, before.source_sequence) &&
                 fresh_controllers(operation, snapshot, pending, before.source_sequence)
                 close = observe_release!(
@@ -103,7 +120,7 @@ function release_for_close!(
                         coordinator.token,
                         snapshot.serial,
                         snapshot.recovery_generation,
-                        true,
+                        !snapshot.inhibited,
                         closed(snapshot),
                         true,
                         true,
@@ -121,7 +138,42 @@ function release_for_close!(
     throw(ControlClient.UnknownOutcome("close is not authorized"))
 end
 
-function resume_controllers!(operation::Operation; deadline::Int64, check, controllers)
+function stage_close!(::SingleController, operation, effect, pending; deadline, check)
+    reply = write_property!(
+        operation,
+        operation.controller * ":closed",
+        RecoveryRunner.RunnerScalar(:bool, true);
+        deadline,
+        check,
+    )
+    staged!(operation.coordinator, effect, generation_for(reply, operation.controller))
+end
+
+function stage_close!(::CoupledControllers, operation, effect, pending; deadline, check)
+    coordinator = operation.coordinator
+    changes = Dict{String,RecoveryRunner.RunnerScalar}(
+        operation.controller[index] * ":closed" =>
+            RecoveryRunner.RunnerScalar(:bool, true) for
+        index in eachindex(pending) if pending[index]
+    )
+    reply = write_properties!(operation, changes; deadline, check)
+    generations = map(
+        pending, operation.controller, coordinator.loop_generation
+    ) do pending, name, active
+        pending ? generation_for(reply, name) : active
+    end
+    staged!(coordinator, effect, generations)
+end
+
+function close_selection(::SingleController, operation, controllers)
+    selected_controllers((operation.controller,), controllers)
+    coordinator = operation.coordinator
+    coordinator.failure === nothing && state(coordinator) === :Holding ||
+        throw(ArgumentError("resume requires this operation's verified Holding state"))
+    return (; pending = true, target = true)
+end
+
+function close_selection(::CoupledControllers, operation, controllers)
     coordinator = operation.coordinator
     coordinator.failure === nothing && state(coordinator) in (:Holding, :PartiallyClosed) ||
         throw(
@@ -134,6 +186,38 @@ function resume_controllers!(operation::Operation; deadline::Int64, check, contr
     )
     any(pending) || throw(ArgumentError("selected controllers are already closed"))
     target = map(|, coordinator.target_closed, selected)
+    return (; pending, target)
+end
+
+# Only coupled operations can resume again after a partial close.
+record_close!(::SingleController, operation, snapshot) = operation
+function record_close!(::CoupledControllers, operation, snapshot)
+    operation.reference_sequence = snapshot.source_sequence
+    return operation
+end
+
+"""
+    resume!(operation; deadline, check=ControlClient.NO_CHECK, controllers=nothing)
+
+Explicitly resume this held operation, with fresh readiness and reference evidence.
+
+Release and close are each sent once. A refused, uncertain or expired release
+never sends CloseLoop and the coordinator remains latched for reconciliation.
+For a plural scope, `controllers=("name", ...)` selects the controllers to close;
+the default selects all. Remaining guarded controllers may be explicitly resumed
+later on the same partially closed operation, using their own fresh evidence.
+That later call does not repeat recovery or release. A controller already closed
+by this operation is never reopened by selecting another controller.
+"""
+function resume!(
+    operation::Operation;
+    deadline::Int64,
+    check = ControlClient.NO_CHECK,
+    controllers = nothing,
+)
+    coordinator = operation.coordinator
+    scope = controller_scope(operation)
+    (; pending, target) = close_selection(scope, operation, controllers)
     first_close = state(coordinator) === :Holding
     try
         running!(operation.channel; deadline, check)
@@ -189,31 +273,19 @@ function resume_controllers!(operation::Operation; deadline::Int64, check, contr
         effect, virtual_generation = release_for_close!(
             operation, effect, before, pending; deadline, check
         )
-        changes = Dict{String,RecoveryRunner.RunnerScalar}(
-            operation.controller[index] * ":closed" =>
-                RecoveryRunner.RunnerScalar(:bool, true) for
-            index in eachindex(pending) if pending[index]
-        )
-        reply = write_properties!(operation, changes; deadline, check)
-        generations = map(
-            pending, operation.controller, coordinator.loop_generation
-        ) do pending, name, active
-            pending ? generation_for(reply, name) : active
-        end
-        staged!(coordinator, effect, generations)
+        stage_close!(scope, operation, effect, pending; deadline, check)
         snapshot = snapshot!(operation; deadline, check)
         while state(coordinator) === :Closing
             sample_cycle!(operation)
             require_released(operation, snapshot, virtual_generation)
             observe_loop!(coordinator, snapshot)
             if state(coordinator) in (:Closed, :PartiallyClosed)
-                operation.reference_sequence = snapshot.source_sequence
-                return operation
+                return record_close!(scope, operation, snapshot)
             end
             pause_control!(operation; deadline, check)
             snapshot = snapshot!(operation; deadline, check)
         end
-        throw(ControlClient.UnknownOutcome("selected close adoption is unverified"))
+        throw(ControlClient.UnknownOutcome("close adoption is unverified"))
     catch error
         throw(recovery_error(operation, error))
     end

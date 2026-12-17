@@ -48,6 +48,11 @@ end
     @test isempty(writes(t, "correction:closed"))
     @test length(writes(t, "pipewireao-recovery:request-token")) == 1
     @test isempty(writes(t, "pipewireao-recovery:release-token"))
+    @test_throws ArgumentError CR.resume!(
+        operation; controllers = ("other",), deadline = Int64(2_000_000_000)
+    )
+    @test CR.state(operation.coordinator) === :Holding
+    @test isempty(writes(t, "pipewireao-recovery:release-token"))
     @test CR.resume!(operation; deadline = Int64(2_000_000_000)) === operation
     @test CR.state(operation.coordinator) === :Closed
     @test length(writes(t, "pipewireao-recovery:release-token")) == 1
