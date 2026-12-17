@@ -164,6 +164,21 @@ Client.command_type(::Profile) = Union{
     LifecycleCommand{:shutdown},
 }
 Client.lifecycle_type(::Profile) = ColdLifecycle
+
+"""
+    request_states(profile)
+
+Return the tuple of ColdLifecycle states admitting a first request.
+Capability polling and the fresh acquisition Status check share this trait.
+The former may wait while preparing, the latter must reject any regression.
+"""
+request_states(::Profile) = (Prepared, Connected)
+
+function Client.ready_for_requests(profile::Client.AbstractProfile, state::ColdLifecycle)
+    state in request_states(profile) && return true
+    state in (Preparing, Prepared) && return false
+    error("$(Client.profile_name(profile)) owner is unavailable in state $state")
+end
 Client.completion_type(::Profile) = Completion
 Client.rejection_type(::Profile) = Rejection
 

@@ -4,7 +4,6 @@ import Clocks
 
 import ..ControlClient
 import ..CalibrationActionCodec
-import ..AcquisitionLifecycleCodec
 
 export Binding, Connection, connect, request!, complete!, action, document
 
@@ -12,7 +11,6 @@ public can_restore
 
 const Client = ControlClient
 const Codec = CalibrationActionCodec
-const Lifecycle = AcquisitionLifecycleCodec
 
 struct Binding
     remote::String
@@ -48,12 +46,6 @@ Return whether the last correlated calibration outcome permits restoration.
 An unknown outcome fences the connection and clears this permission.
 """
 can_restore(connection::Connection) = connection.can_restore
-
-function Client.ready_for_requests(::Codec.CalibrationActionProfile, lifecycle::Lifecycle.ColdLifecycle)
-    lifecycle in (Lifecycle.Preparing, Lifecycle.Prepared) && return false
-    lifecycle === Lifecycle.Connected || error("calibration action owner is unavailable")
-    return true
-end
 
 """
     connect(binding, run, timeout_ns; command_count, kwargs...)

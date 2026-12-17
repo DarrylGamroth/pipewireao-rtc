@@ -56,6 +56,7 @@ Client.reply_endpoint(::CalibrationActionProfile) = :calibration
 const CAP_NAMES = Client.capability_keys("pipewireao.rtc.calibration-actions")
 Client.capability_names(::CalibrationActionProfile) = CAP_NAMES
 Client.lifecycle_type(::CalibrationActionProfile) = ColdLifecycle
+Lifecycle.request_states(::CalibrationActionProfile) = (Lifecycle.Connected,)
 
 abstract type AbstractRule end
 struct Immediate <: AbstractRule end

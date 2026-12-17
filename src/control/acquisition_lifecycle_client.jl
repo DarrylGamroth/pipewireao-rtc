@@ -71,14 +71,8 @@ end
 _require_status(reply::Codec.Rejection) =
     _reply_failure("acquisition lifecycle status was not successful", reply)
 
-function Client.ready_for_requests(::Profile, lifecycle::Codec.ColdLifecycle)
-    lifecycle === Codec.Preparing && return false
-    lifecycle in (Codec.Prepared, Codec.Connected) || error("acquisition owner preparation failed")
-    return true
-end
-
-function _require_ready(reply::Codec.Completion)
-    reply.lifecycle in (Codec.Prepared, Codec.Connected) ||
+function _require_ready(profile::Profile, reply::Codec.Completion)
+    reply.lifecycle in Codec.request_states(profile) ||
         _reply_failure("acquisition owner changed readiness during discovery", reply)
     return reply
 end
@@ -126,7 +120,7 @@ function connect(
     ) do client, limit
         Client.wait_ready(client, limit, check)
         connection = Connection(profile, client, instrument)
-        _require_ready(status(connection; deadline = limit, check))
+        _require_ready(profile, status(connection; deadline = limit, check))
         return connection
     end
 end
