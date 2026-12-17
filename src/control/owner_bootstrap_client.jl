@@ -79,41 +79,18 @@ function connect(
     check = () -> nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
-    deadline = Client._deadline_ns(deadline)
-    client = Client.connect(
-        Codec.PROFILE,
-        binding.remote,
-        binding.node,
-        binding.owner_pid,
-        binding.instance;
-        deadline,
-        check,
-        clock,
-    )
-    connection = Connection(binding, client)
-    try
-        status(connection; deadline, check)
+    return Client.connect_verified(
+        Codec.PROFILE, binding.remote, binding.node, binding.owner_pid, binding.instance;
+        deadline, check, clock,
+    ) do client, limit
+        connection = Connection(binding, client)
+        status(connection; deadline = limit, check)
         return connection
-    catch primary
-        try
-            close(connection)
-        catch cleanup
-            throw(CompositeException([primary, cleanup]))
-        end
-        rethrow()
     end
 end
-function connect(
-    remote::AbstractString,
-    node::AbstractString,
-    pid::Integer,
-    instance::Integer;
-    deadline::Union{Int64,Float64},
-    check = () -> nothing,
-    clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
-)
-    return connect(Binding(remote, node, pid, instance); deadline, check, clock)
-end
+connect(remote::AbstractString, node::AbstractString, pid::Integer, instance::Integer; kwargs...) =
+    connect(Binding(remote, node, pid, instance); kwargs...)
+
 """
     connect_owner!(connection; deadline, check=()->nothing)
 

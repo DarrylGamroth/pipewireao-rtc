@@ -3,6 +3,7 @@ module AcquisitionLifecycleCodec
 
 using PipeWireAO
 import ..ControlCodec
+import ..ControlCodec: _struct, _fields, _arity, _id, _long, _bool
 import ..ControlClient
 
 export CalibrationLifecycleProfile,
@@ -39,12 +40,10 @@ Client.profile_name(
 ) = _namespace(profile) * "/1"
 Client.reply_endpoint(::Union{CalibrationLifecycleProfile,CorrectionLifecycleProfile}) =
     :lifecycle
-Client.capability_names(
-    profile::Union{CalibrationLifecycleProfile,CorrectionLifecycleProfile}
-) = Tuple(
-    _namespace(profile) * "." * suffix for suffix in
-    ("version", "instance", "owner-pid", "lifecycle", "last-token", "controllers")
-)
+const CALIBRATION_KEYS = Client.capability_keys(_namespace(CALIBRATION_PROFILE))
+const CORRECTION_KEYS = Client.capability_keys(_namespace(CORRECTION_PROFILE))
+Client.capability_names(::CalibrationLifecycleProfile) = CALIBRATION_KEYS
+Client.capability_names(::CorrectionLifecycleProfile) = CORRECTION_KEYS
 
 @enum ColdLifecycle::UInt32 Preparing = 1 Prepared = 2 Connected = 3 Fault = 4 Stopped = 5
 
@@ -168,26 +167,6 @@ Client.lifecycle_type(::Profile) = ColdLifecycle
 Client.completion_type(::Profile) = Completion
 Client.rejection_type(::Profile) = Rejection
 
-_struct(fields::Pod...) = SPA.Struct(Pod[fields...])
-_fields(value::SPA.Struct) = value.values
-function _fields(pod::Pod)
-    PipeWireAO.pod_type(pod) == SPA.POD_STRUCT ||
-        throw(ArgumentError("expected lifecycle Struct"))
-    return PipeWireAO.pod_value(SPA.Struct, pod).values
-end
-function _arity(fields, count)
-    length(fields) == count || throw(ArgumentError("wrong lifecycle field arity"))
-    return fields
-end
-function _scalar(pod::Pod, type::UInt32, ::Type{T}) where {T}
-    PipeWireAO.pod_type(pod) == type &&
-    sizeof(pod) == 8 + (type == SPA.POD_BOOL ? 4 : sizeof(T)) ||
-        throw(ArgumentError("wrong lifecycle scalar type or width"))
-    return PipeWireAO.pod_value(T, pod)
-end
-_id(pod) = _scalar(pod, SPA.POD_ID, SPA.Id).value
-_long(pod) = _scalar(pod, SPA.POD_LONG, Int64)
-_bool(pod) = _scalar(pod, SPA.POD_BOOL, Bool)
 function _checked_string(
     value::AbstractString; empty::Bool, limit::Int, ascii::Bool = false
 )
@@ -319,10 +298,6 @@ function Client.decode_request(
         header.operation == id && return LifecycleCommand{name}()
     end
     throw(ArgumentError("unknown lifecycle operation Id"))
-end
-function Client.decode_request(profile::Profile, input::Union{Pod,AbstractVector{UInt8}})
-    header, payload = Envelope.decode_request(input)
-    return header, Client.decode_request(profile, header, payload)
 end
 
 function Client.encode_completion(

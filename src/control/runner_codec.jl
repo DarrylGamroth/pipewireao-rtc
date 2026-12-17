@@ -3,6 +3,7 @@ module RunnerCodec
 
 using PipeWireAO
 using ..ControlCodec
+import ..ControlCodec: _struct, _fields, _arity, _scalar, _id, _long, _bool
 
 export RunnerCommand,
     RunnerScalar,
@@ -183,27 +184,6 @@ Return the native operation identifier for a runner command.
 """
 operation_id(command::RunnerCommand) = _op(command)
 _pod(x) = Pod(x)
-_struct(fields::AbstractVector{Pod}) = SPA.Struct(fields)
-_struct(fields::Pod...) = SPA.Struct(Pod[fields...])
-_fields(value::SPA.Struct) = value.values
-function _fields(pod::Pod)
-    PipeWireAO.pod_type(pod) == SPA.POD_STRUCT ||
-        throw(ArgumentError("expected runner Struct"))
-    return PipeWireAO.pod_value(SPA.Struct, pod).values
-end
-function _arity(fields, count)
-    length(fields) == count || throw(ArgumentError("wrong runner field arity"))
-    return fields
-end
-function _scalar(pod::Pod, type::UInt32, ::Type{T}) where {T}
-    PipeWireAO.pod_type(pod) == type || throw(ArgumentError("wrong runner scalar POD type"))
-    sizeof(pod) == 8 + (type == SPA.POD_BOOL ? 4 : sizeof(T)) ||
-        throw(ArgumentError("wrong runner scalar POD width"))
-    return PipeWireAO.pod_value(T, pod)
-end
-_id(pod) = _scalar(pod, SPA.POD_ID, SPA.Id).value
-_long(pod) = _scalar(pod, SPA.POD_LONG, Int64)
-_bool(pod) = _scalar(pod, SPA.POD_BOOL, Bool)
 function _string(pod)
     PipeWireAO.pod_type(pod) == SPA.POD_STRING ||
         throw(ArgumentError("expected String POD"))

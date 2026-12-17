@@ -9,6 +9,18 @@ const Snapshot = Codec.Snapshot(
     Codec.Instrument(1), nothing, nothing, false, false, "initial", false, false, nothing
 )
 
+@testset "native readiness follows the requested profile" begin
+    ready = PipeWireAORTC.ControlClient.ready_for_requests
+    actions = PipeWireAORTC.CalibrationActionCodec.PROFILE
+    for profile in (Codec.CALIBRATION_PROFILE, Codec.CORRECTION_PROFILE, actions)
+        @test !ready(profile, Codec.Preparing)
+        @test ready(profile, Codec.Prepared) == (profile !== actions)
+        @test ready(profile, Codec.Connected)
+        @test_throws ErrorException ready(profile, Codec.Fault)
+        @test_throws ErrorException ready(profile, Codec.Stopped)
+    end
+end
+
 function failure_text(f, reply)
     exception = try
         f(reply)

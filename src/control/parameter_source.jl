@@ -9,6 +9,7 @@ import Hsm
 import ..Common
 import ..Artifacts
 import ..ControlCodec
+import ..ControlCodec: _struct, _scalar
 import ..ControlClient
 import ..ControlEndpoint
 import ..RunnerCodec
@@ -66,10 +67,8 @@ end
 const ParameterCommand = Union{Command,NdArrayParameter}
 const Arguments = Tuple{String,String,String,Vector{UInt32},String,String}
 Client.profile_name(::Profile) = "pipewireao.rtc.parameter-source/1"
-Client.capability_names(::Profile) = Tuple(
-    "pipewireao.rtc.parameter-source." * name for name in
-    ("version", "instance", "owner-pid", "lifecycle", "last-token", "controllers")
-)
+const CAP_NAMES = Client.capability_keys("pipewireao.rtc.parameter-source")
+Client.capability_names(::Profile) = CAP_NAMES
 Client.lifecycle_type(::Profile) = Lifecycle
 Client.operation_id(::Profile, ::Command) = UInt32(14)
 Client.operation_id(::Profile, ::NdArrayParameter) = Runner.PARAMETER_NDARRAY_OPERATION
@@ -104,10 +103,6 @@ function Client.decode_request(
     )
     return NdArrayParameter(base.args..., controller)
 end
-function Client.decode_request(profile::Profile, input::Union{Pod,AbstractVector{UInt8}})
-    header, payload = Envelope.decode_request(input)
-    return header, Client.decode_request(profile, header, payload)
-end
 
 """Correlated parameter-submission reply.
 
@@ -132,7 +127,6 @@ struct Rejection
 end
 Client.completion_type(::Profile) = Completion
 Client.rejection_type(::Profile) = Rejection
-_struct(values::Pod...) = SPA.Struct(Pod[values...])
 _string(value; empty = false, maximum = 8192) =
     throw(ArgumentError("invalid or oversized parameter string"))
 function _string(value::AbstractString; empty = false, maximum = 8192)
@@ -143,11 +137,6 @@ function _string(value::AbstractString; empty = false, maximum = 8192)
     return String(value)
 end
 _message(error) = replace(first(sprint(showerror, error), 2048), '\0' => '?')
-function _scalar(pod, type, ::Type{T}) where {T}
-    pod_type(pod) == type && sizeof(pod) == 8 + (T === Bool ? 4 : sizeof(T)) ||
-        throw(ArgumentError("wrong parameter reply scalar type or width"))
-    return pod_value(T, pod)
-end
 function _text(pod; empty = false, maximum = 8192)
     pod_type(pod) == SPA.POD_STRING ||
         throw(ArgumentError("expected parameter reply String"))
