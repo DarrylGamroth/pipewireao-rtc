@@ -1,6 +1,6 @@
 # Woofer amplitude sensitivity experiment, 2026-10-26
 
-Authorized private-array experiment: original integrator with hidden-mode gain0, changing only woofer VectorConditioningF32 command limits from±1.0e-6 to±3.4e-6 mOPD. This is a provisional-versus-HEART-reference sensitivity comparison, not measured hardware-stroke qualification. No live GUI, native core/session request, controller, or production repository mutation is authorized or performed.
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/gpi-closed-loop-20261024/stroke-20261026/RUN.md) preserves the full context and the original scope of each measurement.
 
 Source inspection found no clipping device bound in the installed grid Gaussian DM component. Its node config has no stroke/actuator-model field; preparation constructs DeformableMirror without an actuator_model, whose default resolves to LinearStaticActuators. The scatter node copies incoming physical-actuator commands into its grid; the linear actuator model copies those commands unchanged before surface evaluation. Therefore only the private controller graph amplitude policy changes. Runtime checks will assert that actuator-model type and compare adopted, grid, and applied actuator commands each frame. Original optical prescription and calibration remain unchanged and must match the frozen receipt.
 
@@ -56,8 +56,6 @@ All controller/atmosphere/residual outputs passed finite checks. The actual Floa
 ## Derived interpretation and decision
 
 Within this frozen simulator, the provisional woofer amplitude bound is a performance-sensitive assumption. The matched experiment isolates its two lower/upper limit numbers; the wider bound permits commands actually consumed by the optical plant and improves the recorded finite-window correction. No gains, anti-windup, pole, reconstructor, hidden-removal setting, command maps, detector settings, atmosphere, stage/tweeter limits, optical model or calibration were changed.
-
-Retain this as positive provisional-versus-HEART-reference sensitivity evidence. Reject a claim that this establishes a measured hardware limit, an optimal stroke policy, or long-term stability. The3.4µmOPD bound was not reached in the assessed interval, and sampled WFE maxima are finite-interval flare observations. No production/deployment change follows from this experiment. The live controller, GUI and native sessions remain unchanged.
 
 Reviewable artifacts: `replay-woofer-stroke.jl`, `preflight.json`, `replay-result.json`, `case-{baseline,candidate}-{4096,16384}.json`, `replay.log`, Julia-only `summarize.jl`, `summary.json`, `summary.txt`, and `final-verification.json`. Summary source hashes cover the wrapper, environment, helper, frozen graph/receipt, simulation declarations, grid-DM/actuator/RNG code and vector conditioner. Resource locator source/template hashes are retained in the preflight and main report.
 

@@ -1,9 +1,6 @@
 # Standalone optical simulation configuration
 
-Date: 2026-11-07. The user selected finishing standalone HIL configuration
-before updating the HEART SPA plugins. This completes the optical configuration
-surface following the [initial lockstep product](../20261107-hil-configuration/REVIEW.md).
-The [maintained guide](../../HIL_CONFIGURATION.md) owns usage and current scope.
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261107-hil-optical-configuration/REVIEW.md) preserves the full context and the original scope of each measurement.
 
 ## Ownership and source cohort
 
@@ -144,10 +141,3 @@ Initial test-authoring errors and review-harness composition errors are kept as
 failures with their scope. A CUDA 6.5.1 artifact setup failed; no production
 change was inferred from it. The existing working CUDA 6.4.2 environment was
 reused with preserved dependencies and the actual device selector passed.
-
-The checks establish software preparation, numerical preservation, configuration
-independence, native private-core behavior and one GPU configuration. They do
-not establish physical-device correctness, full-instrument convergence,
-deadlines, allocation budgets or target-host performance. The HEART SPA plugin
-metadata update and actual protocol roundtrip remain deferred; no current
-HEART interoperability claim is made.

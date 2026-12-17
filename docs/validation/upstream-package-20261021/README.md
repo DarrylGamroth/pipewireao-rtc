@@ -31,7 +31,7 @@ no device-policy configuration or WirePlumber daemon.
 | Generated production SPA-JSON | Native Status Configuring; owned RTC exits 0 | [receipt](generated/receipt.json), [configuration](generated/rtc.conf) |
 | Dependency and staging checks | Six package assertions pass; loader selects the new library and PipeWireAO, with no ordinary PipeWire or CUDA dependency | [receipt](receipt.json), [loader paths](dependencies.log) |
 | Source and package review | Independent review and optional-patch checks | [review](../../reviews/20261021-upstream-package/REVIEW.md) |
-| Updated ownership diagram | Mermaid CLI render succeeds | [render](owners.svg) |
+| Updated ownership diagram | Mermaid CLI render succeeds | [render](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/upstream-package-20261021/owners.svg) |
 
 The library install is
 `~/.local/opt/wireplumber-pipewireao-upstream-20261021`; the fresh RTC install is

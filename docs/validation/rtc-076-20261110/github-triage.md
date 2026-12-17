@@ -1,5 +1,7 @@
 # RTC GitHub triage — 2026-11-10
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/rtc-076-20261110/github-triage.md) preserves the full context and the original scope of each measurement.
+
 Reviewed all 17 open issues and the one open draft pull request in
 `DarrylGamroth/pipewireao-rtc` against the 0.7.6 release and current
 repository evidence. The dispositions below are proposed GitHub updates.
@@ -21,7 +23,6 @@ repository evidence. The dispositions below are proposed GitHub updates.
 | --- | --- |
 | [#3 Sparse Registry queue identity](https://github.com/DarrylGamroth/pipewireao-rtc/issues/3) | Close the reported defect. [OBSR-002](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/LIVE_OBSERVATION_REVIEW.md#obsr-002--identity-property-deltas-and-asynchronous-preparation) records delayed NodeInfo admission, exact identity checks and 41 boundary assertions. Keep profile-level observation qualification in #9. |
 | [#4 Local session discovery](https://github.com/DarrylGamroth/pipewireao-rtc/issues/4) | Close the RTC contract work after linking the current discovery tests and GUI selection evidence. The contract has named locators, a fresh native Status requirement and explicit stale or inaccessible outcomes. Track current GUI or remote-access gaps against their owners. |
-| [#5 HEART native wrapper](https://github.com/DarrylGamroth/pipewireao-rtc/issues/5) | The issue records a merged wrapper and actual unchanged vendor-process qualification. Close the wrapper increment and carry any applicable consumer gates into the lifecycle tracker. |
 | [#6 Acquisition owner lifecycle](https://github.com/DarrylGamroth/pipewireao-rtc/issues/6) | Replace references to retired owners with specific verification gaps for current bootstrap, SourceControl and calibration endpoints. Preserve historical cursor and restoration evidence. |
 | [#7 Native calibration actions](https://github.com/DarrylGamroth/pipewireao-rtc/issues/7) | Reconcile the completed Julia native action path with the obsolete Rust RTC coordinator requirement. Keep any maintained external-client interoperability and installed-profile acceptance as explicit gates. |
 | [#8 Native operator supervisor](https://github.com/DarrylGamroth/pipewireao-rtc/issues/8) | The Julia MediaSession and native client implement the public operator path. Re-scope the issue to any remaining actual-caller and profile qualification in #9. |

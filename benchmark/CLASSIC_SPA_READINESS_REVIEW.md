@@ -1,5 +1,7 @@
 # Independent Classic SPA readiness and Position review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_SPA_READINESS_REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-09-30. Scope: source/lifecycle review and inspection of retained
 verification evidence. The reviewer did not run builds or live transport tests.
 No blocking defect remains in the targeted changes below. Production integration
@@ -116,14 +118,6 @@ The reviewer inspected `report.json` and `udp-summary.json` in:
 
 - `/home/dgamroth/.cache/rtc-classic-spa-position-before-seven-20260930`
 - `/home/dgamroth/.cache/rtc-classic-spa-position-seven-20260930`
-
-Both use the same source cube SHA-256, identical generated config SHA-256
-`bfb55a2e39922ed4f91f9c0aa69cae6a25f42bc03305914d704b942ffd2c77e3`,
-and `/opt/pipewireao/bin/pipewire-ao`. Before: 0 packets, source timeout.
-After: 224 packets, frame IDs 0–6, 7 source frames sent, 0 rejected frames, 0 send errors,
-normal process exit 0. Candidate plugin hashes and the unchanged HEART sink hash
-are retained in the report. Private plugin paths distinguish candidates from
-installed artifacts.
 
 This is a finite source-transport and interface/lifecycle result. It does not
 qualify source mean rate, jitter, deadline performance, RTC numerical behavior,

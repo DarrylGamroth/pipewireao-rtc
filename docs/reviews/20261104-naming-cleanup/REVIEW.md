@@ -1,5 +1,7 @@
 # Naming cleanup completion — 2026-11-04
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261104-naming-cleanup/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Status: implementation and software verification complete.
 
 ## Scope and naming authority
@@ -28,7 +30,6 @@ source changes; no compatibility aliases are introduced.
 | Acquisition/CLI `Native` alias | `ActionClient` | Existing CalibrationActionClient; distinguish it from ControlClient |
 | Calibration extension `Native` alias | `Endpoint` | Existing CalibrationEndpoint module |
 | `native_bootstrap` | `uses_bootstrap_protocol` | Exact `bootstrap-protocol` profile selection, OwnerBootstrapCodec |
-| `native_heart` | `uses_heart_protocol` | Exact HEART `control-protocol` selection; unchanged external HEART boundary |
 | `native_source` | `uses_source_control_protocol` | Exact SourceControl profile selection |
 | `native_acquisition` | `uses_acquisition_protocol` | Existing calibration/correction lifecycle profile group, AcquisitionLifecycleCodec |
 | `NativeRecoveryTransport` | `SessionTransport` | RecoveryTransport implementation over SessionClient.Connection |
@@ -61,7 +62,7 @@ The following current guides move together with their maintained navigation:
 | Previous guide | Current guide |
 | --- | --- |
 | `NATIVE_CONTROL_MIGRATION_DESIGN.md` | [CONTROL_MIGRATION_DESIGN.md](../../CONTROL_MIGRATION_DESIGN.md) |
-| `NATIVE_SUPERVISOR_CONTROL.md` | [SUPERVISOR_CONTROL.md](../../SUPERVISOR_CONTROL.md) |
+| `NATIVE_SUPERVISOR_CONTROL.md` | [SUPERVISOR_CONTROL.md](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/SUPERVISOR_CONTROL.md) |
 | `NATIVE_SESSION_DISCOVERY.md` | [SESSION_DISCOVERY.md](../../SESSION_DISCOVERY.md) |
 | `NATIVE_OWNER_BOOTSTRAP_DESIGN.md` | [OWNER_BOOTSTRAP_DESIGN.md](../../OWNER_BOOTSTRAP_DESIGN.md) |
 | `NATIVE_CALIBRATION_ACTION_CONTROL.md` | [CALIBRATION_ACTION_CONTROL.md](../../CALIBRATION_ACTION_CONTROL.md) |
@@ -69,7 +70,6 @@ The following current guides move together with their maintained navigation:
 | `NATIVE_ACQUISITION_LIFECYCLE_CONTROL.md` | [ACQUISITION_LIFECYCLE_CONTROL.md](../../ACQUISITION_LIFECYCLE_CONTROL.md) |
 | `NATIVE_CONTROL_ENVELOPE.md` | [CONTROL_ENVELOPE.md](../../CONTROL_ENVELOPE.md) |
 | `NATIVE_RUNNER_CONTROL.md` | [RUNNER_CONTROL.md](../../RUNNER_CONTROL.md) |
-| `NATIVE_HEART_CONTROL.md` | [HEART_WRAPPER_CONTROL.md](../../HEART_WRAPPER_CONTROL.md) |
 | `LIVE_CONTROL_NATIVE.md` | [SIMULATOR_CONTROL.md](../../SIMULATOR_CONTROL.md) |
 
 Historical commands and evidence links retain their recorded spelling. For a

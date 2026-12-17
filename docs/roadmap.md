@@ -251,7 +251,7 @@ flowchart LR
    [Calibration completion](CALIBRATION_COMPLETION_PLAN.md) ·
    [Native parameter evidence](validation/rtc-ndarray-integration-20261123/README.md)
 3. **Reconcile application and release coverage.** Retain separate coverage
-   for Classic/Copper × FGN/JFG/unchanged HEART in foreground and user-service
+   for Classic/Copper × FGN/JFG in foreground and user-service
    operation. Record each omitted profile or untested acceptance clause.
    For the installed complete-frame CPU path, use each instrument's own
    priming evidence. GPI2 recovery and fitted dual SPIDERS have scoped

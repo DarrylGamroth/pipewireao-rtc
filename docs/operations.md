@@ -675,7 +675,7 @@ algorithm worker pool, copy ndarray payloads for scheduling, change host power
 or RT-runtime policy, or claim an operational deadline guarantee.
 
 Verification intent (informative): use one recorded Copper FITS cube and one
-pixel source for HEART, FGN, and JFG; reject an unavailable CPU, failed RT or
+pixel source for FGN and JFG; reject an unavailable CPU, failed RT or
 memory-lock request, and an unplaced new thread before ingress; inspect the
 effective per-thread policy; then compare at least three independently
 qualified complete-frame and progressive replays at the same offered load.
@@ -1012,40 +1012,9 @@ owners, successful installed exchange and unchanged plant/matrix/controller
 configuration. Keep invalid reference measurements and unresolved scientific
 acceptance visible.
 
-## RTC-DEV-028 — External HEART simulation deployment
+## RTC-DEV-028 — Retired
 
-The selected non-actuating HEART HIL deployment MUST use the maintained SPA
-Standard WFS sink and Standard DM source on a private PipeWire core, an
-unchanged supervised HEART executable, and the installed AOS plant. A session
-with `execution = external-rtc` MUST have no processing graphs, execution
-groups, property/parameter submissions or observations. Its endpoints MUST be
-application-controlled external nodes with exact port contracts. This mode MAY
-contain direct source-to-sink links without processing graphs. RTC-DEV-029 also
-admits explicitly declared complete-frame acquisition observer links between
-external endpoints; existing processing graph requirements otherwise remain.
-
-Export MUST validate and record native executable, plugin, plant, calibration
-and configuration identities. Simulated dark/reference/static offsets MUST be
-supplied to HEART through its existing configuration interface. Measured
-reconstructors, controller laws and projections MUST be identified separately
-from simulation-generated offsets. The ndarray/UDP bridge MUST preserve frame
-correlation and explicit actuator ordering. Unit conversion and the mirror
-OPD/displacement convention MUST be verified before a live qualification claim.
-
-Admission MUST keep the simulator paused until HEART, bridge endpoints and
-required threads are ready. Pause MUST finish the outstanding exchange before
-stopping publication. A stopped reset MUST reset both simulator and HEART
-controller/sequence state before a new frame is published. Child exit, command
-rejection and bounded exchange/control timeout MUST fault the deployment.
-Shutdown MUST reap owned children and preserve unrelated processes and objects.
-The deployment MUST exclude CPUs 0/1 and record actual HEART worker placement.
-
-Verification intent: focused parser and lifecycle rejection tests; installed
-finite exchanges through both UDP legs for Classic and Copper; matched IDs,
-finite bounded commands, simulated calibration provenance, pause/reset/restart,
-unexpected child death and cleanup. CPU qualification MUST precede any added
-GPU or paced-readout claim. Finite exchanges MUST NOT establish convergence,
-maximum frame rate, physical actuation or algorithmic equivalence.
+This identifier remains reserved.
 
 ## RTC-DEV-029 — Operational interaction calibration
 
@@ -1133,7 +1102,7 @@ cannot invalidate restoration.
 AdaptiveOpticsCalibration MUST form the interaction matrix and selected
 reconstructor from accepted measured responses. Export MUST record probe and
 response identities, units/order, settings, numerical policy, model/endpoint
-identity and artifact hashes. Shared artifacts for HEART, FGN and JFG MUST
+identity and artifact hashes. Shared artifacts for FGN and JFG MUST
 require compatible measurement/command conventions and declared response
 agreement. Invalid measurements and unobservable directions MUST remain visible.
 
@@ -1142,8 +1111,7 @@ ordinary DM transport, measure with each deployed WFS frontend, compare
 independent interaction calibrations and reconstructed outputs, and demonstrate
 closed-loop correction with simulation-derived artifacts. Exercise rejected
 probe/frame association and interrupted calibration without replacing active
-artifacts. Backend/rate checks remain distinct from calibration correctness;
-HEART interfaces require observed support without source modifications.
+artifacts. Backend/rate checks remain distinct from calibration correctness.
 
 ### Calibration completion channel
 

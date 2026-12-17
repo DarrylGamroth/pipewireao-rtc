@@ -1,5 +1,7 @@
 # Minimum remaining integrated native qualification
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/NATIVE_FINAL_QUALIFICATION_PLAN.md) preserves the full context and the original scope of each measurement.
+
 ## Main integration update — 2026-10-06
 
 The reviewed source is now on project main branches. See
@@ -17,14 +19,6 @@ Artifact worktree: `rtc-bootstrap-allocation-review`, initially clean at
 `cc0ecebc722efbc73d31d5263f1fc6d8d7fda545`. Only this document is added.
 No build, SCI, tuning or production edit. Existing GUI executables were invoked
 with `--list` only, pinned to CPU15. Other evidence is inspected, not rerun.
-
-Stable review items (all high-confidence observed source/evidence gaps, not new
-production defects): **FINAL-Q001**, high, no service-attach mode in the current
-qualifier; **FINAL-Q002**, high, cached HEART/observation drivers still use retired
-authority; **FINAL-Q003**, medium, installed calibration/correction and GUI
-sample-stall/rendered gates remain distinct from passing synthetic transport.
-Disposition: primary-agent adjudication and the bounded harness/qualification
-work below; no automatic production remediation.
 
 ## Acceptance map
 
@@ -56,21 +50,10 @@ second, with zero collections. This remains an open allocation gate, separate
 from the repaired SDK ownership defect. See the
 [integrated review and preparation](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/INTEGRATED_NATIVE_GATES_REVIEW.md).
 
-Defer the CUDA/HIP **RTC executor** investigation in JFG31 for this increment;
-retain its unresolved obligations rather than counting them as completed.
-Continue the CPU progressive-transport and executor path after the installed
-checks. This sequencing does not remove calibration, unchanged HEART,
-observation or exact-delivery acceptance from the ten-item plan.
-
-All ten issue bodies were read through GitHub during this review or the immediately
-preceding JFG review. “HEART #5” below means **RTC issue 5**, not a separate
-HEART repository issue. Issue 2 is closed; the other nine remain open.
-
 | Issue | Reusable evidence; minimum outstanding acceptance |
 | --- | --- |
 | [RTC 2](https://github.com/DarrylGamroth/pipewireao-rtc/issues/2) | Closed absolute-Julia installer/generated-service proof. Do not redo the old PATH failure. Verify final installed wrappers still select the same executable and service launch uses it. |
 | [RTC 5](https://github.com/DarrylGamroth/pipewireao-rtc/issues/5) | Unchanged real Classic/Copper vendor process tests, 60 checks each, and earlier installed reset cycles are retained. Final installed calibration **and correction** consumers still need native child/generation/health and restoration checks. |
-| [RTC 6](https://github.com/DarrylGamroth/pipewireao-rtc/issues/6) | Reuse native lifecycle private fixtures. Actual Classic/Copper FGN/JFG and unchanged HEART admission, held/faulted state, authoritative cursors, supported reset or explicit calibration-reset rejection, and cleanup remain installed gates. |
 | [RTC 7](https://github.com/DarrylGamroth/pipewireao-rtc/issues/7) | Reuse 161 native action assertions, full-width wire/size/inactivity and restoration fixtures. Qualify actual deployed action sequence/capture artifact/restoration against frozen inputs. Rust Collect and Julia Capture are distinct callers. |
 | [RTC 8](https://github.com/DarrylGamroth/pipewireao-rtc/issues/8) | Reuse exact public endpoint/two-controller/capacity/partial-result tests and reviewed GUI adapter. Final installed operator control/property/parameter adoption, source ordering, pending status and cleanup remain; discovery and observer claims stay separate. |
 | [RTC 4](https://github.com/DarrylGamroth/pipewireao-rtc/issues/4) | Duplicate names, stopped sessions, stale/permissions/replacement and retained read-only selection already have private-core evidence. Exercise the actual picker/adapter against installed published sessions; verify exact identity and observation remote, no mutation on listing/selection, no lifecycle ownership by GUI. |
@@ -78,13 +61,6 @@ HEART repository issue. Issue 2 is closed; the other nine remain open.
 | [PipeWireAO 1](https://github.com/DarrylGamroth/PipeWireAO/issues/1) | Released FIFO and later native queued/starved-output tests are not to be reinvented. Selected JFG source has exact short 352-callback proof; connected target/near-limit/overload/recovery remains separate. |
 | [RTC 9](https://github.com/DarrylGamroth/pipewireao-rtc/issues/9) | Final source retirement/bootstrap/private fixtures exist. Complete installed foreground **and user-service** matrix, current consumers, numerical/acquisition/allocation evidence, timeout reconciliation, final source/release/inventory review. JFG31 is explicitly not a prerequisite. |
 | [JFG 31](https://github.com/DarrylGamroth/JuliaFilterGraph.jl/issues/31) | Separate CPU/CUDA/HIP investigation; see JFG `docs/ISSUE_31_QUALIFICATION_REVIEW.md`, review commit `0a8d79a`. Do not fold it into native qualification or silently close it with CPU lifecycle results. |
-
-The literal RTC9 installed matrix is Classic/Copper × FGN/JFG/unchanged HEART
-in foreground and user-service operation: six profiles in each launch mode.
-Do not silently replace that with two representative profiles. Equivalent
-covered clauses can reuse evidence; an omitted profile needs explicit primary
-adjudication and an honest remaining limit. No physical-device qualification is
-requested or implied by this matrix.
 
 ## Available artifacts and non-ready harnesses
 
@@ -101,46 +77,6 @@ GUI_TEST=/home/dgamroth/workspaces/codex/pipewire/pipewireao-gui-native-rtc/targ
 ```
 
 Observed at inspection:
-
-- `FINAL/classic-fgn-v6-installed` and `classic-jfg-v5-installed` each have
-  `*-evidence.lifecycle.json` with `success=true`, reset mode, two recorded
-  cohorts and confirmed cleanup. Neither has `lifecycle_test=true`; stopped
-  reset does not establish a midrun pause. Root is running Copper FGN v4 and
-  preparing Copper JFG; do not duplicate those runs or infer their outcome.
-- `FINAL/copper-fgn-v4-installed` and `copper-jfg-v4-installed` exist. Presence
-  and cold seals do not imply science success. Final preparation validator:
-  `validate_final_bootstrap_preparation.py` takes the **export path without
-  `-installed`**, verifies source/export/install/protected hashes and writes a
-  preparation record. It requires original exports still present; archived
-  inputs need their retained validation record or an explicit restored copy.
-- `FINAL/qualify_sustained-final-native-launch.jl` is a retained source snapshot;
-  the maintained entrypoint is `RTC/deployment/qualify_sustained.jl`. It accepts
-  `PACKAGE FRESH_RUNTIME FRESH_EVIDENCE [lifecycle|reset]`. It launches foreground,
-  retains the admission client, requires fresh native report cursors, checks
-  unchanged inclusive allocation, and audits owned cleanup. It has **no
-  service-attach mode**. Snapshot hashes must match the actual launch version.
-- `~/.cache/rtc-heart-native-20261006/{classic,copper}-heart-installed-qualified`
-  and vendor hash ledger exist. Its old `qualify_installed.jl` is **not ready**:
-  it uses `state["socket"]`, `D.control(socket,...)` and the old private-path
-  inference. Reuse the immutable vendor/science inputs and historical evidence,
-  not this control harness unchanged. Current `HeartExport`,
-  `HeartCalibrationExport`, `HeartCorrectionExport` are maintained entrypoints.
-- `OBS/cohort_gui-current.py` and related old cohort drivers are **not ready**:
-  they read `state.json` for admission and open a Unix JSON socket. They must
-  be replaced/adapted to the current retained native owner contract before
-  qualification. The old observation packages/FFTW wisdom and comparison
-  artifacts remain valuable controlled inputs, not current-native admission.
-- GUI_TEST lists 132 tests, including all five native/session/queue tests below.
-  Record its SHA-256 and build/source receipt before reuse; `--list` establishes
-  entrypoints, not source provenance. `pipewireao_gui-d3d6d641090a8616` is the
-  shared 270-test binary, not this native fixture. The older `ceb3...` candidate
-  exits nonzero under `--list`; do not select binaries by filename age alone.
-- `GUI/scripts/check_rtc_session.py --test-executable` avoids a Cargo build and
-  runs exact installed systemd update/lifecycle tests. It **only accepts a
-  recorded FGN/no-external-owner** profile with a declared Float property and
-  one F32 parameter. None of the four current HIL packages fits that contract.
-  A fresh recorded fixture is required; this script cannot qualify HIL by
-  passing a HIL path or deleting its admission checks.
 
 ## Smallest integrated execution sequence
 
@@ -159,16 +95,6 @@ taskset -c "$COHORT_CPUS" env OPENBLAS_NUM_THREADS=1 \
   "$RTC/deployment/qualify_sustained.jl" \
   "$PACKAGE" "$FRESH_RUNTIME" "$FRESH_EVIDENCE" reset
 ```
-
-The CPU mask must contain the package's admitted roles and exclude CPU0/1;
-CPU15 is for the cold reviewer, not a substitute science mask. `lifecycle`
-instead of `reset` adds midrun Stop/Start after twelve two-second polls; a
-finite source can finish before that checkpoint, in which case the test
-correctly fails. The 512-frame fast reset packages are not automatically a
-ready midrun test. Use an admitted sufficiently long/wall-paced cohort or an
-explicit bounded native lifecycle harness, without altering science/warmup or
-letting a timing race count as a pass. HEART needs fresh current-native export
-and a current coordinator before equivalent foreground execution.
 
 ### 2. Use service cohorts to cover remaining midrun and installed controls
 
@@ -189,13 +115,6 @@ service coordinator is a remaining harness task; the foreground qualifier
 cannot merely be pointed at an existing service. `check_rtc_session.py` already
 contains the native MainPID/readiness pattern for its recorded fixture.
 
-Within each service cohort cover Status, midrun pause (frozen source sequence
-and discard count), resume, stopped reset (new generation), report-ready cursor
-and artifact hashes, final native shutdown and service cleanup. Capture related
-source/runner/HEART outcomes, not merely command acknowledgement. Run the
-recorded GUI fixture once for real property and parameter adoption rather than
-changing science gains/parameters during a frozen HIL numerical comparison:
-
 ```sh
 taskset -c 15 python3 -B "$GUI/scripts/check_rtc_session.py" \
   --test-executable "$GUI_TEST" --package "$RECORDED_INSTALLED_PACKAGE" \
@@ -208,27 +127,6 @@ not replace the six HIL service profiles or prove scientific equivalence.
 
 ### 3. Qualify real calibration/restoration consumers, not another codec sweep
 
-Use current Julia `deployment/export_calibration.jl --deployment` with
-`--base-package`, `--output` and `--pipewire-prefix`. Fresh exports include
-the Julia acquisition entrypoint. HEART variants use
-`deployment/julia/export_heart_calibration.jl` and
-`export_heart_correction.jl`; both need the frozen vendor/config/calibration
-roots and source SDK. Specify `--simulator-backend cuda` explicitly, following
-the user's current AOS selection. Keep FGN/JFG graph execution on CPU.
-Fresh export/install must precede service admission.
-
-Minimum actual cycle for each applicable Classic/Copper FGN/JFG/HEART owner:
-Hold→Adopt→Settle→Collect, exact contributing exposure/model identities and
-Float32 outputs, Restore (including prior-work fence)→Release, fresh final
-cursor and verified immutable report. Run Julia Capture on a separate admitted
-run to verify commit/hash/counts/cursor; the Rust coordinator has no Capture
-action. Reuse small existing frozen plans, not a new full inverse campaign.
-Retain hold/fault on clipping, invalid evidence, disconnect or unknown outcome;
-never use Release merely to clean up an unresolved acquisition. Verify explicit
-unsupported calibration Reset rejection and native cleanup. HEART correction
-must read current native child PID/generation/liveness before report use, and
-its current finite correction trajectory must match the frozen reference.
-
 Private protocol negatives already cover malformed/oversize/full-width values,
 busy/stale/conflict/duplicate, competing controllers, removal, long-action
 inactivity and expiry. Reuse them when source matches; add only the actual owner
@@ -238,16 +136,6 @@ cached `native-calibration-rust-interop-final.log` passes 21 checks; later
 selected project lacked AdaptiveOpticsSim. It is not passing final evidence.
 If the final Rust binary needs requalification, this existing focused invocation
 uses the available HIL environment without rerunning the legacy socket suite:
-
-```sh
-taskset -c 15 env OPENBLAS_NUM_THREADS=1 JULIA_NUM_THREADS=1 \
-  LD_LIBRARY_PATH=/opt/pipewireao/lib/x86_64-linux-gnu \
-  REVIEW_SOURCE_ROOT="$RTC" \
-  PIPEWIREAO_RTC_CALIBRATE_TEST_BINARY="$CONTROL/native-filter-target/debug/rtc-calibrate" \
-  "$JULIA" --startup-file=no \
-  --project=/home/dgamroth/.cache/rtc-heart-native-20261006/classic-fgn-cpu-base/hil \
-  "$CONTROL/native-calibration-rust-interop.jl"
-```
 
 Verify its printed SDK_SOURCE and final binary hash. This is synthetic native
 interop, not an installed acquisition or scientific result.

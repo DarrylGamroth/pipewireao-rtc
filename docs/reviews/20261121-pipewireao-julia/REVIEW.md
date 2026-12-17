@@ -1,5 +1,7 @@
 # PipeWireAO.jl and native PipeWireAO ownership
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261121-pipewireao-julia/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 On PipeWireAO.jl 0.9.3 the binding rejected a fixed format accepted by SPA
 and accepted duplicate metadata requirements when given a vector. Both fixes
 and the RTC consumer changes are recorded in the
@@ -362,28 +364,3 @@ bursts of registry events. Measure idle CPU and command completion before
 adopting this change. These sleeps are outside the detector-to-controller path.
 [Session duty cycle](../../../src/media_session/session.jl)
 · [Control transactions](../../../src/media_session/transport.jl)
-
-**Buffer depth follows reader lifetime.** C HEART's GPI2 reconstructor can
-start on a committed prefix of a circular-buffer bucket. The raw detector ring
-also retains frames for a slower telemetry reader. MagAO-X configures its WFS
-camera with one public image slice and separate acquisition buffers. Its
-ImageStreamIO monitor waits on a semaphore and reads the current slice. A
-synchronous PipeWire consumer can hold a dequeued buffer until it returns it.
-These support different requirements for partial frames, loss, history and
-storage reuse. An application can choose two negotiated MemFd buffers for a
-short handoff and give telemetry separate storage.
-[HEART architecture](https://ao4elt6.copl.ulaval.ca/proceedings/401-C2S7-251.pdf)
-· [MagAO-X WFS configuration](https://github.com/magao-x/config/blob/6b408c51a9368efb904e627d9d0610984e6690a5/camwfs.conf#L7-L14)
-· [ImageStreamIO](https://github.com/milk-org/ImageStreamIO)
-· [MagAO-X monitor](https://github.com/magao-x/MagAOX/blob/bd338e263d5b5ffaa4a95e992ea187c3d25d24a1/libMagAOX/app/dev/shmimMonitor.hpp)
-
-The earlier GPI2 two-process MemFd replay at 2 kHz measured 16.691 µs
-queue-to-dequeue and 37.496 µs nominal-release-to-receipt at p99.9 with
-FIFO priority 15. It missed zero of 96,000 measured 500 µs deadlines.
-Ordinary scheduling missed 106 of 96,000. A separate FIFO pool-depth trial
-met all 48,000 deadlines at each of two and eight buffers. The record is in
-RTC commit `c84cee4`, `docs/validation/gpi2-handoff-20261121/README.md`,
-and commit `7e5b7b1`, `docs/reviews/20261121-rtc-transport/BUFFER_OWNERSHIP.md`.
-These measurements cover replay through receipt on the tested host. Hardware
-readout, reconstruction, mirror delivery, CAL2, SPIDERS and performance parity
-with HEART or CACAO need their own end-to-end measurements.

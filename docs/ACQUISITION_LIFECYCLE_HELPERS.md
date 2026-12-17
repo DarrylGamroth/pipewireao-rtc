@@ -106,6 +106,6 @@ service fast path each measure zero Julia heap bytes. Run it with:
 taskset -c 15 julia --project=. -e 'using PipeWireAORTC; include("test/native_acquisition_lifecycle_client.jl")'
 ```
 
-The fixture has no scientific acquisition, HEART process or installed
+The fixture has no scientific acquisition or installed
 deployment. It does not establish restoration safety, scientific equivalence
 or inclusive allocation behavior of an integrated owner.

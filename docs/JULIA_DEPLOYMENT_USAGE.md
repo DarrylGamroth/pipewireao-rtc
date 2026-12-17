@@ -378,7 +378,7 @@ to a fresh destination to select another runtime.
 All campaigns require a sealed scientist-authored complete-frame base package.
 The selected native RTC executable, application modules/scripts and generic
 libwireplumber dependencies must be sealed with the
-scientific assets. HIL and HEART exports select these assets from the installed
+scientific assets. HIL exports select these assets from the installed
 `--pipewire-prefix` by default (`/opt/pipewireao` on this host). Development builds
 can supply both `--wireplumber-build` and `--wireplumber-source`. See the
 [installed runtime](INSTALLED_RUNTIME.md) for build and validation details.
@@ -397,7 +397,7 @@ acquisition; the one-shot admission hook checks their actual placement.
 The preparation helper renders ordinary user service files and an owner target.
 It starts the private core, verifies its socket, then starts the FGN/JFG cohort
 through one target transaction. It performs no frame processing and exits before
-the headless RTC runs. HEART retains its necessary controller-PID launch stage.
+the headless RTC runs.
 See [startup and cleanup](SYSTEMD_SESSION_STARTUP.md) for identity checks and
 ingress-first removal of the generated runtime units.
 
@@ -421,17 +421,6 @@ are diagnostic receipts and never live readiness authority. Delete them only
 after exact process/cgroup cleanup. Functional placement checks do not qualify
 scheduler latency or a host cpuset restriction.
 
-## Qualified scientific dependencies
-
-Scientific source inputs must form a compatible set. The selected CPU HEART
-qualification uses adapter `277d822` and seals the actual supplied AOS and
-PipeWireAO files. It does not infer source equality from a Git revision alone.
-Adapter `39efcf5` requires an AOS graph-calibration boundary absent from the
-selected AOS checkout and fails import before admission. Select compatible
-`--aos-root` and `--adapter-root` inputs when exporting; the
-[migration record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/JULIA_CALIBRATION_MIGRATION_VALIDATION.md) binds the tested
-files and preserves that failed attempt.
-
 ## Failure and scientific boundaries
 
 Requests and captures are correlated by run, serial, probe and exposure identity.
@@ -440,8 +429,7 @@ Known rejections permit bounded restoration; unknown mutation outcomes remain
 held or faulted. Shutdown, release, restoration and owned-process cleanup are
 reported separately. A partial campaign cannot replace active calibration.
 
-HEART uses its unchanged native executable with the SPA stdWfs/stdDM bridge;
-its Julia owner handles placement and public lifecycle commands. Accelerator
+Accelerator
 selection in an HIL export does not establish CUDA or AMDGPU cadence.
 Migration qualification is recorded separately from interaction-matrix
 precision, physical suitability and correction acceptance.

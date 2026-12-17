@@ -103,7 +103,7 @@ SDK preferences or artifact overrides. The existing 45-assertion verifier was
 reused with only the RTC/FilterGraphs expected versions and provenance header
 updated. The exact verification script is retained in the archive below.
 
-The [compressed verification archive](verification.log.gz) preserves commands,
+The [compressed verification archive](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/filtergraphs-010-20261107/verification.log.gz) preserves commands,
 setup/verification scripts and raw pass/failure logs captured from
 `/tmp/rtc-fg010-*-20261107.*`. It includes the failed original selector, its
 0.9 baseline reproduction and the successful rerun. The registered runtime

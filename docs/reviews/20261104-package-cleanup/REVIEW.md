@@ -1,5 +1,7 @@
 # Julia package cleanup review — 2026-11-04
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261104-package-cleanup/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 ## Scope and source
 
 Source: `4658e7f676c538df01c919b4902c9df25a63a105`, `main`, three
@@ -175,7 +177,6 @@ interfaces. Filename inspection separately found 436 paths containing `native`:
 | The 19 retired public Julia module names | No remaining production declarations or uses | Completed |
 | Top-level Julia tests | 32 filenames retain `native_` or `test_native_`; several test module names do too | Rename using the existing component names, and update maintained includes/selectors |
 | Production module aliases | `CalibrationAcquisition.Native`, `CalibrationCLI.Native`, and extension-local `Native` still alias canonical modules | Remove redundant transport aliases or use their actual component roles |
-| Exported protocol classifiers | `native_bootstrap`, `native_heart`, `native_source`, `native_acquisition` in deployment configuration | Remaining rename candidates; select names from their protocol/capability semantics before implementation |
 | Private implementation types | `NativeRecoveryTransport` and `NativeInputs` | Review candidates; the former is an actual transport boundary, so a mechanical prefix deletion is not justified |
 | Top-level documentation | 62 filenames contain `native`, including current guides and historical reviews/designs | Current navigation needs a naming decision; preserve historical provenance and recorded command paths |
 | Test records and dated validation paths | 95 test-data paths and 246 validation paths contain `native` | Preserve records, formats and generated provenance; change their authoring/generation path before any migration |

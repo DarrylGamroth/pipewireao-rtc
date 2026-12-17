@@ -210,8 +210,8 @@ passed. Cargo reports an existing future compatibility warning in dependency
 ## Julia action server and client integration
 
 The integration baseline is commit `eb9d738` on 2026-10-06, including the
-reviewed codecs and phase D acquisition owners. Its selected source owners are
-`calibration_owner.jl` and `heart_calibration_owner.jl`.
+reviewed codecs and phase D acquisition owners. The Julia source owner is
+`calibration_owner.jl`.
 
 | RTC-ARCH-024 / RTC-DEV-030 obligation | Allocation and current evidence | State |
 | --- | --- | --- |
@@ -282,38 +282,11 @@ the Core remains usable. Publication failure is retained with the primary
 failure. A transport exception after Release does not create an SCI fault or
 publish lifecycle Fault.
 
-### Reproducible software verification
+### Software verification
 
-Use Julia 1.12.7 on CPU 15 with the already installed HIL project and source
-SDK; no dependency installation is needed:
-
-```sh
-PIPEWIREAO_TEST_SDK=/home/dgamroth/workspaces/codex/pipewire/PipeWireAO.jl \
-  taskset -c 15 julia --startup-file=no \
-  --project=/home/dgamroth/.cache/rtc-heart-native-20261006/classic-fgn-cpu-base/hil \
-  deployment/hil/test_native_calibration_actions.jl
-
-taskset -c 15 julia --startup-file=no --project=deployment/julia \
-  -e 'include("deployment/julia/test/test_native_calibration_action_client.jl"); include("deployment/julia/test/test_campaigns.jl"); include("deployment/julia/test/test_heart_calibration_export.jl")'
-```
-
-The native fixture starts only disposable private PipeWire cores and synthetic
-acquisition sessions. It checks owner PID/incarnation mismatch, full UInt64
-run/serial, Hold/Adopt/Settle/Collect/Restore/Release, exact native reply capacity,
-controller fencing, paused admission, held disconnect, immutable Capture,
-malformed POD rejection, action ingress revocation and post-Release transport
-abort, logical instrument dimensions, and long-effect inactivity. It reuses the existing server's development regressions. Run these cold
-fixtures serially on CPU 15: legacy 500 ms socket fixtures can expire under
-overlapping compilation. This software evidence does not qualify science
-cores, classic or Copper live acquisition, GPU, hardware or real-time latency.
-
-Observed on branch `work/native-calibration-actions-20261006`, Linux x86_64,
-Julia 1.12.7, CPU 15: the prepared HIL project's SDK connected suite passed
-646/646 assertions (539 existing
-SCI/server regressions and 107 native integration assertions). The focused SDK
-run passed 47 client, 66 campaign and 106 HEART export assertions, 219/219 total.
-`git diff --check` passed. These results do not close issue #7 or promote an
-installed scientific capability claim.
+Use the current [package tests](../AGENTS.md#local-checks) and CPU acquisition
+checks for the supported native action endpoints. Earlier suite results are
+limited to the source revisions on which they ran.
 
 Independent review NCAE-001 demonstrated a foreign controller's removal before
 take incorrectly faulting an already held bound run at baseline `323f767`

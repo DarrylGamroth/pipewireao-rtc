@@ -71,9 +71,7 @@ connection. The launch receipt goes in the unit's stable runtime directory.
 
 For a managed source, MediaSession starts the private core, confirms its
 socket and retains its identity. It starts the remaining held owners through
-one systemd target. HEART profiles require the actual HEART owner PID in the
-source command, so MediaSession starts and retains that owner first. The
-target preserves independently supervised services. A mixed deployment may
+one systemd target. The target preserves independently supervised services. A mixed deployment may
 attach to an independent provider and still start an invocation-owned
 controller cohort. With a managed cohort, the RTC applies declared
 session-only environment settings after starting the owners and re-executes
@@ -392,5 +390,5 @@ Existing installed units use the shutdown hooks from their pinned RTC.
    independent review of ordering and uncertainty handling.
 
 These are deployment checks. They do not upgrade previous numerical, timing,
-hardware, Classic, row-block or HEART qualification claims. Validation evidence
+hardware, Classic or row-block qualification claims. Validation evidence
 is recorded separately after execution.

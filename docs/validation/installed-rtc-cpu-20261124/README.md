@@ -142,7 +142,7 @@ belong to each activation.
 
 The archive contains the process counters, symbol samples, phase trace,
 render selector, package inputs and focused test output.
-[Startup CPU receipts](startup-cpu-receipts.tar.gz)
+[Startup CPU receipts](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/installed-rtc-cpu-20261124/startup-cpu-receipts.tar.gz)
 
 ## Installed restart comparison
 

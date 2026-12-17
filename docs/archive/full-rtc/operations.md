@@ -920,9 +920,7 @@ observations. The
 defines those stages and prohibits treating API acceptance as measured
 physical effect.
 
-HEART's block lifecycle is a useful model for system coordination, but
-PipeWireAO should not require every pure Calculon algorithm to implement that
-state machine. Device and service nodes own meaningful local lifecycle;
+Pure Calculon algorithms need no system coordination state machine. Device and service nodes own meaningful local lifecycle;
 scientific filter instances follow graph construction, activation, reset, and
 cleanup. The RTC application aggregates those observations into the instrument
 state and keeps lifecycle machinery out of scientist code.

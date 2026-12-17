@@ -1,10 +1,6 @@
 # Independent REVOLT Julia package — 2026-10-08
 
-Baseline: shared root-layout commit `3101c5a`, on
-`codex/julia-package-root-20261008`. Instrument destination: independent sibling
-`REVOLTRTC.jl`, branch `codex/revolt-package-split-20261008`. The source extraction
-preserves the shared package name and UUID. REVOLT owns its graphs, HIL resources,
-recipes, HEART adapters and scientific environments; it has no GUI dependency.
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/julia-instrument-split-20261008/README.md) preserves the full context and the original scope of each measurement.
 
 ## Implemented boundary
 
@@ -39,10 +35,5 @@ the final rerun distinguish those fixes from successful direct execution.
 Expected caught diagnostics for non-Git provenance and duplicate YAML keys remain
 in the software logs. They do not constitute live session failures.
 
-No services were started, old sealed SDKs modified or scientific matrices
-regenerated in this split. HEART source is unchanged. Existing scientific
-acceptance failures remain. Live installed session/calibration, steady-state
-allocation, timing and hardware qualification are separate outstanding gates.
-
-See [review dispositions](REVIEW.md) and [byte-preservation receipt](receipt.json).
+See [review dispositions](REVIEW.md) and [byte-preservation receipt](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/julia-instrument-split-20261008/receipt.json).
 Current delivery status belongs to [the roadmap](../../roadmap.md#current-work).

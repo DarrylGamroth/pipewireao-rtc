@@ -1,5 +1,7 @@
 # Hidden-mode controller preparation transfer
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/hidden-mode-transfer-20261113/README.md) preserves the full context and the original scope of each measurement.
+
 The shared instrument tools at `a4f81a1` own the offline hidden-mode controller
 preparation through `tools/prepare-hidden-controller.jl`. They use
 AdaptiveOpticsCalibration for the numerical reduction and the existing RTC
@@ -23,10 +25,3 @@ The result retained rank 1445 and selected 64 hidden modes. The reconstructor
 relative error was zero, the idempotence residual was
 `1.5722545459025379e-6`, and the discarded measurement relative response was
 `0.003603506212751827`.
-
-The shared hidden-mode selector passed 65 assertions. The GPI2 graph selector
-passed 27 assertions across the integrator and hidden-mode profiles. In a
-disposable copy of the authored GPI2 configuration, the shared controller
-launcher regenerated the declared `rtc/heart` output. RTC exported the profile
-and its typed FITS bindings loaded. The modified RTC checkout passed the core
-suite. These checks cover offline CPU preparation and export.

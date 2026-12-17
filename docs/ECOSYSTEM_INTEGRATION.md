@@ -61,7 +61,7 @@ PipeWire schedules the published nodes. FGN or JFG schedules its own internal
 graph and manages its prepared workspaces and workers. WirePlumber does not
 execute the reconstructor or assign individual MVM shards.
 
-Instrument-facing terminology comes from the relevant REVOLT/HEART or GPI 2.0
+Instrument-facing terminology comes from the relevant REVOLT or GPI 2.0
 definitions, including the quantity, units and mirror identity. Applications
 publish those labels through the existing metadata surfaces; the GUI does not
 translate instruments through hard-coded handlers. A generic internal algorithm
@@ -470,7 +470,7 @@ Separate owner service supervision remains pending. The
    deployment parity. Process restart alone never authorizes acquisition.
 4. Remove redundant supervision and registry/link code after the respective
    parity gates. Keep scientific packages, graph configurations and native
-   controls intact. Leave the desktop session and unchanged HEART untouched.
+   controls intact. Leave the desktop session untouched.
 
 No new graph language, private command bus or frame scheduler is selected by
 this responsibility split. General multiple-endpoint AOS and timing qualification

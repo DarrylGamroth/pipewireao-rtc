@@ -11,8 +11,8 @@ Fresh evidence: `/home/dgamroth/.cache/rtc-sustained-hil-20261004`.
 Qualify Classic and then Copper with the accepted measured AOS calibrations,
 complete-frame FGN and JFG, and CUDA simulation on RTX 3080. Refresh transport
 packages to released PipeWireAO 0.6.14 and PipeWireAO_jll 1.7.0+19 without changing
-scientific graphs, maps, inverses, gains, detector model or model period. HEART
-is unchanged. This increment is non-actuating simulation under RTC-ARCH-021;
+scientific graphs, maps, inverses, gains, detector model or model period.
+This increment is non-actuating simulation under RTC-ARCH-021;
 it does not select physical deployment or host policy changes.
 
 Retain the historical finite evidence. Fresh deployment must verify its own

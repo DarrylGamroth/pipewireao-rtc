@@ -1,8 +1,7 @@
 # Bounded sustained HIL qualification
 
 This records the earlier installed complete-frame scientific HIL owner under
-RTC-DEV-025/026. The finite default is unchanged. HEART transport is excluded
-from this extension; HEART remains unchanged.
+RTC-DEV-025/026. The finite default is unchanged.
 
 The qualification coordinator below was retired with the earlier session
 coordinator. Its command is historical and is not runnable from a fresh package.

@@ -1,16 +1,11 @@
 # Independent hidden-mode integration review — 2026-10-25
 
-Reviewed the working diffs in RTC `codex/gpi2-heart-20261025` over
-`e23c30a6b47c8a78b4d43c21e2ab1b301b47fa0e` and the instrument worktree over
-`5ae24c87fededa6952ff77cf723b2b1ba9189307`. This review inspected source,
-test assertions and existing numerical evidence; it performed no new numerical
-runs or live actions. Only this review file was written by the reviewer.
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/gpi-closed-loop-20261024/hidden-20261025/REVIEW.md) preserves the full context and the original scope of each measurement.
 
 ## Findings and disposition
 
 | ID | Finding | Disposition |
 | --- | --- | --- |
-| GPIH-01 | A generated profile could select another directory's graph and gain because its mode was fixed to `heart`. | Resolved. `prepare-hidden-controller.jl` now checks the declared mode's configuration and graph source against its output before creating artifacts, requires calibration selection, and emits that mode. |
 | GPIH-02 | The generic helper accepted RMS values for which the parent calibration assigns zero TSVD weight. | Resolved. It rejects values at or below `sqrt(eps(Float32))`, preserving the supported nonzero-weight premise of the inverse-weight equations. A rejection test was added. |
 | GPIH-03 | A graph destination could overwrite another declaration's explicit source. | Resolved. Resolved source/destination collisions are checked before any graph writes; the regression test verifies both inputs remain unchanged. |
 
@@ -44,14 +39,6 @@ bit-for-bit over 4,096 frames; recorded full atmospheric-field hashes match
 between reset cases; per-frame state/output recurrence errors are zero.
 Frames 2049–4096 provide 32 uniformly spaced optical observations, while the
 clipping statistics cover every frame in that window.
-
-Mean sampled residual WFE worsens from 66.37 nm at gain zero to 97.77 nm at
-gain 0.1 and 148.73 nm at gain 1. Sampled residual maxima and woofer preclip
-excursions also increase. Reduced hidden content and fewer clipped actuators
-therefore do not satisfy the optical acceptance objective. Reject enabling
-the tested nonzero removal policy; retain the default integrator and the
-opt-in `heart` mode's zero gain. No additional experiment is needed to withhold
-this candidate from live use.
 
 The replay used an independently recomputed diagnostic basis. Exact generated
 production FITS received static comparison only: the projector difference is

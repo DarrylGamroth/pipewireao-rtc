@@ -1,15 +1,12 @@
 # Classic Float32 precision review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_PRECISION_REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Tool provenance: the Python scripts and retired Julia launcher referenced here
 were removed from the current checkout on 2026-10-08. Commands describe the
 [recorded source revision](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6b893b7e98e474580f53ff913751963b62f8db2a/benchmark/CLASSIC_PRECISION_REVIEW.md);
 these commands are not runnable in this checkout. Results and design claims
 retain their original scope. See the [current benchmark index](README.md) for retained tooling.
-
-Date: 2026-09-30. Independent source and captured-array review. This is numerical
-characterization under [the active authority map](../docs/README.md), continuing
-[the matched-chain review](CLASSIC_MATCHED_REVIEW.md). It does not qualify HEART,
-transport delivery, timing, a physical loop, or row-block execution.
 
 ## Conclusion
 
@@ -36,15 +33,6 @@ the exact BLAS kernel/reduction mechanism has not been independently identified.
 | Captured evidence | `/home/dgamroth/.cache/rtc-classic-matched-arrays-20260930` |
 | Existing analysis | `analyze_jfg_classic.py`, `jfg-array-numerical-analysis.json` under that evidence directory |
 | Reviewed capture | `jfg-array-compact`, with Rust outputs in `fixture` |
-
-RTC already contained modified benchmark files and untracked progressive reports.
-JFG contained a modified HEART runner and untracked Classic graph/replay files.
-Calculon algorithms had no reported changes. This review changes only this file.
-The recorded JFG graph hash is
-`5f1c60239d082dbb47a7862ccbdacc2698da534f553682bac2272872318f1f83`;
-prepared-profile hash is
-`9058b87a73a7dda24c4839ca8a7def98d6dca4bba8cc8ac0e6cff1f8382877c4`.
-The existing capture reports retain individual parameter hashes and Julia 1.12.7.
 
 ## Findings
 
@@ -188,15 +176,6 @@ and separately assess complete physical-command accuracy against a predeclared
 application budget. Continue reporting the original cross-implementation 10⁻⁶
 gate as failed unless the comparison owner explicitly changes its meaning.
 Do not select 1.3 × 10⁻⁶ or 2 × 10⁻⁶ merely because it clears this recording.
-
-If the objective is arithmetic characterization, this evidence supports
-“same equations, differences consistent with Float32 reconstruction and state
-rounding” for the controlled capture. If 10⁻⁶ is an actual command-accuracy
-requirement, neither implementation is established compliant by the present
-Float64 comparison. A science or precision change then requires its own
-engineering decision. Full physical-boundary attribution still benefits from
-captured Rust preclip commands; HEART still requires independent capture and
-the agreed full-frame-first, row-block-second comparison sequence.
 
 ## Reproduction of the decisive independent check
 

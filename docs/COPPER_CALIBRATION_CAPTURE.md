@@ -7,7 +7,7 @@ This increment begins in the clean `work/copper-calibration-capture-20261003`
 worktree and extends RTC-ARCH-023 / RTC-DEV-029's capture endpoint to Copper.
 It preserves the normal noisy detector, four-pupil pixel representation,
 absolute physical commands, completion association and ordinary graph owners.
-HEART, plant registration, controller coefficients and detector settings are
+Plant registration, controller coefficients and detector settings are
 unchanged. Capture support does not establish a new operational Copper matrix.
 
 ## Declared payload and settling
@@ -138,5 +138,5 @@ The [independent review](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a
 package descriptors, failures, tests, receipts, all captured payloads and paired
 analysis. The complete Copper calibration campaign, 277→253 controller map,
 reference-centering contract, measured inverse acceptance and correction remain
-open. Unchanged HEART and accelerator acquisition also remain unqualified by
+open. Accelerator acquisition also remains unqualified by
 this CPU increment.

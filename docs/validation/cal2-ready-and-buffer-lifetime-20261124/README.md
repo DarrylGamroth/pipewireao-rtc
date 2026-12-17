@@ -129,7 +129,7 @@ were queued and observed at the camera tap, including LLOWFS 24–29 and SCC 5
 after Quit. The producer temporarily encountered a busy LLOWFS buffer twice.
 Its event-driven retry queued the frames 73.224 ms and 0.048 ms later.
 The persistent failure recorded in the earlier multi-activation experiment
-did not recur in this single stock activation. [Stock CAL2 observations](ordinary-cal2-stock.tar.gz)
+did not recur in this single stock activation. [Stock CAL2 observations](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/cal2-ready-and-buffer-lifetime-20261124/ordinary-cal2-stock.tar.gz)
 
 With the same baseline RTC and the single fixed queue module, CAL2 reached
 held Ready in 10.241 s. On ordinary native Quit the core recorded LLOWFS
@@ -145,7 +145,7 @@ after Quit. The first open-loop LLOWFS measurement took 30.600 s from
 Start acknowledgement. Both the released-queue and fixed-queue starts
 used the same 32 s wall-clock pupil pacing. These starts establish the
 capture-loan behavior, not the speedup from the RTC package image.
-[Fixed queue CAL2 observations](ordinary-cal2-narrow.tar.gz)
+[Fixed queue CAL2 observations](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/cal2-ready-and-buffer-lifetime-20261124/ordinary-cal2-narrow.tar.gz)
 
 ### Matched RTC process starts
 
@@ -240,7 +240,7 @@ from `8434b55078e0`, SHA256
 `5163978b5eb04cac9e01b89c61c01d9b64a36c76eb63f2a233933df9cd578688`.
 The rest of the native libraries were the stock artifacts. Shipping the
 change to existing instruments requires a new queue JLL and an updated
-application pin. [Sealed restart receipts](sealed-restart-receipts.tar.gz)
+application pin. [Sealed restart receipts](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/cal2-ready-and-buffer-lifetime-20261124/sealed-restart-receipts.tar.gz)
 
 ## Package regression checks
 
@@ -296,10 +296,7 @@ current Julia package alone took 1.105–1.225 s in a fresh process with the
 filesystem cache warm. An application-specific system image could reduce
 that floor. A native implementation of the same MediaSession admission
 contract is another measurable option that leaves the independent Julia
-science graphs and PipeWire transport in place. The historical HEART
-117–169 ms Ready acknowledgement used a small fixture, a different timing
-origin and had no WFS frames yet. It does not establish a like-for-like
-CAL2 target. [Timing scope of the HEART comparison](../independent-source-20261123/startup.md)
+science graphs and PipeWire transport in place.
 
 [MediaSession Link creation](../../../src/media_session/objects.jl) ·
 [Effect waiting](../../../src/media_session/transport.jl) ·

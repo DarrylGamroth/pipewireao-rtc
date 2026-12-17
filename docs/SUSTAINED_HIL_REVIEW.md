@@ -12,7 +12,7 @@ no production changes and launched no PipeWire, simulator or GPU workload.
 
 The authority is RTC-ARCH-021 and RTC-DEV-024 through RTC-DEV-027 in
 [architecture](architecture.md) and [operations](operations.md). The selected
-work is described in the [sustained plan](SUSTAINED_HIL_PLAN.md). HEART and host
+work is described in the [sustained plan](SUSTAINED_HIL_PLAN.md). Host
 policy changes are outside this review's implementation scope.
 
 ## Evidence and conclusion
@@ -1080,7 +1080,7 @@ claim. The newer zero-byte continuous records are completion-driven observations
 in their stated configuration. Paced shared-host measurements retain their
 observed missed periods and over-budget exchanges. Scope excludes isolated
 maximum-rate claims, measured HIP zero allocation, zero allocation under untested
-CUDA synchronization preferences, HEART changes, host tuning, physical-device
+CUDA synchronization preferences, host tuning, physical-device
 acceptance and hard real-time qualification. Stream/Captured differences remain
 numerical characterization without an invented acceptance tolerance.
 

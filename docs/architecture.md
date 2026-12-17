@@ -479,9 +479,7 @@ introduces another graph executor or private transport.
 The deprecated product name is not part of the RTC domain model. Runner-local
 configuration uses `pipewireao.fgn-native`, and implementation types use FGN
 terminology. Scientific schema identifiers now use the shared typed catalog
-described below. Frozen validation records and externally owned HEART contracts
-retain their original identifiers; legacy Rust artifact paths remain historical
-package boundaries.
+described below. Frozen records retain their original identifiers in Git.
 
 ## Scientist boundary
 
@@ -750,25 +748,9 @@ instrument influence models and hybrid calibration do not imply scientific
 closed-loop convergence; that needs a separately validated interaction
 calibration and plant oracle.
 
-## HEART simulation bridge
+## Retired deployment decision
 
-This is decision **RTC-ARCH-022**: compose an unchanged external HEART RTC
-with the installed AOS plant through the maintained SPA Standard WFS sink and
-Standard DM source. An explicit `external-rtc` session owns only the PipeWire
-links between external simulation and bridge endpoints. It has no FGN/JFG
-processing graph or scientific substitute for HEART. The private core owns the
-SPA bridge nodes; a supervised application owns HEART's native process and
-control client. Simulation algorithms and GPU execution remain outside native
-callbacks. The initial profile is non-actuating and finite, completion-paced.
-
-HEART retains its ordinary progressive stdWfs receiver. The SPA sink packetizes
-complete simulated ADC frames; optional packet pacing models transport readout,
-not progressive optical detector generation. Received DM arrays require an
-explicit actuator-order and OPD/displacement convention. Wire micrometres are
-converted once by the SPA source; the simulation boundary receives metres.
-HEART calibration offsets come from the simulated plant under RTC-DEV-027.
-Measured matrices remain hybrid calibration. Configuration preparation and
-external lifecycle integration do not authorize changes to HEART source.
+**RTC-ARCH-022** is retired. Its identifier remains reserved.
 
 ## Instrument calibration through deployed endpoints
 
@@ -838,9 +820,8 @@ are excluded from this session. This establishes integration hold by topology
 without changing controller coefficients or adding a scientific algorithm.
 
 The complete-frame topology also declares a raw acquisition observer link
-between the external simulated detector source and an external collector. This
-extends RTC-DEV-028's former restriction of direct source-to-sink links to
-`external-rtc`: complete-frame links between two application-owned external
+between the external simulated detector source and an external collector. Under
+RTC-DEV-029, complete-frame links between two application-owned external
 endpoints are admitted alongside the required processing graphs. All existing
 port compatibility, rate, group, passive-link and producer checks still apply.
 Factory-owned direct links and row-block admission retain their restrictions.
@@ -893,7 +874,7 @@ the simulator's correlated adoption before generating exposures. Probe tokens
 advance independently of exposure identities. Publication of a detector buffer
 does not establish WFS completion: the owner must consume all required WFS
 outputs, including validity where provided, before acknowledging that exposure
-and admitting another. HEART uses the SPA stdWfs/stdDM UDP bridge; FGN/JFG use
+and admitting another. FGN and JFG use
 native PipeWire ndarray ports. The RTC lifecycle owner executes neither WFS
 processing nor detector simulation.
 
@@ -901,9 +882,8 @@ processing nor detector simulation.
 
 This is decision **RTC-ARCH-024**: replace local live JSON requests and replies
 with standard PipeWire Node parameters and events on the existing private core.
-This applies to supervisor/operator control, the Rust lifecycle runner,
-calibration and correction owners, the calibration action endpoint, and the
-supervised HEART wrapper. The completed simulator source path retains its
+This applies to operator control, MediaSession, calibration and correction
+owners and the calibration action endpoint. The completed simulator source path retains its
 prepared native SPA run/reset/query contract. Persisted configuration, recipes,
 immutable captures and reports retain their current formats.
 

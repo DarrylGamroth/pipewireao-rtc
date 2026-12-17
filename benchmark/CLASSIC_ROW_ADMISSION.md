@@ -1,5 +1,7 @@
 # Classic row admission: one retained terminal buffer
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_ROW_ADMISSION.md) preserves the full context and the original scope of each measurement.
+
 Tool provenance: the Python scripts and retired Julia launcher referenced here
 were removed from the current checkout on 2026-10-08. Commands describe the
 [recorded source revision](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6b893b7e98e474580f53ff913751963b62f8db2a/benchmark/CLASSIC_ROW_ADMISSION.md);
@@ -42,7 +44,7 @@ packets. The run and physical qualification remain **false**:
   frame. The diagnostic does not convert failed wire delivery into a pass.
 
 Machine-readable evidence is
-[data/classic_row_admission_20260930.json](data/classic_row_admission_20260930.json).
+[data/classic_row_admission_20260930.json](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/classic_row_admission_20260930.json).
 It includes exact integer timestamps, per-frame callback durations, original
 errors, provenance, input hashes and the counterfactual pool arithmetic.
 
@@ -164,12 +166,6 @@ time and whose source lifecycle is serialized.
 
 ## Bounded headroom option
 
-The source proof is `spa/plugins/heart/source.c` at revision
-`83e3c7bfdd93ceaf0e8898ba7be2ebde1bb64f4d`: `reserve_row_frame` at line 1117,
-`port_reuse_buffer` at 1053, `release_ready` at 1230, and `socket_ready` at 1421.
-Reservation always obtains the complete next frame and drops it if insufficient
-slots are available. All outstanding slots count, whether queued or published.
-
 For the same observed one-slot state, a total of 33 buffers would provide the
 32 free slots needed at this instant. A two-extra-slot policy means **34 total
 buffers**, not two complete frames:
@@ -197,14 +193,6 @@ production code was changed here.
 
 ## Provenance and reproduction
 
-The fresh O3 diagnostic DSO has SHA-256
-`080a8e7db589fa2e191ba6319c75496684070c6035bd8756aaa88f554e0e70a6`.
-The build record is `~/.cache/classic-heart-diagnostic-build-20260930.json`.
-The analyzer checks its clean before/after source revision and source hash,
-DSO identity, native library identity, trace completeness and cross-layer
-frame/offset/ownership order. Full input hashes are in the evidence JSON.
-The failed reports and raw traces remain untouched.
-
 From the RTC repository root, reproduce the bounded offline analysis with:
 
 ```sh
@@ -218,11 +206,6 @@ observed identities and lifecycle invariants; no production test or live
 experiment is represented as having been performed by this analysis.
 
 ## Reviewed remediation and saved successful check
-
-The source fixes are isolated in the dedicated HEART worktree
-`pipewireao-spa-plugin-heart-row-admission`, branch
-`codex/classic-row-admission`, based on clean `83e3c7bf`. Main and `/opt`
-remain unchanged. Two separate commits implement the reviewed changes:
 
 - `9f3c321`: after a newly published `HAVE_DATA`, leave the nonblocking socket
   receive loop and issue the existing single ready notification. The unchanged
@@ -283,7 +266,7 @@ Julia default threads are pinned to 2/6. The source command records CPU 12.
 Across all 63 successful first-row publications, P→N is median 0.060 µs,
 nearest-rank p95 0.130 µs and maximum 0.270 µs. Across all 2,016 rows, it is
 median 0.060 µs, p95 0.110 µs and maximum 1.172 µs. Per-frame values are retained
-in [data/classic_row_admission_fixed_20260930.json](data/classic_row_admission_fixed_20260930.json).
+in [data/classic_row_admission_fixed_20260930.json](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/classic_row_admission_fixed_20260930.json).
 These are same-host monotonic observation intervals around instrumented code;
 they include scheduling and are not a normal latency baseline.
 

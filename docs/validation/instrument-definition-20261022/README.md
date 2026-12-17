@@ -1,5 +1,7 @@
 # Classic shared instrument definition — CPU software validation
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/instrument-definition-20261022/README.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-10-22. This gate concerns scientific metadata, RTC publication and
 GUI resolution. It does not qualify hardware, calibrated mirror registration,
 physical stroke, wall cadence or latency. The provisional Gaussian mirror,
@@ -71,11 +73,6 @@ Host preparation logs and scripts are retained under
 The [independent review](../../reviews/20261022-instrument-definition/REVIEW.md)
 records three corrected configuration defects and the boundary analysis.
 ## Installed offline and live closure
-
-The final application commit is `958f11199e05a84e1dbd39bb8367f924781eb25c`.
-Pinned offline preparation passes **79 assertions** and the unchanged actuator
-completion/HEART checks pass **60 assertions**. All 50 sealed assets match.
-The generated public endpoint contains the exact instrument bytes and hash.
 
 The old CPU session `0506e9722c2a` and its GUI were stopped through retained
 identities. Its final receipt records `cleanup_complete=true` and service result

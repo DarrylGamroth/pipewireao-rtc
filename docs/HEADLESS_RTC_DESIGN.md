@@ -104,28 +104,6 @@ policy; disabling a device after integration would allow hidden state buildup.
 Separate clear/flat operations, bumpless transfer and device fault policies are
 not delivered by the Boolean hold/resume contract.
 
-The inspected HEART core revision `02c85a6490f33b057f1d0410a6c9db1564ae57b0`
-and GPI source revision `973b20af778949e62bd048c219cb872e8bb09d2b` establish:
-
-- `hrtBlock.c` permits READY → RUNNING → CORRECTING → RUNNING. GPI calls
-  `scaoTemplate_main`, which installs the legacy template command handler.
-- In `hrtTemplateCmds.c`, `CORRECT` selects configured WFS/DM/TT masks;
-  `LOOP_HO` and `LOOP_LO` accept subsets and preserve the other WFS path.
-  Closure requires a WFS and at least one DM or TT output. `LOOP_OPEN` sends RUN.
-- CLWC applies pending PDM and TT enables at frame boundaries and gates their
-  output triggers independently. CORRECTING therefore does not inherently mean
-  every device is enabled. There is no prescribed stage → woofer → tweeter
-  sequence, and selected correctors receive vectors rather than sequential
-  actuator enables.
-- CLWC normally clears its VDM integrator on entry to CORRECTING unless
-  `enableNotClearingIntg` is set. Its exit callback is a no-op; this does not
-  establish automatic flattening on opening. TFC has no enter/exit-CORRECTING
-  callbacks, so automatic temporal-filter reset is not demonstrated.
-- The newer `hrtApi_LOOP.yaml` describes richer RUNNING/CONTROLLING/CORRECTING
-  and reset behavior. Its inspected C handler maps both nonzero states to
-  legacy CORRECT and does not read the reset argument. Those documented
-  semantics must not be copied as if fully implemented.
-
 CACAO's [modal filter implementation](https://github.com/cacao-org/cacao/blob/dev/AOloopControl/modalfilter.c)
 separates `loopON` (opening freezes correction), `loopZERO` (explicitly clears
 and publishes correction), gain and a finite step count. The local comparison

@@ -388,9 +388,8 @@ retired: the GUI owns its native Rust client, and calibration driving uses the
 shared Julia implementation. Existing sealed SDKs retain their original files
 and launchers. Current instrument definitions are in the
 [instrument repository](../../adaptive-optics-simulations/README.md), with reusable
-preparation and deployment in this package. Dated REVOLTRTC/Copper/HEART guides
-preserve historical procedures and evidence; they do not establish qualification
-of those instruments on the current shared path.
+preparation and deployment in this package. Dated guides preserve historical procedures.
+Current qualification requires evidence from the shared runtime.
 
 ## Qualification scope
 

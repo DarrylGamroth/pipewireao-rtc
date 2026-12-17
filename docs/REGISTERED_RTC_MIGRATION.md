@@ -86,8 +86,7 @@ Classic boundary is 352 × 352 pixels with 277 commands; Copper is 64 × 64 with
 97 woofer, 2,304 tweeter, then two tip/tilt OPD-ramp coefficients. GPI's default
 wire pixels are input electrons, not raw ADC codes; U16 requires an explicit
 ADU calibration. Its wire commands are µm OPD and the adapter converts them to
-metre OPD. It must not inherit REVOLT's 277-command graph or HEART's 1,810-mode
-interface. Use each prepared instrument's `pipewire_configuration` to obtain
+metre OPD. Use each prepared instrument's `pipewire_configuration` to obtain
 its actual wire contract, including the selected detector encoding.
 
 ### Ports, properties and simulator panels

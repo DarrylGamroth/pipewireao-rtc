@@ -102,8 +102,7 @@ Raw exposures and their deployed slopes, flux, validity, manifests, and hashes
 remain in the stage evidence directories for review. These files are
 candidate-only outputs. Completion does not establish measurement precision,
 linearity, observability, a qualified reconstructor, closed-loop correction,
-GPU behavior, or cadence/rate acceptance. The campaign changes no HEART source
-or operational configuration. It also makes no claim that qualification
+GPU behavior, or cadence/rate acceptance. The campaign makes no claim that qualification
 frames from separate FGN and JFG runs will be bit-identical.
 
 The former Python entrypoint remains a development reference. Historical

@@ -32,7 +32,7 @@ command semantics remain in their current packages.
 ### Julia cold lifecycle endpoints
 
 Recommend one **inactive Filter with no ports or process callback** for each
-existing supervisor, Rust runner, or HEART wrapper that currently lacks a
+existing supervisor or runner that currently lacks a
 control node. It is owned by that existing process/dispatcher, not a new lifecycle
 owner. No data links, driver flags, timers driving science, dummy frame ports or
 processing graph are required.
@@ -64,7 +64,7 @@ qualification.
 
 Filter caveat: the Julia global callback at `src/filter.jl:235` copies parameter
 PODs, and `update_params!` builds arrays. These are permitted on cold supervisor,
-runner and HEART lifecycle RPC paths. **Do not attach this allocating mechanism
+and runner lifecycle RPC paths. **Do not attach this allocating mechanism
 to the measured scientific source control path.** That path already has
 `Stream(...; param_buffer=PodBuffer(...), on_param_changed, on_param_overflow)`,
 prepared `PropsBuffer`/native run/reset buffers, and
@@ -96,8 +96,8 @@ bound using safe owned data, rather than capturing thread-local Runner state.
 
 ## 2. Ownership and causal completion contract
 
-The following are required field semantics for new supervisor/runner/calibration/
-wrapper schemas. The [fixed header contract](CONTROL_ENVELOPE.md) defines the common
+The following field semantics apply to supervisor, runner and calibration
+schemas. The [fixed header contract](CONTROL_ENVELOPE.md) defines the common
 namespace, exact scalar types and unsigned bit-pattern representation.
 Owner-specific operation enums and payload schemas remain separate reviewed
 contracts; they are not inferred from diagnostic operation IDs.
@@ -168,8 +168,6 @@ Completion means the same thing as today's owner result:
   group/property/parameter results retain requested/submitted/active distinctions.
 - Source pause: outstanding command adopted, cursor frozen; no artificial partial
   report requirement. Reset: reset actually completed and generation/cursor truthful.
-- HEART wrapper reset: old child stopped and replacement prepared/placement checked;
-  child generation increments. Never represent node set_param return as child restart.
 - Calibration: adopted/settled/collected/restored evidence comes from the existing
   AcquisitionSession/CalibrationServer effect boundary, with exact exposure identity.
   Release requires restoration; unknown client outcome does not release held authority.
@@ -265,7 +263,7 @@ and mean payloads above and should not delay their migration.
 
 No new frame-rate callback, per-frame serialization, allocation, report polling or
 extra scientific transport is added. Scientific calibration exposure acquisition
-continues through the current typed AcquisitionSession/HEART bridge. Cold action
+continues through the current typed AcquisitionSession interface. Cold action
 encoding is separate from any steady-state frame allocation contract; when controls
 are inside an inclusive owner gate, retain the existing prepared source codec and
 include their actual costs in that gate.
@@ -276,17 +274,16 @@ include their actual costs in that gate.
 | --- | --- | --- |
 | A. Transport proof + shared envelope | Implemented Julia/Rust fixed-header codecs and diagnostic endpoint use PWA public APIs. The common namespace, incarnation, token, result, bounds and UInt64 representation are specified; production operation enums and payloads remain owner contracts. | Diagnostic Julia↔Rust private-core proof passes 42/42: exact endpoint discovery, retained three Props, staged adoption, subscribed completion/query, duplicate and conflicting-identity rejection, unsupported operation and removal; no ports/process callback/links/frames. Codec tests cover malformed envelopes. Remaining gates: busy/stale/queued-expiry behavior, two actual controller connections, registry-bound caller authority and disconnect/inactivity handling; diagnostic finite waits do not prove production owner execution deadlines. |
 | B. Runner deadline prerequisite and endpoint | `src/live.rs`, `src/main.rs`, `src/control.rs`; replace socket ingress/reply with staged native commands while retaining `Runner`, Statig and typed commands. `src/control_socket.rs` removed only after callers migrate. | Fail-before/pass-after bounded sync stall/removal; existing lifecycle/group/property/parameter outcomes and ownership cleanup unchanged; exact run/reset wrappers preserved. |
-| C. Supervisor internal controls and HEART wrapper | `deployment/julia/src/deploy.jl` internal `native_control`, `heart_owner.jl`; simulator `reset_controller!`; HEART exporters. Replace runner socket and HEART reset/status files first; use preparing/ready/admitted native state. | CPU startup held, runner readiness/start, source release, pause/reset/restart, process identity change, failed child restart and finite cleanup. Keep public operator socket temporarily as unmigrated ingress; no hidden native→JSON fallback. |
-| D. Calibration/correction lifecycle controls | `deployment/hil/calibration_owner.jl`, `heart_calibration_owner.jl`, `heart_correction_owner.jl`; `calibration_export.jl` / HEART exporters; reuse source codecs where semantics match. | Native admission/pause/status, unsupported calibration reset, restoration/hold and report cursor; remove file-control override only when each actual owner supports the ad. HEART health authority comes from native wrapper, full status report retained as artifact. |
-| E. Calibration action endpoint and clients | Refactor only framing/dispatch adapter in `calibration_server.jl`; keep `execute!`/`effect!`/AcquisitionSession. Add native `CalibrationEndpoint` implementation in Rust alongside current trait; switch `rtc-calibrate`. Migrate `CalibrationCampaign.Endpoint` and HEART pilot/full-plan callers. | Cross-language exact fields/Float32/UInt64, encoded capacity preflight, Hold→Adopt→Settle→Collect/Capture→Restore→Release, clipping/rejection, causal exposures, artifact commit, deadline/disconnect leaves hold/fault and no retry. |
-| F. Public operator and final live-file removal | `deploy.jl:control/serve_control/coordinate`, Rust CLI `main.rs:run_client`, CLI/install/export contracts; startup readiness/state polling helpers and docs. | One ordinary private-core deployment path serves native operator controls, native runner, native source/calibration/wrapper, including startup/cleanup. Retire live JSON socket/file transports and fallback selection. Saved artifacts/CLI rendering remain separate. |
+| C. Internal controls | Native owner requests and typed replies | Confirm matching replies, rejects and deadlines. |
+| D. Calibration and correction lifecycle | Native acquisition endpoints | Verify hold, reset and restoration. |
+| E. Calibration actions | Typed action endpoint and clients | Confirm correlation and rejection of invalid commands. |
+| F. Public operator and final live-file removal | `deploy.jl:control/serve_control/coordinate`, Rust CLI `main.rs:run_client`, CLI/install/export contracts; startup readiness/state polling helpers and docs. | One ordinary private-core deployment path serves native operator controls, native runner, native source and calibration owners, including startup/cleanup. Retire live JSON socket/file transports and fallback selection. Saved artifacts/CLI rendering remain separate. |
 
 Each phase exposes one reviewable contract and a CPU integration gate before an
 installed scientific campaign. No all-at-once graph/owner rewrite is needed.
 Phase B now has [endpoint evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/NATIVE_RUNNER_ENDPOINT_VALIDATION.md).
 The supervisor-to-runner portion of phase C has
-[actual launcher/client evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/NATIVE_RUNNER_CLIENT_VALIDATION.md); HEART
-wrapper reset/health and the following phases remain unfinished. The legacy
+[actual launcher/client evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/NATIVE_RUNNER_CLIENT_VALIDATION.md). The legacy
 public broker and readiness files are explicitly retained only as unmigrated
 interfaces, not native fallbacks.
 RTC-DEV-030 now specifies native local live controls; the remaining calibration
@@ -309,6 +306,3 @@ affected paths are implemented.
 - Rust inner synchronization is now locally bounded with separate
   [failure evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/NATIVE_CONTROL_SYNC_VALIDATION.md). Full finite control still
   requires whole-request budget integration; timing out a client is insufficient.
-- Existing vendor HEART TCP commands and binary telemetry remain external HEART
-  interfaces; replacing the wrapper's JSON control/health IPC does not claim to
-  redesign the vendor command server or its science.

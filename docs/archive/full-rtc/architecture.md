@@ -69,7 +69,7 @@ WirePlumber is no more “the RTC” than it is a DAW.
 
 The intended middle ground is therefore achievable:
 
-- easier to author and inspect than HEART, CACAO, or MagAO-X;
+- easier to author and inspect than CACAO or MagAO-X;
 - more explicit, reproducible, bounded, and safe than an assembly of pyRTC
   processes and scripts; and
 - neither a second scientific runtime nor a second frame transport layered on
@@ -325,7 +325,7 @@ fence an older PipeWire control client.
 
 ## Assessment and delivery status
 
-The detailed comparison with pyRTC, HEART, CACAO, MagAO-X, TAO-RT, SPIDERS,
+The detailed comparison with pyRTC, CACAO, MagAO-X, TAO-RT, SPIDERS,
 and the supporting local projects is maintained in the
 [RTC assessment and delivery roadmap](roadmap.md). That companion
 also records current Calculon and PipeWireAO assets, missing capabilities, the
@@ -580,7 +580,7 @@ revisions. The
 [camera-session contract](camera-sessions.md) adapts Camstack's useful
 per-camera session model without adding another shared-memory or RPC system.
 
-This is a hybrid placement: HEART-like co-location and fixed threading in the
+This is a hybrid placement: co-location and fixed threading in the
 native FGN profile, with CACAO- or SPIDERS-like process isolation at hardware,
 control, recording, visualization, and Julia-runtime failure boundaries. It is
 neither one process per Calculon algorithm nor one thread per algorithm.
