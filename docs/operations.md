@@ -1201,6 +1201,12 @@ endpoints MAY allocate; the measured scientific source MUST retain its prepared
 control storage and inclusive allocation boundary. No new scientific scheduler
 or graph-authoring contract is introduced.
 
+MediaSession MUST be the sole external writer for session-controlled graphs.
+The private core MUST withhold graph writes from other clients, including
+admitted controllers. A controller MAY submit commands to the session
+endpoint. A deployment without an exclusive manager connection MUST refuse
+managed graphs. See [managed graph permissions](HEADLESS_RTC_DESIGN.md#managed-graph-permissions).
+
 The headless RTC's session endpoint MUST use bounded native typed Props
 requests and completions. A narrow PipeWireAO C transport shim MAY expose the required
 PipeWire operations to the session policy, but MUST NOT own session state or implement

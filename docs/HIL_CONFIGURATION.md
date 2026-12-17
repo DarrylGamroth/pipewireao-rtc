@@ -154,6 +154,10 @@ actual prepared owners, including after changing the compute target.
 
 ### Attach an RTC to an already-publishing source
 
+This procedure requires an independent core. It applies only to sessions
+without session-controlled graphs. For [managed graphs](HEADLESS_RTC_DESIGN.md#managed-graph-permissions),
+use the RTC-owned private core and launch the graph hosts with the session.
+
 Provision a private PipeWire core and a detector or HIL service as separate
 user services. Start each with its own lifetime. The core must provide any
 queue and factory Nodes that the instrument declares as core-owned. The source

@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-16. The active scope is the non-actuating development RTC.
+Updated 2026-12-17. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -33,6 +33,11 @@ cover indexed bundles, graph and pupil feedback, systemd jobs and native
 profile readiness. MediaSession checks the [expected recovery generations](validation/julia-rtc-simplification-20261216.md#native-recovery-close)
 at close admission. Controllers that close in stages share one release.
 Update client and session together for guarded closes.
+
+[Managed graph permissions](HEADLESS_RTC_DESIGN.md#managed-graph-permissions)
+reserve native graph writes for MediaSession. Independent cores require a
+future exclusive manager connection before they can host session-controlled
+graphs. See the [CPU checks](validation/julia-rtc-simplification-20261216.md#managed-graph-permissions).
 Migrate the remaining instrument calibration tests before releasing the
 archive reader removal.
 

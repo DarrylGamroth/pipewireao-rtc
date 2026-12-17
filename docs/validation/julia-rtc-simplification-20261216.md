@@ -491,3 +491,47 @@ run passed 777 checks. Under `--project=. --threads=1,0` the private-core
 checks. The race reproduction uses a scripted writer. Private cores verify
 transport separately. Direct writes outside MediaSession, hardware and
 real-time timing were outside this validation.
+
+## Managed graph permissions
+
+The 17 December follow-up started clean at
+`4120ad62247f31636f3fef27bacc6ba7779c6946` on `codex/simplify-julia-rtc`
+in `julia-rtc`. The 13 pre-existing changes in the main checkout were left
+alone. CPU checks used Julia 1.13.5, PipeWireAO.jl 0.9.10 and the PipeWireAO
+4.0.13 JLL. Julia 1.10.14 is below the package compatibility bound.
+
+On a private core the regular socket initially exposed zero globals. The
+session claimed the separate manager connection and removed its path.
+The same process connected again as an ordinary graph host. PipeWire
+returned `EACCES` for that connection's Node `set_param` and the graph
+callback observed no change. The same Props from the manager connection
+reached the callback. An admitted native controller received Status and
+still had only read permission on the graph. The test also checks refusal
+without a manager connection.
+
+- `test/media_session_private_core.jl` passed 108 checks under
+  `--project=. --threads=1,0 -O0`.
+- The focused `--project=test` run passed 6,538 checks across MediaSession,
+  controls, ingress, effects, transport, objects, allocations, session
+  configuration, correction recovery clients and coupled controllers,
+  runner codec and Aqua. The expected-generation checks remain in force.
+- A separate launch, registered application and session configuration run
+  passed 471 checks, including the private core deadline cases.
+- The final `test/integration/portable_managed_prepare.jl` systemd run
+  passed 29 checks with the CI example plugin from PipeWireAO `44409856`.
+  It verified the live FGN coefficient Port, disappearance of the manager
+  socket, optional analysis failure handling and owned service cleanup.
+
+The disposable registry installed `e8bfcadd` from tree `9fcc06e7`.
+`test/runtime_install_registry.jl --direct-session` passed 316 installation
+and relocation checks and 204 graph-free direct attachment and native Quit
+checks. Pkg warned that the disposable operator depot was outside `PATH`.
+The fixture invoked the installed launcher by path.
+
+Independent review identified two authority boundaries. The manager
+descriptor now retains close-on-exec across handoff. The current site
+attachment protocol cannot reserve an independent core's manager socket.
+Installation and activation refuse session-controlled graphs there. The
+[permission contract](../HEADLESS_RTC_DESIGN.md#managed-graph-permissions)
+also describes what remains visible to observers. No CUDA, hardware or
+real-time latency qualification was performed.

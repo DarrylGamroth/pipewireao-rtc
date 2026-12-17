@@ -144,6 +144,10 @@ owner.
 
 ## Keep controller graph services running across an RTC restart
 
+This procedure requires an independent core. It applies only to sessions
+without session-controlled graphs. For [managed graphs](HEADLESS_RTC_DESIGN.md#managed-graph-permissions),
+use the RTC-owned private core and launch the graph hosts with the session.
+
 Set the three [independent core and source bindings](HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source) in the installer environment
 and pass `--persistent-graph-owners` when installing the RTC. The installer
 writes a service named `pipewireao-graph-<application>-<role>.service` for each

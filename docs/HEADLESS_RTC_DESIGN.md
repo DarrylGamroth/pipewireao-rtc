@@ -280,8 +280,8 @@ holding the serialized session ticket. Both requested and active generations
 must match. A stale or missing precondition prevents submission. Only the
 requested Boolean properties reach the graph. An older two-field decoder
 rejects the extended request. The client never retries without the guard.
-This guarantee covers clients using MediaSession. Direct graph writes
-bypass session admission.
+[Native graph permissions](#managed-graph-permissions) prevent clients from
+bypassing this check with a direct graph write.
 
 Keep the same native connection and use absolute monotonic deadlines in
 nanoseconds. After the first call reaches Holding, close only on explicit
@@ -350,7 +350,7 @@ The native session remains the only command admission authority. In particular,
 an expected refusal must occur before `operation.effects_issued` and the owner
 `set_param` call. Throwing from the Julia graph setter is not a normal refusal:
 the current native adapter treats a negative setter result as an owner fault.
-Direct writes that bypass the RTC are outside this admission contract.
+PipeWire rejects direct writes to a managed graph before its setter runs.
 
 This diagram shows the existing command path and the added status feedback:
 
@@ -444,6 +444,37 @@ Implementation order and acceptance evidence:
    cases and mixed transactions, then run combined CPU and native/private-core
    checks. Generation equality proves plan adoption, not a physical response or
    a transition frame; this increment makes neither claim.
+
+## Managed graph permissions
+
+MediaSession is the sole external writer for runner-owned graphs and for
+external graphs with `run-control = session`. The graph host retains its own
+execution and state. The launcher renders `access.socket` on the private core,
+claims the manager connection and unlinks its socket before starting any
+graph or source. PipeWire takes ownership of a close-on-exec duplicate.
+The normal socket remains available for discovery and control clients.
+
+The access module suspends new clients until MediaSession grants permissions.
+MediaSession checks the daemon's socket and UID, tracks Client IDs with their
+object serials and sets permissions on individual globals. New objects start
+with no grant. Clients can publish their own Nodes through `client-node` and
+inspect Node, Port, Link and Client information. They have no Link factory.
+This policy applies to every peer on the managed core, including diagnostic
+clients and hosts that share it with application-controlled Nodes.
+Read access alone prevents native parameter enumeration and subscription as
+well as mutation. Execute would also permit destruction through the Registry.
+
+An admitted controller marker with a matching daemon-reported PID gives its
+client read, write and execute access to the session endpoint only. That
+grant ends when the client loses its last admitted marker. Use native Status
+and session commands for live control. The generation checks on recovery
+Close still apply to requests from authorized clients.
+
+This deployment trusts the private runtime directory, the launching account,
+the daemon and graph hosts. A core owned by another service cannot supply
+the exclusive manager connection through the existing attachment protocol.
+Installation and startup reject session-controlled graphs on such a core.
+Independent attachment remains available for sessions without managed graphs.
 
 ## Current naming and deployment
 
