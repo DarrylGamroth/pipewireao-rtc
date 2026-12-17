@@ -228,34 +228,11 @@ residual-wavefront and wavefront-RMS ports. RTC resolves their declared shapes
 and schemas during export. The simulator-specific publisher has been retired.
 Generic observation clients can still subscribe to the same PipeWire ports.
 
-## REVOLT instrument entrypoints
+## Instrument calibration
 
-The Classic and Copper exporters and acquisition commands belong to the
-independent [REVOLT Julia project](../../REVOLTRTC.jl/README.md). From this
-repository root, instantiate that app environment once:
-
-```sh
-julia --startup-file=no --project=../REVOLTRTC.jl -e 'using Pkg; Pkg.instantiate()'
-```
-
-Run its wrapper with the same project, for example:
-
-```sh
-julia --startup-file=no --project=../REVOLTRTC.jl ../REVOLTRTC.jl/bin/copper_reference.jl \
-  --base-package /absolute/path/to/sealed-copper-base \
-  --output /absolute/path/to/fresh-candidate \
-  --recipe /absolute/path/to/recipe.json \
-  --aoc-source /absolute/path/to/AdaptiveOpticsCalibration.jl \
-  --runtime /short/absolute/path/to/fresh-runtime
-```
-
-`../REVOLTRTC.jl/bin/calibration_campaign.jl` uses these options for Classic.
-`copper_quality.jl` also requires `--reference-candidate`.
-`calibration_method.jl` also requires
-`--method` and uses `--prefix` for the PipeWire prefix. The other campaign
-wrappers use `--pipewire-prefix`; the supported prefix is `/opt/pipewireao`.
-See the maintained Copper reference and quality usage documents for recipes
-and product contracts. Output and runtime directories must be new.
+Use the instrument repository's [calibration tools](CALIBRATION_METHOD_USAGE.md)
+to prepare a bundle. For live capture, use the package's
+[acquisition client](JULIA_CALIBRATION_ACQUISITION.md).
 
 ## Package and resources
 
@@ -276,15 +253,10 @@ RTC composes the scientific factories with application-relative optical paths;
 it implements no detector placement/conversion kernel. Existing graph declarations
 keep their selector, configuration, ports and schemas.
 
-Run portable verification with:
-
-```sh
-julia --startup-file=no --project=. -e 'using Pkg; Pkg.precompile(); Pkg.test()'
-```
-
-Reusable operational implementations live in package modules under `src`; root
-`session_*.jl` scripts are thin package entrypoints. Instrument build tools call
-the shared package selected by the registered application Project/Manifest.
+Follow the [package verification instructions](../AGENTS.md#local-checks).
+The [session CLI](../session_cli.jl) loads `PipeWireAORTC.SessionCLI`.
+Instrument build tools call the package selected by the registered application
+Project and Manifest.
 Instrument identity, simulation definitions, RTC configuration, graphs and
 profiles remain authored in the instrument repository; generated application
 data is prepared from those declarations. The shared package source checkout
@@ -344,47 +316,10 @@ commit request requires Git.
 
 ## Installed entrypoints
 
-Install an exported session package using the one-shot CLI.
-
-```sh
-julia --startup-file=no --project=. session_cli.jl install \
-  --package /absolute/exported-package \
-  --destination /absolute/fresh-installation \
-  --pipewire-prefix /opt/pipewireao
-```
-
-The installed `bin/pipewireao-rtc-session` invokes that package's one-shot tools.
-Calibration/export wrappers retain their own Julia project and packaged modules.
-They do not run a persistent supervisor. The old Rust coordinator binary,
-`pipewireao-rtc-deploy` and coordinator service templates are excluded.
-
-Start an exported REVOLT instrument package through the instrument preflight,
-which verifies both the shared and instrument package closures and the sealed
-instrument wrappers before delegating to the shared one-shot session runtime:
-
-```sh
-julia --startup-file=no --project=../REVOLTRTC.jl -e '
-    using REVOLTRTC
-    println(REVOLTRTC.Installation.start!(ARGS[1], ARGS[2]))
-' /absolute/sealed-package /absolute/fresh-stage
-```
-
-Use optional `--julia-executable /absolute/path/to/julia` during installation to
-select the runtime. The default is the executable running the installer.
-Installation validates Julia ≥ 1.12 and < 2 and resolves juliaup selection to its
-managed runtime. Generated wrappers record that absolute executable; reinstall
-to a fresh destination to select another runtime.
-
-All campaigns require a sealed scientist-authored complete-frame base package.
-The selected native RTC executable, application modules/scripts and generic
-libwireplumber dependencies must be sealed with the
-scientific assets. HIL exports select these assets from the installed
-`--pipewire-prefix` by default (`/opt/pipewireao` on this host). Development builds
-can supply both `--wireplumber-build` and `--wireplumber-source`. See the
-[installed runtime](INSTALLED_RUNTIME.md) for build and validation details.
-Calibration exports copy and validate the base package's sealed assets before
-hashing. Python tools have been removed from this repository. Historical producer
-records retain their original scope and Git source provenance.
+Use the [operator CLI](../README.md#deploy-an-instrument-from-its-definitions)
+for a new deployment. For an existing export, follow the
+[session launch instructions](../README.md#launch-an-exported-session-package).
+Keep an older sealed application with its recorded launcher and runtime.
 
 ## systemd session and owner services
 

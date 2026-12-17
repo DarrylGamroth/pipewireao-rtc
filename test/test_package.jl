@@ -65,14 +65,7 @@ end
             @test Docs.hasdoc(owner, operation)
         end
     end
-    for (script, name) in (
-        ("configuration", :SessionConfiguration),
-        ("launch", :SessionLaunch),
-        ("install", :SessionInstall),
-        ("cli", :SessionCLI),
-    )
-        sandbox = Module(gensym(:OperationalScript))
-        Base.include(sandbox, joinpath(P.package_root(), "session_" * script * ".jl"))
-        @test Base.invokelatest(getproperty, sandbox, name) === getproperty(P, name)
-    end
+    sandbox = Module(gensym(:OperationalScript))
+    Base.include(sandbox, joinpath(P.package_root(), "session_cli.jl"))
+    @test Base.invokelatest(getproperty, sandbox, :SessionCLI) === P.SessionCLI
 end

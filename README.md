@@ -212,9 +212,9 @@ across RTC restarts. A new hardware interface or algorithm requires a compatible
 graph plugin. Simulator-specific build options remain with the simulator tools.
 [Service activation and independent providers](docs/SYSTEMD_SESSION_STARTUP.md#startup)
 
-Root `session_*.jl`
-files are thin command entry points; their implementation loads with the package
-from `src/configuration/`, `src/deployment/` and the `src/*_cli.jl` modules.
+[session_cli.jl](session_cli.jl) calls the package's `SessionCLI` module.
+Import `SessionConfiguration`, `SessionLaunch` or `SessionInstall` directly
+from `PipeWireAORTC` for programmatic use.
 Control protocol codecs, clients and endpoints live under `src/control/`.
 Correction sequencing lives under `src/correction/`. Graph hosting lives under
 `src/graphs/`. Cold readers for calibration assets live under `src/simulation/`.
@@ -385,33 +385,19 @@ See [headless artifact registration](docs/JULIA_DEPLOYMENT_USAGE.md#headless-art
 | `src/control/` | Control codecs, clients, endpoints and cold admission |
 | `src/correction/` | Correction-loop control, recovery, supervision and physical offsets |
 | `src/graphs/` | Scientific graph preparation and execution entry point |
-| `src/simulation/` | Simulation entry point and pupil-source configuration |
+| `src/simulation/` | Cold simulation and pupil-source configuration |
 | `src/diagnostics/` | Phase timing capture |
-| `runtime/` | C native runtime and local management companion |
+| `src/media_session/` | Session lifecycle, admission, declared Links and execution groups |
+| `src/deployment/` | Export, launch and installation tools |
+| `runtime/` | Local management companion in C |
 | `test/` | Package tests and native protocol records under `test/data/` |
 | `assets/deployment/` | Generic systemd, PipeWire and parameter-source resources |
 | `configs/` | Retained development graph/session configurations |
-| `session_*.jl` | One-shot native session and systemd installation commands |
+| `session_cli.jl` | One-shot native session and systemd installation commands |
 
-Session lifecycle policy lives in the headless RTC process under `runtime/`. The RTC Rust crate is
-retired: the GUI owns its native Rust client, and calibration driving uses the
-shared Julia implementation. Existing sealed SDKs retain their original files
-and launchers. Current instrument definitions are in the
-[instrument repository](../../adaptive-optics-simulations/README.md), with reusable
-preparation and deployment in this package. Dated guides preserve historical procedures.
-Current qualification requires evidence from the shared runtime.
-
-## Qualification scope
-
-The following historical checks used the former WirePlumber-owned runtime;
-they do not qualify the new headless host. Copper complete-frame CPU FGN/JFG
-with CUDA AOS passes the recorded 512-exchange
-scientific checks and exact retained per-engine prefixes, plus live gain/matrix
-adoption. Simulator tail allocation/GC counters are zero. These checks do not
-establish target timing, physical authority, every failure case, Classic or
-row-block parity under the new session owner, or the full calibration campaign.
-The algorithms and accepted artifacts remain with their scientific owners.
-Historical runner reports retain their original revision and scope.
+See the [task index](docs/README.md) for deployment and validation commands.
+The [evidence catalog](docs/EVIDENCE_INDEX.md) records which software,
+instruments and operating conditions each result covers.
 
 ## Finite source control
 
