@@ -18,6 +18,11 @@ exporter validates simulation overrides through the startup reader.
 Use [FITS selections](JULIA_DEPLOYMENT_USAGE.md#fits-parameter-preloads)
 for startup parameters. See [verification](validation/julia-rtc-simplification-20261216.md#current-deployment-contract).
 
+The Julia graph extension precompiles live owner entry alongside the
+existing install-time graph workload. See [owner startup measurements](validation/julia-rtc-simplification-20261216.md#graph-owner-startup)
+for the difference between launching the bare entry point and loading the
+installed graph image.
+
 Deployment validation and MediaSession now share execution-group policy.
 The installer rejects unsupported primary protocols before independent binding.
 [CPU checks](validation/julia-rtc-simplification-20261216.md) support limiting

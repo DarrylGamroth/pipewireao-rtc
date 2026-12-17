@@ -1322,13 +1322,15 @@ function _precompile_runtime!(
     precompile(Endpoint.flush_terminal!, (T, Int64))
     endpoint = fieldtype(T, :endpoint)
     ticket = Endpoint.Ticket{Client.command_type(Codec.PROFILE)}
-    # Bootstrap commands arrive through a decoded union. Compile the concrete
-    # Quit event and its terminal cleanup before the shared shutdown deadline.
-    request = Core.Compiler.return_type(
-        Endpoint.requested_event,
-        Tuple{Endpoint.Envelope.RequestHeader,Codec.Command{:quit},Vector{UInt8},Int64},
-    )
-    precompile(Hsm.dispatch!, (endpoint, Symbol, request))
+    # The endpoint decodes a union. Compile the concrete events before a
+    # Connect or Quit request starts consuming its deadline.
+    for command in (Codec.Command{:connect}, Codec.Command{:quit})
+        request = Core.Compiler.return_type(
+            Endpoint.requested_event,
+            Tuple{Endpoint.Envelope.RequestHeader,command,Vector{UInt8},Int64},
+        )
+        precompile(Hsm.dispatch!, (endpoint, Symbol, request))
+    end
     precompile(_complete_quit!, (monitor, ticket, Facts))
     precompile(Endpoint.retain_controller!, (endpoint, ticket))
     precompile(Endpoint.wait_terminal_release!, (endpoint, ticket))
@@ -1336,18 +1338,12 @@ function _precompile_runtime!(
     return nothing
 end
 
-# Infer the production transport without opening a PipeWire core or spawning a
-# monitor at package build time. The constructor also covers cache misses and
-# non-default clock types before it starts servicing requests.
+# Infer the live owner type without opening a core or starting a monitor.
+default_runtime_type() = Core.Compiler.return_type(Runtime, Tuple{String,String,Int64})
+
 function _precompile_runtime!()
-    clock = Clocks.SystemNanoClock
-    transport = Core.Compiler.return_type(
-        Endpoint.Transport,
-        Tuple{typeof(Codec.PROFILE),String,String,Int64,typeof(Codec.Preparing)},
-    )
-    if isconcretetype(transport)
-        _precompile_runtime!(Runtime{transport}, clock)
-    end
+    runtime = default_runtime_type()
+    isconcretetype(runtime) && _precompile_runtime!(runtime, Clocks.SystemNanoClock)
     return nothing
 end
 

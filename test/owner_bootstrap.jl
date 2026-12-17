@@ -17,6 +17,7 @@ function bootstrap_proof(remote, directory, daemon)
     runtime = R.Runtime(remote, "test.bootstrap", Int64(42))
     a = b = nothing
     try
+        @test R.default_runtime_type() === typeof(runtime)
         @test Threads.threadid() == 1
         a = B.connect(remote, "test.bootstrap", getpid(), 42; deadline = remaining())
         first = B.status(a; deadline = remaining())

@@ -334,6 +334,21 @@ invalid slopes.
 
 ## Timing a Julia controller startup
 
+Use the generated owner command when measuring installed startup. Export
+stages a workload for each recognized Julia graph owner. For supported
+complete-frame CPU graphs the installer builds the workload's package image
+and the [launcher](../src/deployment/graph_startup.jl) loads it before
+`GraphOwner.main`. A direct call to `GraphOwner.main` bypasses this image
+even with a cached RTC package. A missing or incompatible workload cache can
+also leave compilation for startup. Regenerate and reinstall after changing
+the graph or its environment. Keep qualification checks enabled.
+
+MediaSession starts `ConnectOwners` after discovering the bootstrap Nodes.
+For each owner it waits for Prepared and controller admission, sends Connect
+and waits for the matching Connected reply. These waits overlap. Inspect the
+last owner to become ready before investigating Link negotiation, which
+runs later. See the [mixed CPU measurements](validation/julia-rtc-simplification-20261216.md#graph-owner-startup).
+
 Set `PIPEWIREAORTC_GRAPH_STARTUP_TIMING=1` in the session service environment
 for the activation being measured. The launcher passes it to each Julia
 graph owner. Read that owner's systemd journal for the invocation. Each record

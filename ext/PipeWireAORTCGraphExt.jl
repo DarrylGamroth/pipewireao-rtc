@@ -8,6 +8,7 @@ import PipeWireAO
 import FilterGraphAlgorithms
 import ThreadPinning
 import Clocks
+using PrecompileTools: @compile_workload
 
 const FGA = FilterGraphAlgorithms
 const IC = PipeWireAORTC.InstrumentConfiguration
@@ -748,5 +749,15 @@ function owner_cancelled(error::PipeWireAO.PipeWireError, runtime::Bootstrap.Run
     return Bootstrap.await_controller_revocation(runtime)
 end
 owner_cancelled(error, runtime) = false
+
+# The offline workload constructs and warms a disconnected node. Compile
+# the live entry point without opening a core or starting owner tasks.
+@compile_workload begin
+    precompile(Owner.main, (Vector{String},))
+    runtime = Bootstrap.default_runtime_type()
+    if isconcretetype(runtime)
+        precompile(run_prepared, (Any, runtime, Any, Union{Nothing,Common.StartupTiming}))
+    end
+end
 
 end

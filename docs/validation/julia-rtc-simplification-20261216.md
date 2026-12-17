@@ -638,3 +638,96 @@ No instrument application, HIL simulator, GPU, hardware or real-time
 performance was qualified. The independent access test used a retained
 Filter and real systemd services. Full mixed operation on an independently
 supervised instrument core remains unverified.
+
+## Graph owner startup
+
+The 17 December investigation started at
+`d11eff2a44bd963b204ff8d32d8f33e43518c706` in the clean `julia-rtc`
+worktree on `codex/simplify-julia-rtc`. The main checkout at `22c2c62f`
+kept its 13 unrelated changes. The test used Julia 1.13.5, FilterGraphs
+0.11.9, FilterGraphAlgorithms 0.13.14, FilterGraphPipeWire 0.5.23,
+PipeWireAO.jl 0.9.10 and PipeWireAO JLL 4.0.13. Julia 1.10.14 is excluded
+by the RTC project.
+
+### What the timer includes
+
+`ConnectOwners` runs one task per bootstrap owner. Each task waits for
+Prepared and evidence that its controller is admitted, then submits Connect
+and verifies the correlated Connected reply. The phase ends when all tasks
+complete. Link creation follows later.
+Both owners were preparing concurrently. Adding their individual wall
+times would count much of the same interval twice.
+
+The previous [mixed CPU probe](#mixed-cpu-graphs-and-reset) invoked
+`GraphOwner.main` directly. Repeating that path with
+[graph startup timing](../SYSTEMD_SESSION_STARTUP.md#timing-a-julia-controller-startup)
+enabled reproduced 14.66 s in ConnectOwners. Per owner, graph preparation
+averaged 3.44 s, entering the prepared graph 1.81 s and constructing the
+disconnected node 5.01 s. Julia reported compilation during nearly all
+of those intervals. A separate run observing the native bootstrap states
+spent 15.42 of 16.41 s reaching the last Prepared observation. The last
+pending Connect to the final Connected observation took 0.99 s.
+
+### Comparing the same graph workload
+
+The same two branches ran with the [existing installer workload](../../src/deployment/graph_startup.jl).
+The probe called `stage!`, `precompile!` and `configure_owner!` with
+one generated workload per Julia owner. It used a minimal export and the
+graph test project, without an installed instrument or systemd launch.
+The cache reduced graph preparation to about 50 ms and disconnected node
+construction to about 15 ms per owner before any source changes.
+
+A separate `--trace-compile-timing` run identified `run_prepared`,
+the owner entry point and dispatch of the concrete Connect event. The
+graph extension now precompiles the live entry signatures using the
+default bootstrap runtime type. The bootstrap workload covers Connect
+alongside Quit. No live owner or core is needed to compile those methods.
+The real controller identity, generation, negotiated formats and
+acknowledgements are still required for admission and control.
+
+For each revision the probe launched three fresh sessions sequentially.
+The parent used `--threads=1,0` and the Julia owners `--threads=3,0`.
+All used `--startup-file=no --compiled-modules=strict --pkgimages=existing`
+and `--project=test/graph`. Timing began after the core was available and
+the manager connection was claimed. The owner interval runs from
+ConnectOwners to CaptureParameters. Ready requires the native Admit reply.
+The session task sampled owner observations between duty cycles. These
+measurements include scheduling and sampling delay.
+
+| Graph package image loaded | Owner interval (s) | Ready (s) |
+| --- | --- | --- |
+| Baseline, runs 1–3 | 3.130, 3.106, 2.955 | 8.709, 8.723, 8.541 |
+| Updated, runs 1–3 | 1.729, 1.409, 1.650 | 6.965, 6.815, 6.514 |
+| Median before → after | 3.106 → 1.650 | 8.709 → 6.815 |
+
+All six runs passed the 18 mixed lifecycle checks. The median owner
+interval fell 47% and median Ready time fell 22%. The median interval
+from the last pending Connect observation to both owners Connected fell
+from 0.88 to 0.55 s. Entering the prepared graph took 63–75 µs per
+owner in the updated runs. The baseline averaged about 0.82 s. The final
+diagnostic trace no longer showed compilation of the three targeted
+signatures. The change leaves no additional process or persistent task.
+
+With the updated code, a single bare launch still spent 12.57 s in the
+owner phase and reached Ready at 17.01 s. Preparing the graph and
+constructing the disconnected node still took 3.43 and 4.99 s per owner.
+The larger gain requires the existing graph-specific cache. Both the
+updated bare launch and the separate trace run passed 18 checks each.
+`test/owner_bootstrap.jl` passed 92 checks on a private core, including
+a comparison of the inferred runtime type against the live owner. The
+CPU `graph_owner` selector passed all 121 checks.
+
+One forced `Base.compilecache` rebuild of the graph extension took
+3.21 s before and 4.80 s after. Its shared object grew from 0.64 MB
+to 4.34 MB. Each generated graph workload's shared object shrank from
+16.0 MB to 13.9 MB. Workload compilation and qualification took about
+14–16 s per owner in these test exports. These individual observations
+do not establish total installation cost. Timings are diagnostic on a
+shared development host. They do not establish instrument startup,
+real-time latency or hardware performance.
+
+Keep [MediaSession](../architecture.md) responsible for application
+admission and exact Links. The dominant bare-launch costs occurred in
+the Julia owners before Link creation. The measurements do not compare
+session managers. Replacing the session manager would still require
+the owner lifecycle and graph preparation.
