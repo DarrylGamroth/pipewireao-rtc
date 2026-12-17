@@ -382,3 +382,82 @@ The missing-thread case correctly interrupted admission. The core tests
 overlapped this run. These observations do not establish a speedup.
 
 No accelerator, physical-device or timing qualification was performed.
+
+## Calibration and lifecycle contracts
+
+This pass started at `4774d52fefb7051709a62516833cfd965f6e8ee9` in the clean
+`julia-rtc` worktree on `codex/simplify-julia-rtc`. The 13 changes on `main`
+and the paused Rust worktree stayed separate.
+
+- `28393340` moves bundle I/O into `CalibrationBundles`. Indexed consumers
+  verify the digest of the bytes they parse. Graph export, materialization
+  and feedback share branch acceptance. Physical branches also need
+  numerical acceptance and matching sensor configuration. `FeedbackPlan{R}`
+  and `FeedbackApplication{R}` carry the receiver type through preparation.
+  The two receivers share command identity, order and FITS checks. Graph
+  reference checks and pupil equivalence remain specific to each receiver.
+- `424ffc51` gives `SystemdOwners` one job parser. A malformed job list fails
+  the query. Cleanup selects only start jobs for the specified invocation
+  and unit. Each caller retains its own deadline.
+- `25ec9ac2` defines `request_states` on native profiles. Lifecycle requests
+  admit Prepared or Connected. Actions require Connected. A fresh Status
+  still has to confirm acquisition readiness after discovery.
+- `17c6bdbe` checks that the requested and active controller generations
+  match the generation adopted by the operation. Coupled recovery keeps
+  one release and requires fresh evidence for each later subset.
+
+### Recovery regression
+
+The scripted transport in `test/test_correction_recovery_client.jl` advanced
+both controller generations together while the loop stayed open, either
+during the hold or during release. The original single-controller path
+sent Close and reported Closed. Seven assertions failed. With the fix,
+both cases end Unverified without a Close write. A change seen during
+the hold prevents release. A change seen during release leaves exactly
+one release write.
+
+The client checks observed snapshots. The native Close request carries no
+expected generation, so this check cannot exclude an intervening write
+after the last readback. An independent source review checked this limit
+and the partial-close behavior against the graph owner.
+
+### CPU verification
+
+Julia 1.13.5, PipeWireAO 0.9.10 and PipeWireAO_jll 4.0.13+0 ran with
+`TMPDIR=/var/tmp`. The package excludes Julia 1.10.14 LTS. Focused checks
+overlap the core suite.
+
+| Check | Passed |
+| --- | ---: |
+| Calibration materialization, graph configuration, recipe, composition and Aqua | 399 |
+| CPU graph and pupil feedback and calibration projection in `test/science` with `--threads=4,1` | 116 |
+| Lifecycle, systemd owners, session clients, native profiles and dispatch | 1,995 |
+| Scripted recovery, controller subsets and observations | 658 |
+| Private-core acquisition lifecycle and calibration action endpoint | 111 |
+| Live user bus and cooperative stop | 65 |
+| Portable managed FGN preparation and cleanup | 23 |
+| Complete `test/runtests.jl` under `--project=test` | 16,280 |
+| Registered installation and relocation | 316 |
+| Installed direct attachment, native Quit and cleanup | 204 |
+
+The full run includes the Git export assertion corrected at `6ec6b3df`.
+The missing-object message comes from the deliberately damaged catalog in
+`test/test_configuration_store.jl`.
+
+`test/runtime_install_registry.jl --direct-session` fetched `17c6bdbe`
+(tree `69848fafe18be68dc7c1d1e973ab734b052ca24e`) from a temporary registry.
+Pkg reported 76.2 seconds to precompile PipeWireAORTC with 81 dependencies
+already compiled. The first installed CLI invocation took 3.496 seconds
+to reject an unknown command. The test used an absolute path because the
+temporary Pkg Apps directory was outside `PATH`.
+
+With the software detector, the three successful `systemctl --user start`
+calls through readiness took 4.260, 5.512 and 4.290 seconds. Unit staging
+and daemon reload precede that interval. The missing provider thread test
+interrupted admission as expected. The core suite overlapped installation,
+so these observations support no performance comparison.
+
+An exploratory `--compile=min` run exited on signal 11 inside Julia before
+the recovery result. The failing and passing regression checks above both
+used the normal compiler settings. No accelerator, physical-device or timing
+qualification was performed.

@@ -26,10 +26,14 @@ and `session_cli.jl` replace the import-only scripts. The
 [cleanup checks](validation/julia-rtc-simplification-20261216.md#follow-up-cleanup)
 cover the active control and preparation paths. The
 [shared interfaces](validation/julia-rtc-simplification-20261216.md#shared-julia-interfaces)
-now enforce the same session contract at install and start. Feedback receivers
-share calibration checks. Recovery keeps one release per operation, including
-when controllers close in stages. Migrate the remaining instrument
-calibration tests before releasing the archive reader removal.
+enforce the same session contract at install and start.
+
+[Calibration and lifecycle checks](validation/julia-rtc-simplification-20261216.md#calibration-and-lifecycle-contracts)
+cover indexed bundles, graph and pupil feedback, systemd jobs and native
+profile readiness. Recovery checks the adopted controller generation through
+release. Controllers that close in stages still share a single release.
+Migrate the remaining instrument calibration tests before releasing the
+archive reader removal.
 
 ### Session clients and simulator owners
 
