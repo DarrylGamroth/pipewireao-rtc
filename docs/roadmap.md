@@ -35,9 +35,9 @@ at close admission. Controllers that close in stages share one release.
 Update client and session together for guarded closes.
 
 [Managed graph permissions](HEADLESS_RTC_DESIGN.md#managed-graph-permissions)
-reserve native graph writes for MediaSession. Independent cores require a
-future exclusive manager connection before they can host session-controlled
-graphs. See the [CPU checks](validation/julia-rtc-simplification-20261216.md#managed-graph-permissions).
+reserve native graph writes for MediaSession. Independent cores can now
+[pin one systemd session unit](../runtime/README.md#independent-core-permissions).
+See the [restart and refusal checks](validation/julia-rtc-simplification-20261216.md#independent-core-permissions).
 Migrate the remaining instrument calibration tests before releasing the
 archive reader removal.
 

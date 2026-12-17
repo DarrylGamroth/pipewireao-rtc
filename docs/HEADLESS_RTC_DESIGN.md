@@ -449,12 +449,19 @@ Implementation order and acceptance evidence:
 
 MediaSession is the sole external writer for runner-owned graphs and for
 external graphs with `run-control = session`. The graph host retains its own
-execution and state. The launcher renders `access.socket` on the private core,
+execution and state. On an RTC-owned core the launcher renders `access.socket`,
 claims the manager connection and unlinks its socket before starting any
 graph or source. PipeWire takes ownership of a close-on-exec duplicate.
 The normal socket remains available for discovery and control clients.
 
-The access module suspends new clients until MediaSession grants permissions.
+On an independent core the [site access module](../runtime/README.md#independent-core-permissions)
+matches a single connection to the pinned user service's current MainPID.
+MediaSession verifies both the Core declaration and its native Client
+credentials and access label before publishing its endpoint. The daemon
+releases that connection's authority on disconnect. Other clients can
+publish their own Nodes even while the RTC is absent.
+
+On an RTC-owned core new clients wait for MediaSession to grant permissions.
 MediaSession checks the daemon's socket and UID, tracks Client IDs with their
 object serials and sets permissions on individual globals. New objects start
 with no grant. Clients can publish their own Nodes through `client-node` and
@@ -471,10 +478,10 @@ and session commands for live control. The generation checks on recovery
 Close still apply to requests from authorized clients.
 
 This deployment trusts the private runtime directory, the launching account,
-the daemon and graph hosts. A core owned by another service cannot supply
-the exclusive manager connection through the existing attachment protocol.
-Installation and startup reject session-controlled graphs on such a core.
-Independent attachment remains available for sessions without managed graphs.
+the daemon, the systemd user manager, its unit definitions and graph hosts.
+An independent core without the pinned policy cannot host managed graphs.
+The native permission boundary does not isolate mutually untrusted programs
+running under the same account.
 
 ## Current naming and deployment
 

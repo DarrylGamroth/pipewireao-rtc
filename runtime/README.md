@@ -110,6 +110,58 @@ and cursor before clearing graph histories. QUIT uses existing SourceControl
 and owner bootstrap shutdown. Primary source-end reporting remains tied to the
 primary cursor. No additional session authority or source protocol is created.
 
+## Independent core permissions
+
+A Linux site that keeps a private PipeWireAO core running across RTC
+activations can use the optional native module below. Build against the
+daemon's matching SDK with libsystemd development files available.
+
+```sh
+export PKG_CONFIG_PATH="$PIPEWIREAO_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+meson setup build/access runtime -Dmanagement=false -Dsite_access=enabled
+meson compile -C build/access
+```
+
+Make the directory containing `libpipewire-module-rtc-access.so` available
+to the **core service** in `PIPEWIREAO_MODULE_DIR` alongside the SDK's
+`lib/pipewire-ao-0.3`. Use absolute paths. The service must have access to
+its systemd user bus. Start the core under the same trusted account as the RTC
+with its own mode 0700 runtime directory. Use a single local socket. In
+`context.modules` retain the usual scheduler, client-node, metadata and
+link-factory modules. Replace the protocol-native entry and the stock
+access module with these entries, adjusting the socket and unit names.
+
+```text
+{ name = libpipewire-module-protocol-native
+  args = { sockets = [ { name = private mode = "0600" } ] } }
+{ name = libpipewire-module-rtc-access
+  args = { manager.unit = "pipewireao-session@fixture.service" } }
+```
+
+Load this policy at core startup, before any clients. Keep it mandatory.
+Use no other access policy. Restart the core to change policy or unit.
+The module checks the native peer UID and PID against the pinned unit's
+MainPID on each manager request. Only one connection can hold the grant.
+Ordinary clients initially get Core access for discovery and the client-node
+factory for publishing. MediaSession manages the remaining per-object grants.
+It refuses to publish its endpoint without the matching Core property,
+native credentials and granted access label. Trust the core, the account,
+the user manager and the installed units.
+
+Configure the [external service bindings](../docs/HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source).
+Use the matching instance when starting the installed template. For a fresh
+`SessionRuntime.start!` deployment pass `instance = "fixture"`. Restart
+the same installed unit with `systemctl --user restart pipewireao-session@fixture.service`.
+The fresh deployment API rejects an existing instance.
+
+To check refusal, write permissions and two activations against a retained
+test Node, use a systemd user manager and a matching PipeWireAO JLL.
+
+```sh
+TMPDIR=/var/tmp julia --startup-file=no --project=test --threads=1,0 \
+    test/integration/independent_graph_access.jl build/access
+```
+
 ## Verification
 
 Meson tests the management companion independently. The Julia package tests

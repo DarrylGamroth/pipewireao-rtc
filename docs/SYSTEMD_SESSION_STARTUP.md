@@ -144,9 +144,11 @@ owner.
 
 ## Keep controller graph services running across an RTC restart
 
-This procedure requires an independent core. It applies only to sessions
-without session-controlled graphs. For [managed graphs](HEADLESS_RTC_DESIGN.md#managed-graph-permissions),
-use the RTC-owned private core and launch the graph hosts with the session.
+This procedure requires an independent core. For session-controlled graphs,
+configure the [independent core access module](../runtime/README.md#independent-core-permissions)
+before starting the core. Pin the exact session unit and restart that same
+unit on subsequent activations. Sessions without managed graphs need no
+additional access module.
 
 Set the three [independent core and source bindings](HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source) in the installer environment
 and pass `--persistent-graph-owners` when installing the RTC. The installer

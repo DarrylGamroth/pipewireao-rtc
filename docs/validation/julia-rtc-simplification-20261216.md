@@ -529,9 +529,112 @@ checks. Pkg warned that the disposable operator depot was outside `PATH`.
 The fixture invoked the installed launcher by path.
 
 Independent review identified two authority boundaries. The manager
-descriptor now retains close-on-exec across handoff. The current site
-attachment protocol cannot reserve an independent core's manager socket.
-Installation and activation refuse session-controlled graphs there. The
+descriptor now retains close-on-exec across handoff. At that revision the site
+attachment protocol could not reserve an independent core's manager socket.
+Installation and activation refused session-controlled graphs there. The
 [permission contract](../HEADLESS_RTC_DESIGN.md#managed-graph-permissions)
 also describes what remains visible to observers. No CUDA, hardware or
 real-time latency qualification was performed.
+
+## Independent core permissions
+
+The next 17 December pass began clean at
+`590a524a8eda89b83f04ef029a697325f065744d` on `codex/simplify-julia-rtc`
+in `julia-rtc`. The separate main checkout had 13 unrelated changes.
+The same Julia 1.13.5 and PipeWireAO versions above apply. CPU only.
+
+Commit `a363bec9` added the [site module](../../runtime/README.md#independent-core-permissions)
+and the live attachment checks. Independent review identified competing
+access grants and stale privilege on policy unload. The module refuses a
+preloaded stock access module or existing clients and destroys the active
+manager connection on unload. A private core configured with the stock
+module first refused startup with `EEXIST`. Hot replacement was not tested.
+
+- The Meson build with `-Dmanagement=false -Dsite_access=enabled` passed.
+  `test/integration/independent_graph_access.jl` passed 19 checks with a
+  systemd user manager. A separate publisher exported a Filter before the
+  first activation and retained the same Node across two manager processes.
+  Its callback received both manager writes. Its own registry writes got
+  `EACCES` after each disconnect. A stock core, wrong unit, wrong PID and
+  simultaneous second connection by the same MainPID failed admission.
+- `test/integration/independent_core_identity.jl` and
+  `test/media_session_private_core.jl` passed 121 checks in total, including
+  native controller grants, private attachment, cancellation and cleanup.
+  The 15 focused test files covering MediaSession, session configuration,
+  runtime, registered application, persistent deployment, runner codec,
+  recovery and Aqua passed 6,932 checks. The CPU `graph_owner` selector
+  passed 121 checks in its separate graph environment.
+
+### Mixed CPU graphs and reset
+
+A disposable `test/graph` fixture used two execution groups. In each, a
+software publisher fed a native `scale-f32` chain, then a Julia
+`leaky-integrator-f32` graph and a software sink. Both native chains ran
+in one host with the CI `ndarray-example` plugin from `44409856`. Each
+Julia graph ran in its own process with three default threads. All six Links
+used two-element F32_LE vectors and schema `test/mixed/1`. The RTC owned
+this private core. This exercised control and negotiation, without a claim
+about frame throughput, numerical output or simultaneous data execution.
+
+- Both sink Links initially failed negotiation. The native trace showed
+  COLUMN_MAJOR outputs and ROW_MAJOR inputs. Passing the existing
+  `--boundary-layout row-major` to each Julia owner fixed both Links.
+- Both native chains initially had only `pipewireao.run-control = true`.
+  Start and Stop worked. Reset expired in ResetGraphs. Adding
+  `pipewireao.reset-control = true` enabled the complete sequence.
+- Before `7c6a159d` four new assertions failed. Missing native Run or Reset
+  status allowed a write followed by an unknown outcome. After the change
+  both cases rejected before sending a request. MediaSession controls and
+  both correction recovery suites passed 617 checks. A separate private-core
+  run passed 17 parameter owner publication and Quit checks and 18 correlated
+  four-stream calibration capture checks.
+- The final mixed lifecycle run passed 18 checks including Warmup, Admit,
+  Start, Stop, Reset, Start, Stop and Quit. The Julia owners exited cleanly.
+  Early test runs forcibly terminated helper processes and produced PipeWire
+  teardown warnings. The final run used native Quit and cooperative provider
+  shutdown and emitted no such warnings.
+- Terminating the common native host while Running caused a required-object
+  fault. Status reported Fault. The initial probe expected ordinary Quit,
+  but the absent owner could no longer acknowledge Hold. The retirement
+  state machine explicitly disconnects in that case. The repeat passed
+  15 checks including an unknown client outcome, recorded Quit failure,
+  disconnected core and retained Fault. Both Julia owners reported revoked
+  bootstrap controllers. No successful Quit was inferred from disconnect.
+
+### Installation and startup observations
+
+`test/runtime_install_registry.jl --direct-session` registered `a363bec9`.
+All 316 installation and relocation checks and 204 installed direct-session
+checks passed, including native Quit, forced session loss and rejection of
+missing provider placement. That installed detector had no managed graph.
+Pkg warned about the disposable app directory outside `PATH`. The test
+invoked its launcher directly. The subsequent two-line control guard in
+`7c6a159d` was exercised from source by the controls and graph checks above.
+
+These are development observations on a shared CPU host with other Julia
+jobs active. They cover different boundaries and cannot be added together.
+
+| Measurement | Observed time |
+| --- | --- |
+| Pkg precompile of the registered RTC with 81 dependencies cached | 109.4 s |
+| First invocation of the installed operator CLI | 3.79 s |
+| Installed software detector, start services and admit session | 4.77, 4.55, 4.54 s |
+| Cached `using PipeWireAORTC` at `7c6a159d` in three fresh processes | 1.326, 1.308, 1.309 s |
+| Cached mixed fixture, first script statement to Ready | 24.71 s |
+| Same run, private core available and manager claimed to Ready | 20.35 s |
+
+Cached runs used `--startup-file=no --compiled-modules=strict --pkgimages=existing`.
+The import used the root project and a single default thread. The mixed run
+used `test/graph` and repeated all 18 lifecycle checks. From the manager
+claim, the harness finished launching children and writing configuration at
+2.26 s. MediaSession construction finished at 3.17 s. The owner connection
+phase ran from 4.51 to 19.09 s, Link connection started at 19.15 s and the
+session awaited admission at 19.64 s. The two Julia owners reported 3.37
+and 3.41 s preparing their graphs, almost entirely compilation. They ran
+concurrently. This does not account for the whole owner wait. Instrument
+each owner's bootstrap milestones before attributing the remaining time.
+
+No instrument application, HIL simulator, GPU, hardware or real-time
+performance was qualified. The independent access test used a retained
+Filter and real systemd services. Full mixed operation on an independently
+supervised instrument core remains unverified.
