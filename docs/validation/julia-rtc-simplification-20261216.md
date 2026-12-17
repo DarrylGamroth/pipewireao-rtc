@@ -252,3 +252,51 @@ passed 16. The [host](../../test/media_session_host.jl),
 22 checks respectively. Host disconnect diagnostics came from the injected
 operation and source Hold failures. This pass did not rerun the complete suite,
 registered relocation, systemd, hardware or timing qualification.
+
+## Current deployment contract
+
+Work began at `2e780e2b` on `codex/simplify-julia-rtc` in the clean
+`julia-rtc` worktree. The primary checkout had 13 existing edits. This pass
+left those files, separate Rust work and installed applications untouched.
+Revision `063d3325` reduces `src/` and `ext/` from 58,920 to 58,186 Julia lines.
+
+Re-export applications from instrument definitions. Fixed installations
+generate one launcher. Site-managed services keep the project selected at
+activation through cleanup. The current contract requires an activation
+digest, readiness notification and cooperative shutdown. Native Quit and
+post-exit recovery have distinct roles. Use FITS selections for startup
+arrays. Live operations 14 and 17 retain their wire formats under
+[RTC-DEV-022](../operations.md#rtc-dev-022--bounded-local-control).
+
+The exporter and startup reader share the simulation declaration validator.
+Wrapper versions 3 through 6 cover the supported graph and pupil modes.
+Recovery clients read controller facts through the named accessors.
+The exported file inventory records paths with null values. Git verification,
+FITS provenance, registered dependency pins and activation checks remain.
+
+CPU verification used Julia 1.13.5, PipeWireAO 0.9.10 and PipeWireAO_jll
+4.0.13+0. The package requires Julia 1.13 or later, excluding the LTS line.
+The private-core tests used the matching native JLL prefix and `TMPDIR=/var/tmp`.
+
+| Check | Result |
+| --- | --- |
+| Focused `--project=test` run of 34 files covering export, calibration, simulator declarations, graph and session owners, admission, controls, site runtime, allocation and Aqua | 7,811 passed |
+| `test/systemd_bus.jl` and `test/systemd_stop.jl` with temporary user units | 60 and 5 passed |
+| `test/integration/portable_managed_prepare.jl` on the CPU FGN example | 28 passed |
+| `test/parameter_owner_private_core.jl` and `test/parameter_ndarray_private_core.jl` | 17 and 9 passed |
+| `test/integration/test_session_fault_helpers.jl` at `496626df` | 126 passed |
+| `test/runtime_install_registry.jl --direct-session` on `063d3325` | 316 installation and relocation checks plus 204 direct-session checks passed |
+
+The missing readiness and shutdown fragment tests reproduced the previous
+fallback in a process that still had the old installer loaded. Both pass in
+a fresh process. The fault harness previously rejected a valid path inventory.
+It now compares installed launcher and environment hashes with the export,
+and rejects a changed Project or Manifest. The Pkg Apps warning about PATH
+applied to the isolated temporary depot. The test invokes its CLI by path.
+
+The installed-session tests exercised native Quit, cooperative systemd
+stop, forced-exit cleanup, provider identity, site promotion and rollback,
+and rejection of a missing provider thread. All 44 edited Julia files parsed.
+
+These are focused software checks. The full suite, independent instrument
+deployments, GPU, hardware and latency qualification were outside this run.

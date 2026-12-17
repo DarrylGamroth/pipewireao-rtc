@@ -370,7 +370,8 @@ stopping and reloading the development session.
 For a configured sparse ndarray parameter, the runner realizes one ordinary
 PipeWire output stream with the local development-only
 `pipewireao.runtime-parameter` factory identity. The configuration declares
-its exact output contract, graph input, link, and initial payload reference.
+its exact output contract, graph input, Link and optional
+[FITS preload](JULIA_DEPLOYMENT_USAGE.md#fits-parameter-preloads).
 The runner owns only that source and link; it does not inspect the delegated
 `filter.graph` body to discover an internal parameter route. PipeWireAO and
 the graph host remain responsible for worker handoff and frame-boundary
@@ -575,8 +576,8 @@ depend on benchmark scripts, temporary evidence directories or git worktrees.
 On 2026-11-06 the user selected PipeWireAORTC as a registered application
 dependency rather than a copied SDK tree. New applications resolve the RTC
 implementation through their exported Project and Manifest. Pkg manages the
-registered dependency closure. The deployment catalog checksums runtime inputs
-outside that environment.
+registered dependency closure. The deployment catalog lists runtime inputs
+outside that environment by package-relative path with a null value.
 Path/source overrides and application development workspaces are rejected.
 The package checkout retains its development test workspace; consuming the
 package as a dependency does not include that workspace in the application's
@@ -584,10 +585,9 @@ dependency closure. Package resources come from the selected installed package.
 
 Instrument repositories own physical identity, simulation definitions, RTC
 configuration, graphs and profiles. Shared export code compiles those declarations
-into a fresh application. Only the small generated RTC shell launcher is
-staged under `rtc/bin`; authored RTC files are preserved. Installation and startup
-use the registered application environment without a copied-source fallback.
-Existing sealed SDKs retain their matching old tools rather than being converted.
+into a fresh application. Installation generates the shell launcher,
+service units and activation record for the selected registered environment.
+Instrument declarations stay in the source repository.
 
 A site may select a shared runtime for its installed services. The site
 records the resolved Julia Project and Manifest as an immutable release.
@@ -1340,8 +1340,8 @@ file; all remaining graph, calibration, control and output paths are relative to
 the physical instrument directory. Shared cold preparation invokes existing AOS
 factories/compiler; AOS has no RTC configuration reader. The version 3 PipeWire
 simulator wrapper selects the YAML definition with `plant.definition` and the RTC
-configuration explicitly with `rtc_configuration`. The older version 2 route
-remains for instruments that select a package and `plant.settings.mirror_description`.
+configuration explicitly with `rtc_configuration`. The wrapper requires the instrument
+publication, calibration identity and prescription identity.
 
 The RTC can generate its schema 2 publication with no simulation files present.
 The wrapper's `instrument` and `calibration_identity` values derive from the RTC
@@ -1410,7 +1410,7 @@ queue fragments under `rtc/`, optional analysis under `analysis/`, GUI views
 under `gui/`, and calibration recipe/inputs/artifacts/records under `calibration/`.
 `InstrumentExport.prepare` copies this source into fresh output, applies an
 explicit host deployment profile, renders shared core/client templates, generates
-the publication and records runtime input checksums in the deployment catalog.
+the publication and inventories runtime input paths in the deployment catalog.
 A matching registered Manifest is required for installation. Output without
 a Manifest supports offline preparation. The exporter owns no processes,
 links or live controls.

@@ -227,10 +227,22 @@ with the selected science dependencies. Match the remote, node names, shapes,
 element types, schemas, command units and metadata to the receiving RTC profile
 or SPA plugin. The session authority owns links and admission.
 
+The instrument selects the scientific inputs, controller graphs, calibration
+and deployment profile. Match command ordering, units, rate, layout and
+acquisition identity at both ends. Optional GUI observations must never
+hold up acquisition.
+
+RTC reads managed simulation declarations for a selected graph (version 3),
+external pupil (4), pupil source (5) or clocked optics (6). These version
+numbers describe `simulation.conf`. The standalone HIL schemas above have
+their own numbering. The exporter and startup reader validate the same
+declaration after profile overrides. Regenerate package-based simulations
+from the instrument definition and explicit RTC configuration.
+
 For a managed instrument profile, select `kind: hil` and start the HIL package's
 `src/managed.jl` launcher in a separate process. The launcher publishes
 Preparing before loading HIL and AOS. Its optional PipeWireAORTC extension
-accepts the existing sealed `simulation.conf`, the private remote and the
+accepts the prepared `simulation.conf`, the private remote and the
 specified control and bootstrap identities. Cold authoring and calibration preparation use the
 shared configuration APIs. HIL owns simulation execution and publishes the
 data and source-control Nodes. RTC verifies the incarnation, admits the

@@ -12,6 +12,12 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### Julia session and preparation
 
+Regenerate exports before installation. Startup requires the current
+activation record, readiness notification and cooperative shutdown. The
+exporter validates simulation overrides through the startup reader.
+Use [FITS selections](JULIA_DEPLOYMENT_USAGE.md#fits-parameter-preloads)
+for startup parameters. See [verification](validation/julia-rtc-simplification-20261216.md#current-deployment-contract).
+
 Deployment validation and MediaSession now share execution-group policy.
 The installer rejects unsupported primary protocols before independent binding.
 [CPU checks](validation/julia-rtc-simplification-20261216.md) support limiting
@@ -159,14 +165,13 @@ can supply the Project when the instrument omits one. Installed admission
 verifies the selected configuration and live identities before Ready. The
 site can select a shared release for future RTC service starts. Running
 sessions retain their captured release through shutdown. The fixed-environment
-installer stages its package cache and binds strict shutdown hooks even for
-a sealed historical launcher. Direct stop retains the exact systemd
-invocation through exit reconciliation. Installed managed and direct Classic CPU fixtures
+installer stages its package cache and generates one launcher. Direct stop retains
+the exact systemd invocation through exit reconciliation. Installed managed and direct Classic CPU fixtures
 each admitted all 20 Links, primed while open and accepted native Quit.
 [Deployment commands](../README.md#deploy-an-instrument-from-its-definitions) ·
 [Installed-session evidence](reviews/20261125-installed-session/REVIEW.md#implementation-and-verification)
 
-Newly installed RTC units pass systemd stop requests to MediaSession on its
+RTC units pass systemd stop requests to MediaSession on its
 control task. Normal retirement runs in the RTC process after the native
 shutdown fence, with an invocation-specific receipt available to the emergency
 post-exit hook. [Installed cleanup](SYSTEMD_SESSION_STARTUP.md#cleanup)

@@ -5,6 +5,13 @@ source release. Systemd owns process lifetime.
 
 ## Startup
 
+Use the generated `Type=notify` session unit with `NotifyAccess=main`,
+its activation digest and the cooperative stop hook. Persistent graph
+services also require readiness notification and cooperative shutdown.
+Reinstall the application after regenerating its export. Restart managed
+owners as a cohort. Keep retained service files until their processes and
+cgroups have exited.
+
 Installation validates the deployment, topology, Julia environment and selected
 executable. It writes `systemd/session-activation.json` and binds its SHA-256
 digest into the generated session unit. The document records the installed
@@ -19,14 +26,16 @@ result in a fresh Julia process using `--compiled-modules=strict`. This
 check runs offline, before the operator selects the service. It starts no
 graph, exercises no simulated input and requires no custom sysimage.
 
-The RTC, its service stop and cleanup commands, and the operator launcher in a
-new fixed installation use strict cache loading.
+A fixed installation uses one launcher with strict cache loading for the
+operator and service hooks. A site-managed service pins its cleanup hook
+to the Julia project selected for that invocation. Changing the site release
+affects subsequent starts.
 If Julia cannot use the required images, the command exits and Julia reports
 which package it could not load. Install a fresh copy under the deployment's
 Julia environment before selecting it. Keep the sources and native artifacts
 from the pinned Manifest available. Static profile settings for
 `JULIA_DEPOT_PATH`, `JULIA_LOAD_PATH` and `JULIA_CPU_TARGET` are checked
-during installation. New strict-cache units default to the active project and
+during installation. Fixed installations default to the active project and
 Julia standard libraries (`JULIA_LOAD_PATH=@:@stdlib`), matching the cache
 verification process. Direct profile settings can override this value. Supply
 manager-level depot and CPU target settings to the installer too.
@@ -344,7 +353,7 @@ applied correction separately. The timing hooks run during owner startup.
 
 ## Cleanup
 
-On a newly installed unit, `systemctl --user stop` writes the invocation's
+`systemctl --user stop` writes the invocation's
 stop request in its private runtime directory. MediaSession reads the request
 on its control task and submits it to the same HSM that handles operator
 native Quit. The HSM coordinates source hold and outstanding command adoption,
@@ -374,21 +383,7 @@ An interrupted activation, failed shutdown or abrupt exit runs the
 emergency hook. A managed fallback revokes owned ingress before stopping
 consumers, and fences consumer and file cleanup if the ledger is unreadable
 or ownership is uncertain. The direct fallback retires the exact
-invocation's discovery locator. Reinstall the unit to select this handoff.
-Existing installed units use the shutdown hooks from their pinned RTC.
+invocation's discovery locator.
 
-## Implementation and validation
-
-1. Add literal argument/environment unit rendering; retire unused transient
-   coordinator launch and cleanup functions.
-2. Render/install exact invocation fragments, launch core then the owner target,
-   and retain loaded definitions and actual owner identities.
-3. Extend existing cleanup to cancel target and member jobs and remove owned
-   fragments after proven quiescence.
-4. Check unit escaping and discovery, actual systemd argument round trips,
-   selected Copper FGN/JFG startup/native controls/teardown, and obtain an
-   independent review of ordering and uncertainty handling.
-
-These are deployment checks. They do not upgrade previous numerical, timing,
-hardware, Classic or row-block qualification claims. Validation evidence
-is recorded separately after execution.
+See the [verification index](EVIDENCE_INDEX.md) for tested deployments and
+the limits of the software checks.
