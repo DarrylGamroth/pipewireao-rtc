@@ -186,6 +186,16 @@ For a deployment with independently prestarted graph services, include the
 instrument's graphs in its planned restart after promotion.
 [Retained controller restart](docs/SYSTEMD_SESSION_STARTUP.md#keep-controller-graph-services-running-across-an-rtc-restart)
 
+For a batch of fixed installations, load the registered package once in the
+instantiated environment using the service account's Julia executable, depot
+and CPU target. Skip this step when a compatible package image is already
+available. The installer can then reuse that image and still verifies each
+installed cache. See the [CPU measurements](docs/validation/julia-rtc-simplification-20261216.md#installation-and-restart).
+
+```sh
+julia --startup-file=no --threads=1,0 --project="$site_environment" -e 'using PipeWireAORTC'
+```
+
 Link the generated units once for your chosen instance. On every subsequent
 launch, start the installed service. MediaSession verifies its live owners and
 Links and reports Ready with the integrators open.

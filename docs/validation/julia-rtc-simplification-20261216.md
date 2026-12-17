@@ -1,0 +1,224 @@
+# Julia session and preparation checks · 16 December 2026
+
+The registered check used commit `d9d875da`, tree `5bdc6d8031082dc6784ead469033190b1566793a`.
+The Julia package keeps one launcher, one execution-group policy and the existing
+application format. Only the export module changes its compiler settings. The session
+and graph execution settings are unchanged.
+
+## Revisions and scope
+
+The baseline is `22c2c62f8388b2cbf1e0dcc564f7ec918ac44227`. The
+`codex/simplify-julia-rtc` worktree started clean in `julia-rtc`. The original
+`main` checkout had 13 changes in configuration, documentation, editor settings
+and tests. The paused Rust worktree had eight. Neither contributed changes to
+this comparison. Physical Julia source under `src` and `ext` fell from 59,177 to
+59,063 lines. Tests and historical records are excluded from those counts.
+
+- Source roles no longer select private processing or launch order. Reject an
+  unsupported protocol before converting a managed source to an independent
+  stream. The retired archive reader has no alias. Before a release, migrate the
+  six calls in the instrument repository's `test/calibration.jl` at `63de441`.
+  The old environment remains necessary to replay those cases.
+- `DeploymentConfiguration.execution_groups` resolves membership, processing
+  nodes, grants and passive boundaries. Each session resolves the declared plan
+  before discovery and checks live node identities on admission. Omission selects
+  runner ownership. Explicit null is invalid.
+- Unit and runtime path validation live in `SystemdOwners`. MediaSession loads
+  before the installer, catalog and operator clients. The public package still
+  loads these tools in a normal import.
+
+## CPU measurements
+
+Julia 1.13.5 on Linux, one default thread, no interactive threads, one OpenBLAS
+thread and CPU 8 for each timed process. PipeWireAO 0.9.10 used PipeWireAO_jll 4.0.13+0
+artifact `72e6d95346480df9ead04edf6c4108837aecaeaf`. Existing site activity
+continued. No accelerator or physical device was used.
+
+The export trial used the small acquisition fixture from
+[the installation selector](../../test/runtime_install.jl), through creation
+of the authored directory and CPU profile. In each new Julia process, time
+`Base.invokelatest(InstrumentExport.prepare, source, destination; profile, prefix)`
+with `@timed` after loading the package. Use three fresh destinations, changing
+only the instrument ID to `other-camera` for the third. This offline fixture
+omits the deployment Manifest. The registered installation check separately
+exercises the resolved application. The numbers below are seconds, median /
+maximum over three processes per version in candidate, baseline, baseline,
+candidate, candidate, baseline order.
+
+| Measurement | Baseline | Candidate |
+| --- | ---: | ---: |
+| First export | 13.647 / 13.963 | 9.798 / 10.018 |
+| Compilation during first export | 13.084 / 13.373 | 9.318 / 9.534 |
+| Identical export | 0.330 / 0.335 | 0.323 / 0.324 |
+| Changed instrument ID | 0.324 / 0.326 | 0.325 / 0.325 |
+
+All six runs completed. First-call allocations fell from 1.996 to 1.191 GB.
+The 18 files matched by SHA-256 on each unchanged repeat. Only
+`instrument.yaml` and `instrument.json` changed on the third build. The
+inventory in `deployment.conf` records paths. Repeat calls reported zero
+compilation time. This fixture does not predict the cost of preparing an optical
+model, starting an instrument or processing frames.
+
+A second trial supplied the complete registered Manifest to `prepare` and
+checked its SHA-256 in every output. The two Manifests differed only in the
+RTC tree hash. The baseline, candidate, candidate, baseline order produced
+first exports of 14.065, 10.104, 9.934 and 14.075 s respectively. Median time
+fell from 14.070 to 10.019 s (29%). Identical repeats took 0.348–0.355 s and
+the changed input took 0.346–0.350 s. All 19 files matched on identical builds.
+The same two files changed with the new instrument ID.
+
+Five interleaved fresh processes per variant measured `@time using PipeWireAORTC`
+with `--startup-file=no --compiled-modules=strict --pkgimages=existing`.
+All imports succeeded. The prototype omitted the tooling includes after
+MediaSession in a disposable copy.
+
+| Import | Median (s) | Maximum (s) | Catalog, export and SQLite loaded |
+| --- | ---: | ---: | --- |
+| Baseline | 1.176 | 2.411 | Yes |
+| Candidate | 1.242 | 2.290 | Yes |
+| Prototype | 1.181 | 2.239 | No |
+
+The prototype retained FITSIO, Pkg and YAML. It passed the 31 first-dispatch
+assertions. The timing ranges overlapped, so the prototype was discarded.
+
+A separate prototype requested precompilation of the exact `prepare` keyword
+signature for this profile. The first import including package-image creation
+took 135.94 s and a fresh export then took 9.73 s. The corresponding candidate
+observations were 134.93 and 9.80 s. These single image builds are exploratory.
+There is no demonstrated first-use saving from adding the signature to the
+package. The retained compiler setting is local to `InstrumentExport`.
+
+## Installation and restart
+
+[Registered installation and relocation](../../test/runtime_install_registry.jl)
+passed 350 assertions. These included all five sealed launcher forms, a modified
+launcher rejection, exact dependency trees and a relocated application. The
+first installed operator CLI invocation took 3.21 s. This exercises the sealed
+launcher templates with the selected release. No existing site installation
+was replaced or retested.
+
+For the five launcher compatibility cases the elapsed seconds from creation of
+`rtc-package-cache` to creation of `systemd/pipewireao-session@.service` were
+66.30, 67.68, 68.62, 68.12 and 67.84, measured by filesystem birth times. Each
+installation contained about 245 MB of logical cache files. This interval
+includes [staging, strict verification and activation](../../src/deployment/session_install.jl).
+The private depot had a checkout image and lacked the reusable registered image
+at that point. It would be misleading to attribute this entire interval to
+compilation or to count it on every start.
+
+[Installed direct attachment](../../test/integration/portable_direct_session.jl)
+passed 204 assertions. Three successful launch and admission phases took
+4.136, 4.254 and 4.099 s. The intentionally missing provider thread interrupted
+one admission after 5.776 s. The test checked cleanup, link withdrawal, restart,
+Stop and Reset, native Quit, forced process exit, provider replacement and site
+runtime promotion and rollback. The registered detector install reused the
+depot's compiled package image. The private and shared paths were hard
+links to the same file. Its cache-to-unit interval was 4.32 s. This direct deployment
+has different launch settings from the five compatibility cases.
+
+### Matched detector starts
+
+A temporary driver used the portable detector fixture with one controller
+process and two private registered trees from the exact commits above. Their
+application Manifests differed only in the RTC package tree. Each trial created
+a fresh private core, waited for the same detector port contract, installed the
+same declared topology and ran the RTC on CPU 8. The driver alternated candidate
+and baseline, starting with the candidate. It checked Ready, Running, Reset,
+Stop, a pending detector buffer, native Quit and release of that buffer.
+The independent core and detector retained their original process identities.
+
+The systemd interval uses `InactiveExitTimestampMonotonic` to
+`ActiveEnterTimestampMonotonic`. Process intervals start at
+`ExecMainStartTimestampMonotonic`. The external Status endpoint is the return of
+`SessionRuntime.session_status` after `start!`, including its owner checks.
+The controller's first call includes cold client work. A preliminary timing
+probe incorrectly required inactive exit to precede process start. The fields
+differed by 0.44 ms in the opposite order. The reported trials validate each
+timestamp independently against activation, excluding the probe.
+
+All six starts succeeded, with 228 assertions and zero misses of the
+10 s systemd Ready target. Values are median / maximum in seconds over three
+starts per version.
+
+| Interval | Baseline | Candidate |
+| --- | ---: | ---: |
+| systemd to Ready | 4.111 / 4.141 | 4.187 / 4.257 |
+| Process to Ready | 4.111 / 4.141 | 4.187 / 4.257 |
+| Process to external Status | 4.829 / 4.879 | 4.929 / 5.757 |
+| Cache directory to service unit | 4.352 / 4.440 | 4.340 / 4.464 |
+
+The Ready ranges overlap. There is no measured startup improvement. All six
+installs reused the corresponding package image from a preloaded depot, verified
+by inode. For repeated fixed installs, [load the registered project once](../../README.md#deploy-an-instrument-from-its-definitions)
+with the same Julia build and CPU target. This reuses Julia's normal package cache
+and preserves the installer's verification of the private copy.
+
+### Independent detector delivery
+
+A separate CPU 8 run instrumented `check_detection!` in the
+[native host test](../../test/media_session_host.jl). From the first call until
+the exact signed two-element sample was verified took 247.8 ms, including
+first-use work. After Stop, the independent source and sink exchanged 100
+more consecutive samples synchronously. All values matched and no wait reached
+the fixture's five-second timeout. Median elapsed time per call was 18.91 µs,
+maximum 94.06 µs and population standard deviation 18.24 µs. This measures
+transport and the test client. It has no periodic frame budget. Closed-loop
+frame misses, jitter under instrument load and physical performance remain
+unqualified.
+
+## Verification
+
+- A baseline probe accepted explicit null ownership and allowed an unsupported
+  protocol with valid bootstrap to be converted to an external stream. The
+  same two cases now fail validation before discovery or launch.
+- With the resolved workspace, run `julia --startup-file=no --project=test test/runtests.jl`.
+  The initial run stopped at a direct-install fixture that only named a source
+  role. The resumed tests found a second such fixture in the site service tests.
+  The revised tests use explicit protocols, retaining the missing declaration
+  as a negative test. All earlier suites passed, including Aqua and the warmed
+  allocation checks. Rerunning from `test_persistent_graph_deployment.jl` through
+  the end passed. The additional ownership, latest-hold and unsupported protocol
+  checks passed separately. The expected missing-blob diagnostic is produced
+  by the configuration store's deliberate removal of a loose Git object.
+- [Package-image dispatch](../../test/media_session_pkgimage.jl) passed 31 checks.
+  [Offline preparation](../../test/runtime_install.jl) passed 16 checks, including
+  deterministic rebuild and publication of the changed calibration identity.
+- [Managed FGN preparation](../../test/integration/portable_managed_prepare.jl)
+  passed 28 checks with the CI example plugin. This covers managed startup
+  through preparation and owned cleanup before graph admission.
+  [Native host](../../test/media_session_host.jl) passed 171 checks including
+  detector values, Stop, controller replacement and terminal faults.
+  [Core identity](../../test/integration/independent_core_identity.jl) passed
+  13 checks on private sockets, including refusal of a substituted core.
+
+For registration use the [registry selector](../../test/runtime_install_registry.jl)
+with `--direct-session`. An initial run set `JULIA_PKG_SERVER` to an empty string.
+That selected a stale unpacked General registry here. Its YAML entries stopped
+at 0.4.17, while the locked tree requires 0.4.18. Unsetting that override selected
+the up-to-date local compressed registry. The isolated CLI directory is outside
+`PATH` by design, so the selector calls the installed app by absolute path.
+
+## Distribution check
+
+A one-time case-insensitive name and content scan included binary bytes,
+compressed contents and generated output. The search expression stayed outside
+the repository. The registered package had 2,855 files,
+including 218 archives. The final source tree also passed the scan.
+The detector export, direct deployment and installation from export had 19, 181
+and 179 files respectively. All scans were clean. An incidental match in a
+historical SVG was confined to the encoded WOFF2 font. The decoded font and
+the remaining SVG content were clean. The guide links to its original render.
+
+## Historical records
+
+The two retired identifiers remain reserved in
+[the architecture](../architecture.md#retired-deployment-decision) and
+[the operating contract](../operations.md#rtc-dev-028--retired).
+The old supervisor fixture set has no current reader. Original historical
+comparisons, associated raw measurements, scripts, diagrams and protocol
+fixtures remain in Git. Use the complete tree at
+[`6a82af29`](https://github.com/DarrylGamroth/pipewireao-rtc/tree/6a82af292ffc9a772be0e37bd5f21831f17ad346)
+for replay, including the original checksums. All 223 retired files were compared
+byte for byte with that revision, an ancestor of `origin/main`. Mixed excerpts
+retain links to their original context. Historical counts and conclusions
+apply only to the revisions that produced them.

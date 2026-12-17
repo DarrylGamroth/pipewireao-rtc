@@ -750,7 +750,8 @@ calibration and plant oracle.
 
 ## Retired deployment decision
 
-**RTC-ARCH-022** is retired. Its identifier remains reserved.
+**RTC-ARCH-022** and [RTC-DEV-028](operations.md#rtc-dev-028--retired)
+are retired. Both identifiers remain reserved.
 
 ## Instrument calibration through deployed endpoints
 

@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-14. The active scope is the non-actuating development RTC.
+Updated 2026-12-16. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -9,6 +9,14 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 [Operating requirements](operations.md#requirements) · [Task index](README.md)
 
 ## Current work
+
+### Julia session and preparation
+
+Deployment validation and MediaSession now share execution-group policy.
+The installer rejects unsupported primary protocols before independent binding.
+[CPU checks](validation/julia-rtc-simplification-20261216.md) support limiting
+compilation in the exporter and keeping one Julia package. Migrate the remaining
+instrument calibration tests before releasing the archive reader removal.
 
 ### Session clients and simulator owners
 
