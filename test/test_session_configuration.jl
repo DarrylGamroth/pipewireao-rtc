@@ -449,7 +449,7 @@ module S
 import PipeWireAORTC.SystemdOwners: valid_invocation, ROLE, PREFIX
 import ..events
 cancel_start_jobs!(args...; kwargs...) = push!(events, "cancel")
-listed_jobs(args...; kwargs...) = Pair{String,String}[]
+cancel_unit_starts!(invocation, unit; kwargs...) = push!(events, "cancel $unit")
 cleanup_unit(unit; kwargs...) = push!(events, unit)
 end
 monotonic() = 0.0
@@ -494,7 +494,9 @@ end
                 )
                 @test LaunchLedgerCleanupTests.events == [
                     "cancel",
+                    "cancel pipewireao-owner-$invocation-core.service",
                     "pipewireao-owner-$invocation-core.service",
+                    "cancel pipewireao-owner-$invocation-simulator.service",
                     "pipewireao-owner-$invocation-simulator.service",
                 ]
             end

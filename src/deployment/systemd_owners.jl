@@ -511,6 +511,11 @@ function wait_empty(
     end
 end
 
+function no_start_job(service::Service; clock)
+    jobs = listed_jobs(service.coordinator.invocation; clock)
+    return !any(job -> last(job) == service.unit, jobs)
+end
+
 function stop_result(
     service::Service,
     grace::Real;
@@ -528,10 +533,7 @@ function stop_result(
     values = properties(service.unit; clock)
     if isempty(service.invocation)
         if quiescent_unit(service.unit; clock) &&
-            !any(
-            pair -> pair.second == service.unit,
-            listed_jobs(service.coordinator.invocation; clock),
-        )
+            no_start_job(service; clock)
             return :stopped
         end
         return :uncertain
@@ -548,10 +550,7 @@ function stop_result(
     if quiet
         if !old_process_exists(service.main_pid, service.start_ticks) &&
             cgroup_empty(service.cgroup) &&
-            !any(
-                pair -> pair.second == service.unit,
-                listed_jobs(service.coordinator.invocation; clock),
-            )
+            no_start_job(service; clock)
             return :stopped
         end
         fail(
@@ -637,46 +636,66 @@ function parse_units(output, invocation)
     return unique(units)
 end
 
+# The session client and owner have different command budgets. Both consume
+# the same records, but only invocation-owned start jobs may be cancelled.
+struct SystemdJob
+    id::String
+    unit::String
+    operation::String
+end
+
+function query_jobs(run)
+    output = run([
+        "systemctl", "--user", "list-jobs", "--all", "--plain", "--no-legend", "--no-pager"
+    ])
+    jobs = SystemdJob[]
+    for line in eachline(IOBuffer(output))
+        isempty(strip(line)) && continue
+        fields = split(strip(line); limit = 4)
+        length(fields) >= 3 && occursin(r"^[0-9]+$", fields[1]) ||
+            fail("invalid systemd job record")
+        push!(jobs, SystemdJob(fields[1], fields[2], fields[3]))
+    end
+    return jobs
+end
+
+function query_jobs(; deadline, clock)
+    return query_jobs() do argv
+        result = checked(argv; deadline, clock)
+        result.returncode == 0 || fail("cannot list systemd jobs")
+        result.stdout
+    end
+end
+
+function start_jobs(jobs, invocation)
+    prefix = PREFIX * invocation * "-"
+    target = cohort_name(invocation)
+    selected = Pair{String,String}[]
+    for job in jobs
+        job.operation == "start" || continue
+        if job.unit != target
+            startswith(job.unit, prefix) && endswith(job.unit, ".service") || continue
+            role = chop(job.unit; head = length(prefix), tail = length(".service"))
+            occursin(ROLE, role) || continue
+        end
+        push!(selected, job.id => job.unit)
+    end
+    return selected
+end
+
 function listed_jobs(
     invocation;
     deadline = nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
-    result = checked(
-        [
-            "systemctl",
-            "--user",
-            "list-jobs",
-            "--all",
-            "--plain",
-            "--no-legend",
-            "--no-pager",
-        ];
-        deadline,
-        clock,
-    )
-    result.returncode == 0 || fail("cannot list invocation start jobs")
-    return parse_jobs(result.stdout, invocation)
+    return start_jobs(query_jobs(; deadline, clock), invocation)
 end
 
-function parse_jobs(output, invocation)
-    prefix = PREFIX * invocation * "-"
-    jobs = Pair{String,String}[]
-    for line in split(output, '\n'; keepempty = false)
-        fields = split(strip(line))
-        length(fields) >= 3 || continue
-        job, name, operation = fields[1:3]
-        occursin(r"^[0-9]+$", job) &&
-        startswith(name, prefix) &&
-        (endswith(name, ".service") || name == cohort_name(invocation)) || continue
-        if name == cohort_name(invocation)
-            operation == "start" && push!(jobs, job => name)
-        else
-            role = name[(length(prefix)+1):(end-length(".service"))]
-            occursin(ROLE, role) && operation == "start" && push!(jobs, job => name)
-        end
+function cancel_unit_starts!(invocation, unit; deadline, clock)
+    for (id, name) in listed_jobs(invocation; deadline, clock)
+        name == unit && cancel_job(id; deadline, clock)
     end
-    return jobs
+    return nothing
 end
 
 function cancel_job(
@@ -685,21 +704,7 @@ function cancel_job(
     result = checked(["systemctl", "--user", "cancel", job]; timeout = 5, deadline, clock)
     result.returncode == 0 && return nothing
     # A job can finish between listing and cancellation.
-    current = checked(
-        [
-            "systemctl",
-            "--user",
-            "list-jobs",
-            "--all",
-            "--plain",
-            "--no-legend",
-            "--no-pager",
-        ];
-        deadline,
-        clock,
-    )
-    current.returncode == 0 || fail("cannot recheck owner start job $job")
-    any(line -> startswith(strip(line), job * " "), split(current.stdout, '\n')) &&
+    any(item -> item.id == job, query_jobs(; deadline, clock)) &&
         fail("cannot cancel owner start job $job")
     return nothing
 end

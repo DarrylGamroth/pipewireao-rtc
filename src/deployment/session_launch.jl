@@ -1068,9 +1068,7 @@ function cleanup_role!(
     end
     invocation = record["invocation"]
     unit = S.PREFIX * invocation * "-" * role * ".service"
-    for job in S.listed_jobs(invocation; deadline, clock)
-        job.second == unit && S.cancel_job(job.first; deadline, clock)
-    end
+    S.cancel_unit_starts!(invocation, unit; deadline, clock)
     if optional_role(record, role)
         # An optional service is submitted asynchronously. Its exact fragment
         # authorizes cleanup even if no MainPID was observed by ExecStartPost.
@@ -1121,9 +1119,7 @@ function cleanup_invocation!(
         S.cancel_start_jobs!(invocation, deadline; clock)
         for role in ("core", String(source_role))
             unit = S.PREFIX * invocation * "-" * role * ".service"
-            for job in S.listed_jobs(invocation; deadline, clock)
-                job.second == unit && S.cancel_job(job.first; deadline, clock)
-            end
+            S.cancel_unit_starts!(invocation, unit; deadline, clock)
             S.cleanup_unit(unit; deadline, clock)
         end
         fail(

@@ -152,23 +152,10 @@ end
 function _unit_has_jobs(
     unit, deadline; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock()
 )
-    result = checked(
-        [
-            "systemctl",
-            "--user",
-            "list-jobs",
-            "--all",
-            "--plain",
-            "--no-legend",
-            "--no-pager",
-        ],
-        deadline;
-        clock,
-    )
-    any(split(result.stdout, '\n'; keepempty = false)) do line
-        fields = split(strip(line))
-        length(fields) >= 3 && fields[2] == unit
+    jobs = S.query_jobs() do argv
+        checked(argv, deadline; clock).stdout
     end
+    return any(job -> job.unit == unit, jobs)
 end
 
 function _unrun_fields(values, root)

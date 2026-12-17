@@ -32,7 +32,17 @@ const INVOCATION = "0123456789abcdef0123456789abcdef"
         "82 pipewireao-owner-$(INVOCATION)-core.service start running\n" *
         "83 pipewireao-owner-$(INVOCATION)-source-owner.service stop waiting\n" *
         "84 pipewireao-owner-$(INVOCATION)f-source-owner.service start waiting\n"
-    @test SO.parse_jobs(jobs, INVOCATION) ==
+    observed = SO.query_jobs() do argv
+        @test argv == [
+            "systemctl", "--user", "list-jobs", "--all", "--plain", "--no-legend", "--no-pager"
+        ]
+        jobs
+    end
+    @test getfield.(observed, :operation) == ["start", "stop", "start"]
+    @test isempty(SO.query_jobs(Returns("")))
+    @test_throws SO.OwnerError SO.query_jobs(Returns("81 unknown.service"))
+    @test_throws SO.OwnerError SO.query_jobs(Returns("bad unknown.service start waiting"))
+    @test SO.start_jobs(observed, INVOCATION) ==
         ["82" => "pipewireao-owner-$(INVOCATION)-core.service"]
 end
 
@@ -384,7 +394,7 @@ end
         "84 $target stop waiting\n" *
         "85 pipewireao-owner-ffffffffffffffffffffffffffffffff-core.service start waiting\n" *
         "86 pipewireao-owner-$(INVOCATION)f-cohort.target start waiting\n"
-    @test SO.parse_jobs(jobs, INVOCATION) == ["82" => core, "83" => target]
+    @test SO.start_jobs(SO.query_jobs(Returns(jobs)), INVOCATION) == ["82" => core, "83" => target]
 end
 
 @testset "retained owner identity and recursive cgroup evidence" begin
