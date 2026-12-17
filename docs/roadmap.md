@@ -24,7 +24,11 @@ The installer rejects unsupported primary protocols before independent binding.
 compilation in the exporter and keeping one Julia package. The package modules
 and `session_cli.jl` replace the import-only scripts. The
 [cleanup checks](validation/julia-rtc-simplification-20261216.md#follow-up-cleanup)
-cover the active control and preparation paths. Migrate the remaining instrument
+cover the active control and preparation paths. The
+[shared interfaces](validation/julia-rtc-simplification-20261216.md#shared-julia-interfaces)
+now enforce the same session contract at install and start. Feedback receivers
+share calibration checks. Recovery keeps one release per operation, including
+when controllers close in stages. Migrate the remaining instrument
 calibration tests before releasing the archive reader removal.
 
 ### Session clients and simulator owners

@@ -300,3 +300,85 @@ and rejection of a missing provider thread. All 44 edited Julia files parsed.
 
 These are focused software checks. The full suite, independent instrument
 deployments, GPU, hardware and latency qualification were outside this run.
+
+## Shared Julia interfaces
+
+This pass started at `d610fdce` on `codex/simplify-julia-rtc` in the clean
+`julia-rtc` worktree. The 13 existing changes on `main` and the separate
+Rust worktree were left alone. The Julia source at `c000ca08` contains 57,614
+lines across 139 tracked files in `src/` and `ext/`, down from 58,186.
+Count physical lines in the same paths at both revisions. Tests and docs
+are excluded.
+
+| Change | Commit | Net lines removed |
+| --- | --- | ---: |
+| Dispatch graph and pupil feedback preparation on the receiver | `c000ca08` | 375 |
+| Share native decoding and client verification across profiles | `8cd65ef2` | 83 |
+| Validate the session profile, service identity and shutdown hooks | `2de82797` | 18 |
+| Dispatch selection, proof and close effects on controller scope | `6082d645` | 72 |
+| Remove the unused `Placement.pin_supervisor` and its child-process test | `5ee8b3a5` | 24 |
+
+A separate check found 174 lines in repeated blocks before the change and
+84 afterward. In sorted file order, strip leading and trailing whitespace,
+omit empty lines and lines beginning with `#`, and compare consecutive
+ten-line windows within each file against all preceding windows. Count
+each position in a repeated window once. This measures literal repetition
+only. It cannot establish that similar operations have the same contract.
+
+- Both receivers verify each selected branch once. The graph keeps its
+  frontend and reference checks. The pupil source verifies physical
+  equivalence and records the verified calibration index digest. The CPU
+  run exposed a missing 512 MiB asset bound from the previous cleanup and
+  a stale receipt path in the refactor. The same run passed after restoring
+  the bound and checking the receipt digest against the file.
+- Native profile methods retain separate admission rules. Bootstrap can
+  observe Preparing. Acquisition accepts Prepared or Connected. Calibration
+  actions require Connected. Failure closes the client under the original
+  verification contract.
+- Both text and structured systemd commands must match the same argument
+  vector. Systemd CPU isolation and native loop placement remain in use.
+- Recovery validates the selection before sending a release. Subsequent
+  closes require fresh per-controller readiness and preserve independent
+  adoption generations. A wrong single-controller selection leaves the
+  operation in Holding without issuing a release.
+
+CPU checks used Julia 1.13.5, PipeWireAO 0.9.10, PipeWireAO_jll 4.0.13+0
+and `TMPDIR=/var/tmp`. The package excludes Julia 1.10.14 LTS. The focused
+runs overlap and their counts should be read separately.
+
+| Check | Passed |
+| --- | ---: |
+| Preparation, asset and export tests | 696 |
+| Graph and pupil feedback in `test/science` | 86 |
+| Native profiles, codecs, clients, dispatch and Aqua | 1,138 |
+| Session, site, systemd and application composition | 1,159 |
+| Recovery, readbacks and loop placement | 696 |
+| Private PipeWire bootstrap, acquisition, calibration and parameter paths | 211 |
+| `test/systemd_bus.jl` and `test/systemd_stop.jl` | 65 |
+| `test/integration/portable_managed_prepare.jl` with the CI example plugin | 23 |
+| Registered installation and relocation | 316 |
+| Installed direct attachment, native Quit and cleanup | 204 |
+
+The complete `test/runtests.jl` run under `--project=test` passed 16,251
+checks and reported one error in a stale Git export assertion. It expected a checksum
+when Git was unavailable. The
+[inventory contract](../JULIA_DEPLOYMENT_USAGE.md#package-and-resources)
+requires null entries in either environment. The test-only change at
+`6ec6b3df` checks acceptance of null and rejection of a 64-digit checksum.
+All 18 checks in `test/test_git_export.jl` then passed. Only that file was
+rerun. The separate Git catalog test removes an object on purpose and
+its 29 checks passed, including the expected retrieval failure.
+
+All 32 edited Julia files parsed. The registered selector ran
+`test/runtime_install_registry.jl --direct-session` against the committed
+package. Its isolated Pkg Apps directory was outside PATH. The installation
+test calls the CLI by its absolute path. Pkg reported 70.8 seconds for
+PipeWireAORTC precompilation with 81 dependencies already compiled.
+
+The three successful software-detector starts spent 4.589, 4.463 and
+4.467 seconds in `systemctl --user start` through service readiness.
+This excludes unit staging, daemon reload and subsequent ledger checks.
+The missing-thread case correctly interrupted admission. The core tests
+overlapped this run. These observations do not establish a speedup.
+
+No accelerator, physical-device or timing qualification was performed.
