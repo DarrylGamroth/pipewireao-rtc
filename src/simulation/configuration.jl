@@ -21,6 +21,8 @@ public text,
 
 public configuration, requires_proper, load_instrument, plant_settings
 
+const MAX_RETAINED_BYTES = 512 * 1024 * 1024
+
 """Require a nonempty configuration string without NUL bytes, at most 16 KiB."""
 text(value, label) = throw(ArgumentError("$label must be a nonempty string"))
 function text(value::String, label)
@@ -38,6 +40,16 @@ function integer(value::Integer, label, lower, upper)
     return Int(value)
 end
 
+
+# All simulation modes and feedback profiles use the same device ordinals.
+function backend_device(document)
+    backend = text(document["backend"], "backend")
+    backend in ("cpu", "cuda", "amdgpu") ||
+        throw(ArgumentError("simulation backend must be cpu, cuda or amdgpu"))
+    device = integer(document["device"], "device", backend == "amdgpu" ? 1 : 0,
+                     backend == "cpu" ? 0 : typemax(Int32))
+    return Symbol(backend), device
+end
 
 pacing_period(value, rate) =
     throw(ArgumentError("pacing_rate_hz must be finite between zero and the model rate"))
@@ -229,14 +241,7 @@ function configuration(path, document::AbstractDict)
     exposure_ns = UInt64(integer(document["exposure_ns"], "exposure_ns", 1, period_ns))
     pacing_rate_hz = document["pacing_rate_hz"]
     pacing_period_ns = pacing_period(pacing_rate_hz, rate)
-    backend = Symbol(text(document["backend"], "backend"))
-    backend in (:cpu, :cuda, :amdgpu) ||
-        throw(ArgumentError("AOS backend must be cpu, cuda or amdgpu"))
-    device = integer(document["device"], "device", 0, typemax(Int32))
-    backend == :cpu && device != 0 && throw(ArgumentError("CPU backend requires device 0"))
-    backend == :amdgpu &&
-        device == 0 &&
-        throw(ArgumentError("AMDGPU device identifiers start at 1"))
+    backend, device = backend_device(document)
     command_node = command_values(
         node_name,
         get(document, "command_node", "simulator-command"),

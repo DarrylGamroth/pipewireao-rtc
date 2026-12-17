@@ -76,6 +76,61 @@ function feedback_frontend(document, raw_endpoint, residual_endpoint)
     )
 end
 
+# Receiver methods declare their branch bound and FITS factors, then validate
+# and publish their own endpoint using the common, verified calibration.
+struct GraphFeedback end
+struct PupilFeedback end
+
+branch_limit(::GraphFeedback) = 16
+branch_limit(::PupilFeedback) = 8
+const PHYSICAL_FACTORS = (("projection", "command-projection"), ("inverse", "physical-to-modes"))
+feedback_factors(::PupilFeedback) = PHYSICAL_FACTORS
+feedback_factors(::GraphFeedback) = (PHYSICAL_FACTORS..., ("reference", "modes-to-reference"))
+
+function feedback_receiver(receiver::AbstractDict)
+    common = ("owner", "mirror", "rtc_configuration", "simulation_configuration",
+              "template", "configuration")
+    if get(receiver, "kind", nothing) == "pupil-source"
+        required = (common..., "kind")
+        InstrumentConfiguration.fields(receiver, required, required, "pupil receiver")
+        return PupilFeedback()
+    end
+    required = (common..., "graph_template", "graph", "parameters_append", "parameters")
+    InstrumentConfiguration.fields(receiver, required, required, "graph receiver")
+    return GraphFeedback()
+end
+feedback_receiver(receiver) = throw(ArgumentError("invalid feedback receiver"))
+
+function feedback_profile(path)
+    profile = Common.read_yaml(path)
+    required = ("version", "backend", "device", "pacing_rate_hz", "silence_ns")
+    InstrumentConfiguration.fields(profile, (required..., "upstream"), required, "feedback profile")
+    profile["version"] === 1 || throw(ArgumentError("invalid feedback profile version"))
+    AOSOwner.backend_device(profile)
+    if haskey(profile, "upstream")
+        fields = ("backend", "device")
+        upstream = InstrumentConfiguration.fields(profile["upstream"], fields, fields, "upstream")
+        AOSOwner.backend_device(upstream)
+    end
+    return profile
+end
+
+function feedback_arguments(owner, receiver, arguments)
+    fields = ("role", "threads", "append")
+    InstrumentConfiguration.fields(arguments, fields, fields, "feedback owner arguments")
+    arguments["role"] == receiver["owner"] || throw(ArgumentError("feedback owner mismatch"))
+    threads = AOSOwner.text(arguments["threads"], "threads")
+    something(tryparse(Int, first(split(threads, ','))), 0) >= 3 ||
+        throw(ArgumentError("feedback requires at least three default Julia threads"))
+    expected = ["--physical-offsets", "@PACKAGE@/" * receiver["configuration"]]
+    arguments["append"] == expected ||
+        throw(ArgumentError("physical offsets argument must name the receiver contract"))
+    argv = copy(owner["argv"])
+    "--physical-offsets" ∉ argv || throw(ArgumentError("owner already selects a receiver"))
+    argv[only(findall(arg -> startswith(arg, "--threads="), argv))] = "--threads=" * threads
+    return append!(argv, expected)
+end
+
 """
     prepare_feedback(base, component, fresh_output, recipe; prefix)
 
@@ -106,59 +161,18 @@ function prepare_feedback(
         "owner_arguments",
         "profile",
     ])
-    validate_feedback_recipe(document, required)
+    InstrumentConfiguration.fields(document, required, required, "feedback recipe")
+    document["version"] === 1 || throw(ArgumentError("invalid feedback recipe version"))
+    receiver = document["receiver"]
+    kind = feedback_receiver(receiver)
     mainroot, main = sealed_application(base, prefix)
-    componentroot, extra = sealed_application(component, prefix)
+    componentroot, _ = sealed_application(component, prefix)
     namespace = document["namespace"]
     profilepath =
         profile === nothing ? composition_source(recipe, document["profile"]) :
         checked_path(profile)
-    selected_profile = Common.read_yaml(profilepath)
-    profile_fields = Set(["version", "backend", "device", "pacing_rate_hz", "silence_ns"])
-    validate_feedback_profile(selected_profile, profile_fields)
-    feedback_device(selected_profile["backend"], selected_profile["device"]) || throw(
-        ArgumentError(
-            "feedback preparation requires an explicit CPU, CUDA or AMDGPU device"
-        ),
-    )
-    upstream_profile = get(
-        selected_profile,
-        "upstream",
-        Dict(
-            "backend" => selected_profile["backend"], "device" => selected_profile["device"]
-        ),
-    )
-    validate_feedback_upstream(upstream_profile)
-    if get(get(document, "receiver", Dict()), "kind", nothing) == "pupil-source"
-        return prepare_pupil_feedback(
-            mainroot,
-            main,
-            componentroot,
-            extra,
-            checked_path(destination),
-            recipe,
-            document,
-            profilepath,
-            selected_profile;
-            prefix,
-        )
-    end
-    inputs = load_feedback_calibration(componentroot, document, selected_profile, prefix)
-    (; selection, index, bundle) = inputs
-    receiver = document["receiver"]
-    fields = Set([
-        "owner",
-        "mirror",
-        "rtc_configuration",
-        "simulation_configuration",
-        "graph_template",
-        "graph",
-        "parameters_append",
-        "parameters",
-        "template",
-        "configuration",
-    ])
-    validate_feedback_receiver(receiver, fields)
+    selected_profile = feedback_profile(profilepath)
+    upstream_profile = get(selected_profile, "upstream", selected_profile)
     role = receiver["owner"]
     owner = only(filter(owner -> owner["role"] == role, main["owners"]))
     rtc = InstrumentConfiguration.load_rtc(
@@ -176,28 +190,16 @@ function prepare_feedback(
     paced = deepcopy(upstream)
     AOSOwner.pacing_period(selected_profile["pacing_rate_hz"], upstream["rate"])
     paced["pacing_rate_hz"] = selected_profile["pacing_rate_hz"]
-    bundle.report["upstream_prescription_identity"] == upstream["prescription_identity"] ||
-        throw(
-            ArgumentError(
-                "calibration upstream prescription differs from receiving application"
-            ),
-        )
-    validate_feedback_calibration(componentroot, document, inputs, upstream)
-    reference = bundle.report["upstream_reference"]
-    parameters = verify_feedback_receiver(mainroot, receiver, upstream, reference, prefix)
+    calibration = document["calibration"]
+    index, selection, reports = feedback_reports(
+        kind, componentroot, calibration, selected_profile, prefix
+    )
     physical = InstrumentConfiguration.json_value(
         InstrumentConfiguration.physical_definition(rtc.instrument)
     )
     mirror = physical["deformable_mirrors"][receiver["mirror"]]
-    command_order = InstrumentDefinition.scientific_identity(
-        InstrumentConfiguration.canonical(
-            Dict(
-                "mirror" => receiver["mirror"],
-                "units" =>
-                    rtc.instrument.document["deformable_mirrors"][receiver["mirror"]]["units"],
-                "layout" => mirror["layout"],
-            ),
-        ),
+    command_order = InstrumentConfiguration.command_order_identity(
+        rtc.instrument, receiver["mirror"], mirror["layout"]
     )
     context = graph_context(
         physical;
@@ -206,13 +208,78 @@ function prepare_feedback(
         calibration = rtc.calibration,
     )
     shared = index["physical_projection"]
-    context["calibration"][namespace] = Dict(
-        "calibration_identity" => index["calibration_identity"],
-        "command_order" => command_order,
-        "projection_sha256" => shared["command-projection"]["sha256"],
-        "inverse_sha256" => shared["physical-to-modes"]["sha256"],
-        "reference_sha256" => shared["modes-to-reference"]["sha256"],
+    identities = Dict("calibration_identity" => index["calibration_identity"],
+                      "command_order" => command_order)
+    for (field, key) in feedback_factors(kind)
+        identities[field * "_sha256"] = shared[key]["sha256"]
+    end
+    context["calibration"][namespace] = identities
+    contract = Common.configuration_value(
+        Common.read_yaml(composition_source(recipe, receiver["template"])), context
     )
+    Set(keys(contract["branches"])) == Set(keys(reports)) ==
+        Set(keys(selected_profile["silence_ns"])) ||
+        throw(ArgumentError("receiver and silence limits must name every calibrated branch"))
+    for (name, row) in contract["branches"]
+        row["silence_ns"] = selected_profile["silence_ns"][name]
+    end
+    matrices = Dict{String,Matrix{Float32}}()
+    for (field, key) in feedback_factors(kind)
+        descriptor = contract[field]
+        path = component_asset(
+            componentroot, namespace, receiver["configuration"], descriptor["path"]
+        )
+        path == D.relative_asset(componentroot, calibration * "/" * shared[key]["path"]) &&
+        descriptor["sha256"] == Common.sha256_file(path) || throw(
+            ArgumentError("physical receiver mapping differs from accepted projection")
+        )
+        matrices[field] = Artifacts.prepare(
+            Artifacts.FITSArtifact(path; axes = descriptor["axes"]),
+            Float32,
+            Tuple(descriptor["shape"]),
+        ).data
+    end
+    command_count = length(mirror["layout"]["command_positions"])
+    size(matrices["projection"], 1) == command_count || throw(
+        DimensionMismatch("projection does not match declared physical command order")
+    )
+    argv = feedback_arguments(owner, receiver, document["owner_arguments"])
+    sinks = [
+        Dict(
+            "node.name" => branch["node_name"],
+            "ownership" => "external",
+            "ports" => [
+                Dict(
+                    "name" => "input_1",
+                    "direction" => "input",
+                    "shape" => [command_count],
+                    "element-type" => "F32_LE",
+                    "schema" => branch["schema"],
+                    "layout" => "ROW_MAJOR",
+                ),
+            ],
+        ) for branch in values(contract["branches"])
+    ]
+    plan = (; mainroot, componentroot, destination, recipe, profilepath, document, prefix,
+            namespace, receiver, role, argv, sinks)
+    source = (; main, owner, rtc, upstream, paced, context)
+    mapping = (; index, selection, reports, command_order, command_count, contract, matrices)
+    return finish_feedback(kind, plan, source, mapping)
+end
+
+function finish_feedback(::GraphFeedback, plan, source, mapping)
+    (; mainroot, componentroot, recipe, document, prefix, namespace, receiver) = plan
+    (; upstream, paced, context) = source
+    (; selection, reports, command_order, command_count, contract, matrices) = mapping
+    report = reports[minimum(keys(reports))]
+    reference = report["upstream_reference"]
+    for branch in values(reports)
+        branch["upstream_prescription_identity"] == upstream["prescription_identity"] ||
+            throw(ArgumentError("calibration upstream prescription differs from application"))
+        branch["upstream_reference"] == reference ||
+            throw(ArgumentError("selected branches do not share the same calibrated frontend"))
+    end
+    parameters = verify_feedback_receiver(mainroot, receiver, upstream, reference, prefix)
     graphpath = composition_source(recipe, receiver["graph_template"])
     graph = resolve_graph_configuration(D.decode(graphpath, prefix), context)
     original = D.decode(D.relative_asset(mainroot, receiver["graph"]), prefix)
@@ -225,52 +292,12 @@ function prepare_feedback(
                 "receiving graph changes the calibrated frontend dependency closure"
             ),
         )
-    contract = Common.configuration_value(
-        Common.read_yaml(composition_source(recipe, receiver["template"])), context
-    )
     contract["reference_sign"] == reference["reference_sign"] ||
         throw(ArgumentError("receiving reference sign differs from calibration"))
-    Set(keys(contract["branches"])) == Set(keys(index["branches"])) ||
-        throw(ArgumentError("receiving branch authority differs from calibration"))
-    Set(keys(selected_profile["silence_ns"])) == Set(keys(contract["branches"])) || throw(
-        ArgumentError("feedback profile must explicitly name every branch silence limit"),
-    )
-    for (name, limit) in selected_profile["silence_ns"]
-        contract["branches"][name]["silence_ns"] = limit
-    end
-    matrices = Dict{String,Matrix{Float32}}()
-    for (field, name) in (
-        ("projection", "command-projection"),
-        ("inverse", "physical-to-modes"),
-        ("reference", "modes-to-reference"),
-    )
-        descriptor = contract[field]
-        path = component_asset(
-            componentroot, namespace, receiver["configuration"], descriptor["path"]
-        )
-        expected = D.relative_asset(
-            componentroot, document["calibration"] * "/" * shared[name]["path"]
-        )
-        path == expected && descriptor["sha256"] == Common.sha256_file(path) || throw(
-            ArgumentError("receiving calibration mapping differs from accepted index")
-        )
-        prepared = getfield(parentmodule(@__MODULE__), :Artifacts).prepare(
-            getfield(parentmodule(@__MODULE__), :Artifacts).FITSArtifact(
-                path; axes = descriptor["axes"]
-            ),
-            Float32,
-            Tuple(descriptor["shape"]),
-        )
-        matrices[field] = prepared.data
-    end
-    command_count = length(mirror["layout"]["command_positions"])
-    size(matrices["projection"], 1) == command_count || throw(
-        DimensionMismatch("projection does not match declared physical command order")
-    )
     Offsets = getfield(parentmodule(@__MODULE__), :PhysicalOffsets)
     calibrations = map(sort!(collect(keys(contract["branches"])))) do name
         branch = contract["branches"][name]
-        branch["modes"] == bundle.report["recipe"]["branch_modes"][name] ||
+        branch["modes"] == report["recipe"]["branch_modes"][name] ||
             throw(ArgumentError("branch mode authority differs from calibration"))
         Offsets.Calibration(;
             identity = contract["calibration_identity"],
@@ -308,10 +335,9 @@ function prepare_feedback(
     component_asset(componentroot, namespace, receiver["parameters"], zerorow["path"]) ==
     zeropath ||
         throw(ArgumentError("zero offset FITS binding differs from calibration selection"))
-    Artifact = getfield(parentmodule(@__MODULE__), :Artifacts)
     all(
         iszero,
-        Artifact.prepare(Artifact.FITSArtifact(zeropath), Float32, (command_count,)).data,
+        Artifacts.prepare(Artifacts.FITSArtifact(zeropath), Float32, (command_count,)).data,
     ) || throw(ArgumentError("startup physical offset must be exactly zero"))
     for (field, endpoint) in
         (("inverse", "physical-to-modes"), ("reference", "modes-to-reference"))
@@ -327,138 +353,71 @@ function prepare_feedback(
             componentroot, namespace, receiver["configuration"], contract[field]["path"]
         ) || throw(ArgumentError("receiving graph factor differs from accepted contract"))
     end
-    arguments = document["owner_arguments"]
-    Set(keys(arguments)) == Set(["role", "threads", "append"]) &&
-    arguments["role"] == role || throw(
-        ArgumentError(
-            "explicit owner argument preparation requires role, threads and append"
-        ),
-    )
-    validate_feedback_owner_threads(arguments["threads"])
-    argv = copy(owner["argv"])
-    position = only(findall(arg -> startswith(arg, "--threads="), argv))
-    argv[position] = "--threads=" * arguments["threads"]
-    append!(argv, arguments["append"])
-    expected_arguments = ["--physical-offsets", "@PACKAGE@/" * receiver["configuration"]]
-    arguments["append"] == expected_arguments || throw(
-        ArgumentError(
-            "physical offsets argument must name the explicitly selected receiving contract",
-        ),
-    )
-    sinks = [
-        Dict(
-            "node.name" => branch["node_name"],
-            "ownership" => "external",
-            "ports" => [
-                Dict(
-                    "name" => "input_1",
-                    "direction" => "input",
-                    "shape" => [command_count],
-                    "element-type" => "F32_LE",
-                    "schema" => branch["schema"],
-                    "layout" => "ROW_MAJOR",
-                ),
-            ],
-        ) for branch in values(contract["branches"])
-    ]
-    return publish_feedback(
-        mainroot,
-        componentroot,
-        destination;
-        recipe,
-        profilepath,
-        document,
-        receiver,
-        graph,
-        parameters,
-        contract,
-        paced,
-        role,
-        argv,
-        sinks,
-        prefix,
-    )
+    return publish_feedback(plan, graph, parameters, contract, paced)
 end
 
-function load_feedback_calibration(componentroot, document, selected_profile, prefix)
+function feedback_reports(kind, componentroot, calibration, selected_profile, prefix)
     component_simulation = D.decode(
         D.relative_asset(componentroot, "simulation.conf"), prefix
     )
     component_simulation["backend"] == selected_profile["backend"] &&
-    component_simulation["device"] == selected_profile["device"] || throw(
-        ArgumentError(
-            "component backend differs from selected feedback preparation profile"
-        ),
-    )
-    selected = D.relative_asset(
-        componentroot, document["calibration"] * "/calibration.yaml"
-    )
-    selection = Common.read_yaml(
-        D.relative_asset(componentroot, document["calibration"] * "/selection.yaml")
-    )
-    index = Common.read_yaml(selected)
+    component_simulation["device"] == selected_profile["device"] ||
+        throw(ArgumentError("component backend differs from explicit preparation profile"))
+    indexpath = D.relative_asset(componentroot, calibration * "/calibration.yaml")
+    index = Common.read_yaml(indexpath)
     get(index, "version", nothing) === 1 &&
     get(index, "kind", nothing) == "optical-calibration-index" ||
         throw(ArgumentError("feedback requires optical calibration index version 1"))
-    branches = index["branches"]
-    validate_feedback_branches(branches)
-    selection["calibration_index_sha256"] == Common.sha256_file(selected) &&
+    selection = Common.read_yaml(
+        D.relative_asset(componentroot, calibration * "/selection.yaml")
+    )
+    selection["calibration_index_sha256"] == Common.sha256_file(indexpath) &&
     selection["calibration_identity"] == index["calibration_identity"] ||
         throw(ArgumentError("component calibration selection mismatch"))
     validate_selected_rtc(
-        componentroot, document["calibration"], selection, index, component_simulation
+        componentroot, calibration, selection, index, component_simulation
     )
-    firstbranch = first(sort!(collect(keys(index["branches"]))))
+    branches = index["branches"]
+    branches isa AbstractDict && 1 <= length(branches) <= branch_limit(kind) ||
+        throw(ArgumentError("invalid number of indexed feedback branches"))
+    for (name, entry) in branches
+        name isa String && occursin(r"^[a-z][a-z0-9-]{0,31}$", name) &&
+            entry isa AbstractDict && get(entry, "path", nothing) == name ||
+            throw(ArgumentError("indexed branch requires its own bundle directory"))
+    end
     Calibration = getfield(parentmodule(@__MODULE__), :InstrumentCalibration)
-    first_result = D.relative_asset(
-        componentroot, document["calibration"] * "/" * firstbranch * "/result.yaml"
-    )
-    bundle = Calibration.read_bundle(dirname(first_result))
-    bundle.report["status"] == "accepted" &&
-    bundle.report["built_application_calibration"] === true || throw(
-        ArgumentError(
-            "feedback composition requires an accepted built-application calibration"
-        ),
-    )
-    return (; component_simulation, selection, index, bundle)
-end
-
-function validate_feedback_calibration(componentroot, document, inputs, upstream)
-    (; component_simulation, index, bundle) = inputs
-    Calibration = getfield(parentmodule(@__MODULE__), :InstrumentCalibration)
-    for (name, entry) in index["branches"]
-        reportpath = D.relative_asset(
-            componentroot, document["calibration"] * "/" * entry["path"] * "/result.yaml"
-        )
-        Common.sha256_file(reportpath) == entry["result_sha256"] ||
+    reports = Dict{String,Any}()
+    for name in sort!(collect(keys(branches)))
+        path = D.relative_asset(componentroot, calibration * "/" * name * "/result.yaml")
+        Common.sha256_file(path) == branches[name]["result_sha256"] ||
             throw(ArgumentError("indexed branch result hash mismatch"))
-        branch = Calibration.read_bundle(dirname(reportpath))
-        report = branch.report
+        report = Calibration.read_bundle(dirname(path)).report
         validate_chopped_calibration(report, component_simulation)
-        report["status"] == "accepted" &&
+        get(report, "status", nothing) == "accepted" &&
         get(report, "built_application_calibration", false) === true &&
         get(report, "diagnostic", true) === false &&
         get(report, "deployable", false) === true &&
         get(get(report, "held_out", Dict()), "accepted", false) === true &&
-        report["calibration_identity"] == index["calibration_identity"] &&
         report["branch"] == name &&
-        report["upstream_prescription_identity"] == upstream["prescription_identity"] &&
+        report["calibration_identity"] == index["calibration_identity"] &&
         report["branches"][name]["accepted"] === true || throw(
             ArgumentError(
-                "selected branch is not a deployable accepted matched calibration"
+                "selected branch is not an accepted deployable physical calibration"
             ),
         )
-        for (key, descriptor) in index["physical_projection"]
+        for key in projection_keys(kind, index["physical_projection"])
+            descriptor = index["physical_projection"][key]
             report["artifact_sha256"][key*".fits"] == descriptor["sha256"] || throw(
                 ArgumentError("selected branches differ from shared physical calibration"),
             )
         end
-        report["upstream_reference"] == bundle.report["upstream_reference"] || throw(
-            ArgumentError("selected branches do not share the same calibrated frontend")
-        )
+        reports[name] = report
     end
-    return nothing
+    return index, selection, reports
 end
+
+projection_keys(::GraphFeedback, projection) = keys(projection)
+projection_keys(::PupilFeedback, projection) = ("command-projection", "physical-to-modes")
 
 function verify_feedback_receiver(mainroot, receiver, upstream, reference, prefix)
     validate_reference_backend(reference, upstream)
@@ -516,24 +475,28 @@ function verify_feedback_receiver(mainroot, receiver, upstream, reference, prefi
     return parameters
 end
 
-function publish_feedback(
-    mainroot,
-    componentroot,
-    destination;
-    recipe,
-    profilepath,
-    document,
-    receiver,
-    graph,
-    parameters,
-    contract,
-    paced,
-    role,
-    argv,
-    sinks,
-    prefix,
-)
-    output = checked_path(destination)
+function compose_feedback(plan, base, temporary, overrides)
+    (; componentroot, recipe, profilepath, document, prefix, namespace, role, argv, sinks) = plan
+    overrides["rtc/feedback-composition.yaml"] = recipe
+    overrides["rtc/feedback-profile.yaml"] = profilepath
+    return compose(
+        base,
+        componentroot,
+        joinpath(temporary, "application");
+        namespace,
+        roles = document["roles"],
+        links = document["links"],
+        overrides,
+        prefix,
+        owner_arguments = Dict(role => argv),
+        sinks,
+        node_owners = Dict(sink["node.name"] => role for sink in sinks),
+    )
+end
+
+function publish_feedback(plan, graph, parameters, contract, paced)
+    receiver = plan.receiver
+    output = checked_path(plan.destination)
     !ispath(output) || throw(ArgumentError("feedback output must be fresh"))
     mkpath(dirname(output))
     mktempdir(dirname(output); prefix = ".feedback-") do temporary
@@ -547,33 +510,15 @@ function publish_feedback(
             contract;
             header = "Generated from explicit receiving contract and accepted optical calibration.",
         )
-        recipefile = joinpath(temporary, "feedback-recipe.yaml")
-        cp(recipe, recipefile)
-        profilefile = joinpath(temporary, "feedback-profile.yaml")
-        cp(profilepath, profilefile)
         simulationfile = joinpath(temporary, "simulation.conf")
         Common.write_json(simulationfile, paced)
         overrides = Dict(
             receiver["graph"] => graphfile,
             receiver["parameters"] => parameterfile,
             receiver["configuration"] => receiverfile,
-            "rtc/feedback-composition.yaml" => recipefile,
-            "rtc/feedback-profile.yaml" => profilefile,
             receiver["simulation_configuration"] => simulationfile,
         )
-        staged = compose(
-            mainroot,
-            componentroot,
-            joinpath(temporary, "application");
-            namespace = document["namespace"],
-            roles = document["roles"],
-            links = document["links"],
-            overrides,
-            prefix,
-            owner_arguments = Dict(role => argv),
-            sinks,
-            node_owners = Dict(sink["node.name"] => role for sink in sinks),
-        )
+        staged = compose_feedback(plan, plan.mainroot, temporary, overrides)
         Base.require(Main, :FilterGraphPipeWire)
         Base.require(Main, :AdaptiveOpticsSimPipeWireHIL)
         Base.invokelatest(
@@ -592,95 +537,3 @@ include("pupil_feedback_composition.jl")
 
 composition_input_endpoint(port::String) = port
 composition_input_endpoint(port) = port["endpoint"]
-
-function validate_feedback_recipe(document::AbstractDict, required)
-    Set(keys(document)) == required && document["version"] === 1 ||
-        throw(ArgumentError("invalid feedback composition recipe"))
-    return nothing
-end
-validate_feedback_recipe(document, required) =
-    throw(ArgumentError("invalid feedback composition recipe"))
-
-function validate_feedback_profile(selected_profile::AbstractDict, profile_fields)
-    profile_fields ⊆
-    Set(keys(selected_profile)) ⊆
-    union(profile_fields, Set(["upstream"])) && selected_profile["version"] === 1 ||
-        throw(ArgumentError("invalid explicit feedback preparation profile"))
-    return nothing
-end
-validate_feedback_profile(selected_profile, profile_fields) =
-    throw(ArgumentError("invalid explicit feedback preparation profile"))
-
-function validate_feedback_upstream(upstream_profile::AbstractDict)
-    Set(keys(upstream_profile)) == Set(["backend", "device"]) &&
-    feedback_device(upstream_profile["backend"], upstream_profile["device"]) || throw(
-        ArgumentError(
-            "feedback upstream selection requires only an explicit CPU, CUDA or AMDGPU backend/device",
-        ),
-    )
-    return nothing
-end
-validate_feedback_upstream(upstream_profile) = throw(
-    ArgumentError(
-        "feedback upstream selection requires only an explicit CPU, CUDA or AMDGPU backend/device",
-    ),
-)
-
-function validate_feedback_receiver(receiver::AbstractDict, fields)
-    Set(keys(receiver)) == fields ||
-        throw(ArgumentError("invalid receiving composition declaration"))
-    return nothing
-end
-validate_feedback_receiver(receiver, fields) =
-    throw(ArgumentError("invalid receiving composition declaration"))
-
-function validate_feedback_owner_threads(threads::String)
-    something(tryparse(Int, first(split(threads, ','))), 0) >= 3 || throw(
-        ArgumentError(
-            "receiving graph, bootstrap monitor and offset pump require at least three default Julia threads",
-        ),
-    )
-    return nothing
-end
-validate_feedback_owner_threads(threads) = throw(
-    ArgumentError(
-        "receiving graph, bootstrap monitor and offset pump require at least three default Julia threads",
-    ),
-)
-
-function feedback_device(backend, device::Int)
-    return backend in ("cpu", "amdgpu", "cuda") && (
-        backend == "cpu" ? device == 0 :
-        (backend == "amdgpu" ? 1 : 0) <= device <= typemax(Int32)
-    )
-end
-feedback_device(backend, device) = false
-
-function validate_feedback_branches(branches::AbstractDict)
-    1 <= length(branches) <= 16 || throw(
-        ArgumentError(
-            "indexed branches require bounded names and their own bundle directories"
-        ),
-    )
-    foreach(name -> validate_feedback_branch(name, branches), keys(branches))
-    return nothing
-end
-validate_feedback_branches(branches) = throw(
-    ArgumentError(
-        "indexed branches require bounded names and their own bundle directories"
-    ),
-)
-
-function validate_feedback_branch(name::String, branches)
-    occursin(r"^[a-z][a-z0-9-]{0,31}$", name) && branches[name]["path"] == name || throw(
-        ArgumentError(
-            "indexed branches require bounded names and their own bundle directories"
-        ),
-    )
-    return nothing
-end
-validate_feedback_branch(name, branches) = throw(
-    ArgumentError(
-        "indexed branches require bounded names and their own bundle directories"
-    ),
-)
