@@ -856,6 +856,22 @@ function profile(path::AbstractString, prefix::AbstractString)
     return result
 end
 
+# Both installation and activation require the complete session contract.
+function session_profile(spec)
+    haskey(spec, "node-owners") ||
+        fail("RTC session requires exact node-owners in deployment.conf")
+    haskey(spec, "session-runtime") ||
+        fail("RTC session requires a packaged Julia RTC launcher")
+    spec["cpu-latency-us"] === nothing ||
+        fail("RTC session cannot retain a CPU DMA latency lease")
+    source = get(spec, "source-owner", nothing)
+    source isa String && count(owner -> owner["role"] == source, spec["owners"]) == 1 ||
+        fail("RTC session requires a declared source owner")
+    all(cpu -> cpu isa Int && cpu >= 2, spec["placement"]["session"]["cpus"]) ||
+        fail("RTC CPU placement must exclude CPU 0 and 1")
+    return spec
+end
+
 # Shared structural, asset and ownership checks. This does not qualify a
 # dependency environment; installation always goes through profile above.
 validate_application(value, path, prefix) =
@@ -1085,8 +1101,8 @@ function selected_julia_executable(path::AbstractString)
     end
     fields = split(strip(probe.stdout), '\n')
     version = tryparse(VersionNumber, first(fields))
-    probe.returncode == 0 && version !== nothing && v"1.12" <= version < v"2" ||
-        fail("selected Julia executable must run Julia >= 1.12 and < 2: $path")
+    probe.returncode == 0 && version !== nothing && v"1.13" <= version < v"2" ||
+        fail("selected Julia executable must run Julia >= 1.13 and < 2: $path")
     length(fields) == 2 &&
     isabspath(fields[2]) &&
     isfile(fields[2]) &&
@@ -1643,8 +1659,8 @@ function validate_deployment_artifacts(artifacts::AbstractDict, path)
     for (name, entry) in artifacts
         relative_asset(package, name)
         require(
-            entry === nothing || entry isa String && occursin(r"^[0-9a-f]{64}$", entry),
-            "invalid deployment artifact entry: $name",
+            entry === nothing,
+            "deployment inventory values must be null: $name",
         )
         require(
             verified === nothing || name in verified,

@@ -2,7 +2,7 @@
 # The fixture exercises managed preparation and ExecStopPost, before RTC admission.
 module PortableManagedPrepareTests
 
-using Test, PipeWireAORTC, PipeWireAO, UUIDs
+using Test, PipeWireAORTC, PipeWireAO, UUIDs, FITSIO
 
 include(joinpath(@__DIR__, "..", "control_private_core.jl"))
 
@@ -103,8 +103,9 @@ function fixture(package, plugin, prefix, cpu, publisher_cpu, julia, project)
             "plugin.path" => raw"${MANAGED_FGN_PLUGIN}",
         ),
     )
-    binding = "PIPEWIREAO_RTC_PARAMETER_COEFFICIENTS"
-    write(joinpath(package, "coefficients.bin"), Float32[2, 3])
+    FITS(joinpath(package, "coefficients.fits"), "w") do fits
+        write(fits, Float32[2, 3])
+    end
     document(
         joinpath(package, "session.conf"),
         Dict(
@@ -130,7 +131,7 @@ function fixture(package, plugin, prefix, cpu, publisher_cpu, julia, project)
                     "passive" => true,
                 ),
             ],
-            "parameters" => Dict("managed.scale:scale:coefficients" => binding),
+            "parameters" => Dict("managed.scale:scale:coefficients" => Dict("path" => "coefficients.fits")),
         ),
     )
     document(
@@ -156,7 +157,6 @@ function fixture(package, plugin, prefix, cpu, publisher_cpu, julia, project)
             Dict("name" => "missing", "cpus" => [cpu], "config" => "missing-analysis.conf"),
         ],
         "environment" => Dict(
-            binding => "@PACKAGE@/coefficients.bin",
             "MANAGED_FGN_CONFIG" => "@RUNTIME@/scale.conf",
             "MANAGED_FGN_PLUGIN" => plugin,
         ),
@@ -225,7 +225,6 @@ function prepare_fixture(path, unit, root, launcher)
         request;
         activation,
         render! = RTC.SessionAdmission.render!,
-        validate_profile = RTC.SessionAdmission.require_node_owners,
     )
     C.write_json(
         joinpath(prepared.runtime, "fixture-environment.json"),
@@ -289,7 +288,7 @@ function check_managed_prepare(plugin)
             launcher,
             """
 #!/bin/sh
-if [ "\$1" = stop ]; then exit 0; fi
+if [ "\$1" = request-stop ]; then exit 0; fi
 exec $julia_cleanup --startup-file=no --project=$(D.shell_quote(project)) $(D.shell_quote(@__FILE__)) "\$@"
 """,
         )
@@ -335,7 +334,7 @@ RuntimeDirectoryPreserve=yes
 UMask=0077
 $(join(("Environment=" * S.unit_argument("$key=$value") for (key, value) in environment), '\n'))
 ExecStart=$command
-ExecStop=$launcher stop --unit $unit --runtime-root $root
+ExecStop=$launcher request-stop --runtime-root $root
 ExecStopPost=$launcher cleanup --invocation \${INVOCATION_ID} --runtime-root $root --source-role detector
 """,
         )

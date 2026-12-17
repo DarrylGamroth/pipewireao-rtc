@@ -61,6 +61,7 @@ function arguments(arguments)
     qualify_at_install = false
     persistent = false
     forbidden = (
+        "--parameter",
         "--prepared-event",
         "--connect-request",
         "--connect-reply",
@@ -488,7 +489,7 @@ Preparing before loading FilterGraphPipeWire. Required bootstrap flags are `--bo
 containing `port`, `path`, optional one-based `hdu` and FITS `axes`. The graph's
 typed Parameter Ports define element types and shapes. Paths resolve relative to
 the manifest. Multidimensional images require explicit
-axes. FITS startup does not change legacy raw `--parameter` file semantics.
+axes. Use `--fits-bindings` for all startup arrays.
 `--persistent` keeps the service process, graph configuration, and typed FITS
 startup arrays across RTC sessions. Each attachment gets a fresh held, open
 workspace and native endpoint identities. This mode requires a complete-frame CPU

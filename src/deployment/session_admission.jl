@@ -14,12 +14,6 @@ import ..SessionDiscovery as Discovery
 import ..SessionLaunch
 import ..SystemdOwners as S
 
-function require_node_owners(spec)
-    haskey(spec, "node-owners") ||
-        throw(ArgumentError("one-shot session requires exact node-owners in deployment.conf"))
-    return nothing
-end
-
 function render!(spec, session, bindings, records, runtime; links = D.session_links(session))
     node_owners = Dict{String,String}(spec["node-owners"])
     return SessionConfiguration.write_session_config(
@@ -74,7 +68,11 @@ end
 
 function with_installed_attachment(f, config)
     digest = get(ENV, SessionLaunch.ACTIVATION_ENV, nothing)
-    digest === nothing && return f(nothing)
+    if digest === nothing
+        haskey(ENV, SessionLaunch.ADMISSION_UNIT_ENV) &&
+            throw(ArgumentError("installed session requires an activation digest"))
+        return f(nothing)
+    end
     package = ENV[SessionLaunch.INSTALLATION_ENV]
     unit = ENV[SessionLaunch.ADMISSION_UNIT_ENV]
     root = S.runtime_directory(unit)
@@ -97,7 +95,7 @@ function with_installed_attachment(f, config)
         throw(ArgumentError("RTC configuration is outside this systemd invocation"))
     D.verify_session_process(getpid(), D.session_process_binding(activation, config))
     request = SessionLaunch.Request(package, activation["prefix"], unit, activation["launcher"], root)
-    SessionLaunch.prepare!(request; render!, validate_profile = require_node_owners, activation)
+    SessionLaunch.prepare!(request; render!, activation)
     return f(nothing)
 end
 
@@ -147,11 +145,8 @@ function _main_identity(request, invocation, record, config; manager = nothing, 
     (direct ? SessionLaunch.direct_retirement_hook_valid(values["ExecStopPost"], request) :
         SessionLaunch.cleanup_hook_valid(values["ExecStopPost"], request, record["source_role"])) ||
         throw(ArgumentError("RTC emergency cleanup hook changed"))
-    cooperative_stop = SessionLaunch.stop_hook_valid(values["ExecStop"], request; cooperative = true)
-    (cooperative_stop || SessionLaunch.stop_hook_valid(values["ExecStop"], request; direct)) ||
+    SessionLaunch.stop_hook_valid(values["ExecStop"], request) ||
         throw(ArgumentError("RTC stop hook changed"))
-    get!(record, "cooperative_stop", cooperative_stop) == cooperative_stop ||
-        throw(ArgumentError("RTC stop policy changed during admission"))
     record["config"] == record["session_process"]["config"] == config ||
         throw(ArgumentError("RTC configuration differs from prepared process binding"))
     D.verify_session_process(pid, record["session_process"])
@@ -200,8 +195,6 @@ stop_request_path(context::InstalledAdmission) =
 function finish_installed_quit!(context::InstalledAdmission, systemd_stop; clock)
     record = context.record
     direct = get(record, "direct_attach", false)
-    cooperative = get(record, "cooperative_stop", false)
-    direct || cooperative || return nothing
     systemd_stop && (record["systemd_stop"] = true)
     if direct
         finish_direct_quit!(context)
@@ -214,7 +207,7 @@ function finish_installed_quit!(context::InstalledAdmission, systemd_stop; clock
             throw(ArgumentError("RTC cohort retirement did not complete"))
     end
     # The post-exit hook also requires a successful exit from this invocation.
-    cooperative && touch(joinpath(context.request.runtime_root, context.invocation * ".stopped"))
+    touch(joinpath(context.request.runtime_root, context.invocation * ".stopped"))
     return nothing
 end
 

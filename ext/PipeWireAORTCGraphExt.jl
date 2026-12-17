@@ -200,9 +200,6 @@ function Owner.run_owner(options, runtime, entries)
     options.check && throw(ArgumentError("native graph owner cannot run --check"))
     options.session_run_control ||
         throw(ArgumentError("native graph owner requires --session-run-control"))
-    raw_ports = Set(parameter.port for parameter in options.parameters)
-    any(entry -> entry.port in raw_ports, entries) &&
-        throw(ArgumentError("FITS parameter overlaps a legacy raw startup parameter"))
     declarations = FilterGraphPipeWire.algorithm_declarations(;
         packages = options.packages,
         algorithms = options.algorithms,

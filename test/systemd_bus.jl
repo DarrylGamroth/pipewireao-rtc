@@ -74,7 +74,6 @@ include("control_private_core.jl")
 @testset "A unit reference retains the exact exit result after native Quit" begin
     C = PipeWireAORTC.Common
     Client = PipeWireAORTC.ControlClient
-    CLI = PipeWireAORTC.SessionCLI
     profile = PipeWireAORTC.SessionProfile.Profile()
     quit = PipeWireAORTC.SessionCodec.RunnerCommand(:quit)
     user_runtime = ENV["XDG_RUNTIME_DIR"]
@@ -95,7 +94,7 @@ include("control_private_core.jl")
                 run(`systemd-run --user --quiet --collect --unit=$unit --property=Type=exec
                     --property=CPUAffinity=0 --property=RuntimeMaxSec=120s --property=TimeoutStopSec=5s
                     $env $julia --startup-file=no --compiled-modules=existing --threads=1
-                    --project=$project -O0 $owner $directory $remote $unit normal`)
+                    --project=$project -O0 $owner $directory $remote $unit`)
                 wait_proof(() -> isfile(joinpath(directory, "ready")), 60, "native Quit owner")
                 active = S.properties(unit)
                 invocation = active["InvocationID"]
@@ -106,11 +105,10 @@ include("control_private_core.jl")
                 extra = "Result,ExecMainCode,ExecMainStatus,ExecMainPID"
                 deadline = Clocks.time_nanos(clock) + 30_000_000_000
                 S.with_unit_reference(unit; deadline, clock) do
-                    touch(joinpath(directory, "adopt-command"))
                     client = Client.connect(profile, remote, "pipewireao.rtc.session.stop-test",
                         UInt32(pid), Int64(record["session_control_instance"]); deadline, clock)
                     try
-                        @test CLI.confirm_shutdown(Client.request!(client, quit; deadline)) === nothing
+                        @test Runtime.confirm_shutdown(Client.request!(client, quit; deadline)) === nothing
                     finally
                         close(client)
                     end
@@ -150,39 +148,39 @@ end
             @test absent["ExecStop"] isa Vector{S.ExecCommand}
             @test isempty(absent["ExecStop"]) && isempty(absent["ExecStopPost"])
 
-            start_fixture(unit, "$launcher stop --unit $unit --runtime-root $root --direct")
+            start_fixture(unit, "$launcher request-stop --runtime-root $root")
             active = S.unit_properties(manager, unit; extra, clock)
-            legacy = S.properties(unit; extra, clock)
+            properties = S.properties(unit; extra, clock)
             for field in ("Id", "LoadState", "ActiveState", "InvocationID", "ControlGroup",
                           "FragmentPath", "Type", "NotifyAccess", "Restart", "KillMode")
-                @test active[field] == legacy[field]
+                @test active[field] == properties[field]
             end
-            @test active["MainPID"] === parse(Int, legacy["MainPID"]) > 0
+            @test active["MainPID"] === parse(Int, properties["MainPID"]) > 0
             @test active["NeedDaemonReload"] === false
             @test active["DropInPaths"] isa Vector{String}
             @test isempty(active["DropInPaths"]) && isempty(active["ExecStopPost"])
             request = L.Request(root, root, unit, launcher, root)
-            @test L.stop_hook_valid(active["ExecStop"], request; direct = true)
-            @test L.stop_hook_valid(legacy["ExecStop"], request; direct = true)
+            @test L.stop_hook_valid(active["ExecStop"], request)
+            @test L.stop_hook_valid(properties["ExecStop"], request)
 
             service = S.Service(S.Coordinator(unit, active["InvocationID"], active["ControlGroup"]), "probe")
             service.unit = unit
             S.retain!(service, active)
             @test S.verify!(manager, service; clock) === service
 
-            # systemctl displays the same argv text for --unit and its value
+            # systemctl displays the same argv text for --runtime-root and its value
             # when they are separate arguments or a single quoted argument.
             start_fixture(
-                wrong_unit, "$launcher stop \"--unit $wrong_unit\" --runtime-root $root --direct";
+                wrong_unit, "$launcher request-stop \"--runtime-root $root\"";
                 post = "-$launcher \"after stop\" \"\"",
             )
             wrong_request = L.Request(root, root, wrong_unit, launcher, root)
             wrong = S.unit_properties(manager, wrong_unit; extra, clock)
             @test L.stop_hook_valid(
                 S.properties(wrong_unit; extra = "ExecStop", clock)["ExecStop"],
-                wrong_request; direct = true,
+                wrong_request,
             )
-            @test !L.stop_hook_valid(wrong["ExecStop"], wrong_request; direct = true)
+            @test !L.stop_hook_valid(wrong["ExecStop"], wrong_request)
             cleanup = only(wrong["ExecStopPost"])
             @test cleanup.path == launcher
             @test cleanup.argv == [launcher, "after stop", ""]
@@ -265,13 +263,13 @@ end
             args = ["cleanup", "--invocation", invocation, "--runtime-root", root, "--source-role", "detector"]
             withenv("INVOCATION_ID" => invocation, "SERVICE_RESULT" => "success") do
                 if ledger === :readable
-                    L.main(args)
+                    PipeWireAORTC.SessionCLI.main(args)
                     saved = PipeWireAORTC.Common.read_json(path)
                     @test saved["phase"] == "stopped"
                     @test saved["cleanup_complete"] && isnothing(saved["error"])
                     @test all(service -> S.quiescent_unit(service.unit), services)
                 else
-                    @test_throws "owner ledger unavailable after core/source revocation" L.main(args)
+                    @test_throws "owner ledger unavailable after core/source revocation" PipeWireAORTC.SessionCLI.main(args)
                     @test all(service -> S.quiescent_unit(service.unit), services[1:2])
                     @test S.alive(services[3])
                     @test !isfile(path)

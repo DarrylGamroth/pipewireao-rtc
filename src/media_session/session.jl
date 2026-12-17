@@ -671,7 +671,7 @@ function serve!(session::Session)
         session.loop, Base.SIGTERM, (_, _) -> stage!(session.queue, ShutdownRequested())
     )
     admission = session.admission
-    stop_file = if admission !== nothing && get(admission.deployment.record, "cooperative_stop", false)
+    stop_file = if admission !== nothing
         SessionAdmission.stop_request_path(admission.deployment)
     else
         nothing
@@ -1242,8 +1242,7 @@ function run_session(config, attachment)
     close(session)
     admission = session.admission
     if result == 0 && admission !== nothing && admission.notified
-        cooperative = get(admission.deployment.record, "cooperative_stop", false)
-        cooperative && session.machine.quit_failure !== nothing && return 1
+        session.machine.quit_failure !== nothing && return 1
         SessionAdmission.finish_installed_quit!(
             admission.deployment, admission.systemd_stop; clock = session.source_clock
         )

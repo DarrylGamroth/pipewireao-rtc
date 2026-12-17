@@ -216,17 +216,14 @@ end
             C.write_json(path, record; atomic = true)
             @test Runtime._retained_ledger(handle) == record
             @test CLI._direct_stop_record(args, replacement; missing_ok = true) === nothing
-            @test_throws ArgumentError CLI._record_direct_stop!(args, replacement, 120, UInt64(7))
-            @test_throws ArgumentError CLI._record_direct_stop!(args, invocation, 120, UInt64(7))
+            @test_throws ArgumentError CLI._direct_stop_record(args, replacement)
             @test C.read_json(path) == record
 
             record["phase"] = "stopped"
             record["cleanup_complete"] = true
             C.write_json(path, record; atomic = true)
-            @test_throws ArgumentError CLI._record_direct_stop!(args, invocation, 120, UInt64(9))
-            @test CLI._record_direct_stop!(args, invocation, 120, UInt64(7)) === nothing
-            stopped = Runtime.final_record(root; invocation, unit)
-            @test stopped["systemd_quit"] == Dict("attempted" => true, "accepted" => true)
+            @test CLI._direct_stop_record(args, invocation) == record
+            @test Runtime.final_record(root; invocation, unit) == record
 
             record["invocation"] = replacement
             C.write_json(path, record; atomic = true)

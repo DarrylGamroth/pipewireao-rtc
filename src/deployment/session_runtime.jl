@@ -33,6 +33,21 @@ const Session = SessionClient
 const Acquisition = AcquisitionLifecycleClient
 const AcquisitionCodec = AcquisitionLifecycleCodec
 
+shutdown_completed(reply) = false
+function shutdown_completed(reply::SessionCodec.Completion)
+    return reply.header.result == 0 &&
+           reply.error === nothing &&
+           reply.lifecycle == SessionCodec.Runner.Offline &&
+           reply.result !== nothing &&
+           reply.result.details.shutdown === true
+end
+
+function confirm_shutdown(reply)
+    shutdown_completed(reply) ||
+        throw(ArgumentError("native Quit did not complete Offline"))
+    return nothing
+end
+
 """
     Handle(unit, runtime_root, invocation, main_pid, start_ticks, cgroup,
         stop_attempted, stage_root)
@@ -239,7 +254,7 @@ function _identity(
     )
     values["LoadState"] == "loaded" &&
     values["ActiveState"] == "active" &&
-    PipeWireAORTC.SessionLaunch.session_lifetime_valid(values; allow_exec = true) ||
+    PipeWireAORTC.SessionLaunch.session_lifetime_valid(values) ||
         throw(ArgumentError("RTC session unit is not active with the installed policy"))
     invocation = S.valid_invocation(values["InvocationID"])
     pid = tryparse(Int, values["MainPID"])
@@ -1180,7 +1195,7 @@ function stop!(
                 _control_reply(
                     handle, SessionCodec.RunnerCommand(:quit), quit_deadline; clock
                 ) do _, reply
-                    PipeWireAORTC.SessionCLI.confirm_shutdown(reply)
+                    confirm_shutdown(reply)
                 end
                 nothing
             catch error

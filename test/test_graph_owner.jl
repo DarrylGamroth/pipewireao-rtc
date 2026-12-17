@@ -82,6 +82,7 @@ end
     persistent, persistent_args = GraphOwner.arguments([argv; "--persistent"])
     @test persistent.persistent
     @test persistent_args == graph
+    @test_throws "forbids --parameter" GraphOwner.arguments([argv; "--parameter"; "gain=raw"])
     @test_throws ArgumentError GraphOwner.arguments([argv; "--persistent=true"])
     @test_throws ArgumentError GraphOwner.arguments([argv; "--persistent"; "--persistent"])
     @test graph ==

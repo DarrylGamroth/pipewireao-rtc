@@ -198,16 +198,16 @@ end
     @test snapshot isa CR.AbstractLoopObservation
     @test CR.controller_scope(snapshot) isa CR.SingleController
     @test snapshot.readbacks isa CR.ControllerReadback{Nothing}
-    @test CR.controller_names(snapshot) == snapshot.controller == "correction"
+    @test CR.controller_names(snapshot) == "correction"
     @test CR.owner_instance(snapshot) == snapshot.owner_instance == 501
     @test CR.observation_serial(snapshot) == snapshot.serial == 1
     @test CR.operation_token(snapshot) == UInt64(snapshot.request_token) == 7
-    @test CR.requested_generation(snapshot) == snapshot.loop_requested == 3
-    @test CR.active_generation(snapshot) == snapshot.loop_active == 3
+    @test CR.requested_generation(snapshot) == 3
+    @test CR.active_generation(snapshot) == 3
     @test snapshot.requested_generation == snapshot.active_generation == 8
-    @test CR.closed(snapshot) === snapshot.closed === true
-    @test snapshot.loop_state === :Closed
-    @test snapshot.controller_readiness === nothing
+    @test CR.closed(snapshot) === true
+    @test CR.controller_states(snapshot) === :Closed
+    @test CR.controller_readiness(snapshot) === nothing
     @test CR.generations_match(snapshot) &&
         CR.all_closed(snapshot) &&
         !CR.all_open(snapshot)
@@ -249,7 +249,7 @@ end
             properties, "pipewireao.correction-control.correction:closed." * suffix
         )
     end
-    @test native_readback(properties).controller == legacy_name
+    @test CR.controller_names(native_readback(properties)) == legacy_name
 
     properties = owner_properties(ScriptedTransport())
     properties[p*"controller"] = scalar("")

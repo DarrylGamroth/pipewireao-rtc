@@ -398,55 +398,18 @@ end
         cold_application(relocated, code, arguments; installed_cache = true)
         @test file_hashes(relocated) == installed
         @test file_hashes(source) == before
-        # Sealed launchers must match the pinned installer arguments and one
-        # of the exact generated scripts, including the historical form.
+        # Only the installer may write the invocation-specific launcher.
         sealed_source = joinpath(directory, "export with sealed launcher")
         cp(source, sealed_source)
         sealed_launcher = joinpath(sealed_source, "bin", "pipewireao-rtc-session")
         mkpath(dirname(sealed_launcher))
-        julia_executable = Base.julia_cmd().exec[1]
-        for (name, legacy, minimal_prepare, historical_publish, split_cache) in (
-            ("preserved launcher", true, false, false, false),
-            ("sealed startup launcher", false, false, true, false),
-            ("sealed external publisher launcher", false, true, true, false),
-            ("sealed preparation launcher", false, true, false, false),
-            ("sealed split-cache launcher", false, true, false, true),
-        )
-            sealed_destination = joinpath(directory, name)
-            script = P.SessionInstall.installed_launcher(julia_executable;
-                environment = sealed_destination, legacy, minimal_prepare, historical_publish,
-                installed_cache = split_cache, historical_client = split_cache)
-            write(sealed_launcher, script)
-            P.InstrumentExport.seal!(sealed_source)
-            @test P.SessionInstall.install((;
-                package = sealed_source, destination = sealed_destination,
-                pipewire_prefix = prefix, julia_executable
-            )) == sealed_destination
-            installed_launcher = joinpath(sealed_destination, "bin/pipewireao-rtc-session")
-            @test read(installed_launcher, String) == script
-            activation = P.Common.read_json(joinpath(
-                sealed_destination, "systemd", P.SessionLaunch.ACTIVATION_FILE,
-            ))
-            hook = activation["launcher"]
-            @test hook == joinpath(sealed_destination, "bin/pipewireao-rtc-session-hook")
-            @test haskey(activation["files"], installed_launcher)
-            @test activation["files"][hook] == P.SessionLaunch.graph_file_identity(hook)
-            unit = read(joinpath(sealed_destination, "systemd/pipewireao-session@.service"), String)
-            @test startswith(only(filter(startswith("ExecStop="), split(unit, '\n'))),
-                "ExecStop=\"$hook\" request-stop --runtime-root")
-            @test startswith(only(filter(startswith("ExecStopPost="), split(unit, '\n'))),
-                "ExecStopPost=\"$hook\" cleanup --invocation \${INVOCATION_ID}")
-        end
-        sealed_destination = joinpath(directory, "tampered launcher")
-        script = P.SessionInstall.installed_launcher(julia_executable; environment = sealed_destination)
-        write(sealed_launcher, replace(script, "-O0" => "-O1"))
+        write(sealed_launcher, "#!/bin/sh\nexit 1\n")
         P.InstrumentExport.seal!(sealed_source)
-        @test_throws "sealed session launcher differs from the selected Julia executable" begin
-            P.SessionInstall.install((;
-                package = sealed_source, destination = sealed_destination,
-                pipewire_prefix = prefix, julia_executable
-            ))
-        end
+        invalid = joinpath(directory, "invalid")
+        @test_throws "export contains an installation launcher" P.SessionInstall.install((;
+            package = sealed_source, destination = invalid, pipewire_prefix = prefix,
+        ))
+        @test !ispath(invalid)
         # The software environment relocates; the generated systemd unit retains
         # installation-specific absolute paths and must be regenerated to use it.
         unit = read(joinpath(relocated, "systemd/pipewireao-session@.service"), String)

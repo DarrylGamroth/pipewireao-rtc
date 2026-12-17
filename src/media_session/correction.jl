@@ -283,10 +283,10 @@ function check_correction!(
     for (property, update) in updates
         key = CORRECTION_PREFIX * property
         primed = property * ".primed"
-        legacy = CORRECTION_PREFIX * primed
         published(field) = haskey(values, field) || haskey(declarations, field)
         versioned = any(field -> published(key * field), (".state", ".fault", ".requested", ".primed"))
-        guarded = published(primed) || published(legacy) || any(graphs) do graph
+        # A versioned priming marker requires proof from the live frame callback.
+        guarded = published(primed) || published(key * ".primed") || any(graphs) do graph
             graph["node.name"] == name && property in get(graph, "primed-controls", ())
         end
         versioned || guarded || continue

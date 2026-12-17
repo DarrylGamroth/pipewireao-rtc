@@ -26,7 +26,7 @@ function external_unit(unit)
 end
 
 # Treat the sealed primary source declaration as the exact data-plane contract.
-# Its managed bootstrap and acquisition controls belong to the legacy HIL launch.
+# Only a managed source uses RTC bootstrap and acquisition controls.
 function external_source!(spec, source)
     isempty(get(spec, "auxiliary-source-owners", [])) ||
         fail("independent input cannot be combined with RTC-controlled auxiliary acquisition")

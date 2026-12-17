@@ -100,7 +100,7 @@ end
 @testset "registered launcher selects the application" begin
     environment = "/application/a space's environment"
     launcher = I.installed_launcher("/julia/bin/julia"; environment)
-    @test occursin(D.shell_quote(environment), launcher)
+    @test occursin(D.shell_quote("--project=" * environment), launcher)
     @test occursin("PipeWireAORTC.SessionCLI.main(ARGS)", launcher)
     @test !occursin("session_cli.jl", launcher)
     @test_throws UndefKeywordError I.installed_launcher("/julia/bin/julia")
@@ -131,8 +131,7 @@ end
         spec;
         launcher = "/a space/session",
         package = "/application/100%",
-        prefix = "/sdk",
-        executable = "/sdk/bin/rtc", activation,
+        activation,
     )
     @test filter(line -> startswith(line, "CPUAffinity="), split(unit, '\n')) ==
         ["CPUAffinity=3"]
@@ -149,24 +148,24 @@ end
     @test !occursin(r"@[A-Z_]+@", unit)
     external = (; core = "ao-core.service", socket = "/private/100% core", source = "ao-input.service")
     attached = I.installed_unit(template, spec; launcher = "/launcher", package = "/app",
-                               prefix = "/sdk", executable = "/sdk/bin/rtc", activation, external)
+                               activation, external)
     @test occursin("Environment=\"PIPEWIREAORTC_CORE_SOCKET=/private/100%% core\"", attached)
     @test occursin("Environment=\"PIPEWIREAORTC_SOURCE_UNIT=ao-input.service\"", attached)
     image = merge(activation, (sysimage = "/image/100% \$rc.so",))
     with_image = I.installed_unit(template, spec; launcher = "/launcher", package = "/app",
-        prefix = "/sdk", executable = "/sdk/bin/rtc", activation = image)
+        activation = image)
     @test occursin("\"--sysimage=/image/100%% \$\$rc.so\"", with_image)
     @test occursin("\"--threads=1,0\"", with_image)
     @test occursin("\"--\" -c %t/pipewireao-session-%i/\${INVOCATION_ID}/rtc/rtc.conf", with_image)
     @test occursin("ExecStop=\"/launcher\" request-stop --runtime-root", with_image)
     older_template = replace(template, I.INSTALLED_COMMAND => "@RTC_COMMAND@")
     legacy_template = replace(older_template, "@RTC_COMMAND@" => "@RTC_EXECUTABLE@")
-    @test I.installed_unit(legacy_template, spec; launcher = "/launcher", package = "/app",
-        prefix = "/sdk", executable = "/sdk/bin/rtc", activation) ==
-        I.installed_unit(older_template, spec; launcher = "/launcher", package = "/app",
-            prefix = "/sdk", executable = "/sdk/bin/rtc", activation)
-    @test_throws ArgumentError I.installed_unit(legacy_template, spec; launcher = "/launcher",
-        package = "/app", prefix = "/sdk", executable = "/sdk/bin/rtc", activation = image)
+    for invalid in (legacy_template, older_template, replace(template, "Type=notify" => "Type=exec"),
+                    replace(template, "request-stop" => "stop"))
+        @test_throws "unsupported RTC unit template" I.installed_unit(
+            invalid, spec; launcher = "/launcher", package = "/app", activation,
+        )
+    end
 end
 
 
@@ -411,16 +410,10 @@ end
             """)
         config = "/rtc/file with space"
         service = Cmd(science.rtc_arguments(julia, project, config; installed_cache = true))
-        client = joinpath(project, "client")
-        sealed = I.installed_launcher(julia; environment = project, legacy = true)
-        write(client, sealed)
-        chmod(client, 0o755)
-        strict = I.installed_launcher(julia; environment = project, installed_cache = true,
-            cooperative_stop = true)
-        hook = I.install_service_launcher!(client, strict)
-        @test hook != client && read(client, String) == sealed
-        @test I.install_service_launcher!(hook, strict) == hook
-        @test_throws "reserved session hook" I.install_service_launcher!(client, strict)
+        script = I.installed_launcher(julia; environment = project)
+        hook = I.write_launcher(joinpath(project, "client"), script)
+        @test read(hook, String) == script
+        @test_throws "reserved installation launcher" I.write_launcher(hook, script)
 
         unit = "pipewireao-session@test.service"
         runtime = joinpath(directory, "pipewireao-session-test")
@@ -437,8 +430,7 @@ end
             "pipewireao-session$suffix@.service.in",
         ), String)
         render(template; direct = nothing, launcher = hook) = I.installed_unit(
-            template, spec; launcher, package = project, prefix = "/sdk",
-            executable = "/sdk/bin/rtc", activation, direct,
+            template, spec; launcher, package = project, activation, direct,
         )
         managed_unit = render(template(""))
         direct_unit = render(template("-direct"); direct)
@@ -470,15 +462,9 @@ end
             [launch.S.ExecCommand(hook, retire.exec, false)], request,
         )
         stop_record = launch.S.ExecCommand(hook, direct_stop.exec, false)
-        @test launch.stop_hook_valid([stop_record], request; cooperative = true)
-        legacy_request = launch.Request(project, "/sdk", unit, client, runtime)
-        @test !launch.stop_hook_valid([stop_record], legacy_request; cooperative = true)
-        older_template = replace(template(""), I.INSTALLED_COMMAND => "@RTC_COMMAND@",
-            "request-stop --runtime-root" => "stop --unit %n --runtime-root")
-        older_unit = render(older_template; launcher = client)
-        historical_stop = hook_command(older_unit, "ExecStop=")
-        @test historical_stop.exec[1] == client
-        @test hook_command(older_unit, "ExecStopPost=").exec[1] == client
+        @test launch.stop_hook_valid([stop_record], request)
+        wrong_request = launch.Request(project, "/sdk", unit, "/wrong", runtime)
+        @test !launch.stop_hook_valid([stop_record], wrong_request)
         withenv("JULIA_DEPOT_PATH" => shared * ":", "JULIA_LOAD_PATH" => "@:@stdlib") do
             @test !success(pipeline(service; stdout = devnull, stderr = devnull))
             @test !isdir(joinpath(shared, "compiled"))
@@ -495,9 +481,6 @@ end
                 @test read(command, String) == join(command.exec[2:end], '\n')
             end
             @test !isdir(joinpath(shared, "compiled"))
-            @test read(historical_stop, String) == join(historical_stop.exec[2:end], '\n')
-            @test isdir(joinpath(shared, "compiled"))
-            rm(joinpath(shared, "compiled"); recursive = true)
             cache = joinpath(project, science.RTC_CACHE_DIRECTORY)
             rm(cache; recursive = true)
             @test !success(pipeline(service; stdout = devnull, stderr = devnull))

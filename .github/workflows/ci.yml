@@ -74,7 +74,7 @@ jobs:
       - name: Test service admission and native Quit against the user manager
         run: |
           julia --startup-file=no --code-coverage=@ --project=test test/systemd_bus.jl
-          RTC_STOP_EVIDENCE_ROOT="$RUNNER_TEMP" julia --startup-file=no --code-coverage=@ --project=test test/systemd_stop.jl
+          julia --startup-file=no --code-coverage=@ --project=test test/systemd_stop.jl
       - name: Test managed graph preparation and owner cleanup
         run: |
           plugin="$RUNNER_TEMP/ndarray-example"

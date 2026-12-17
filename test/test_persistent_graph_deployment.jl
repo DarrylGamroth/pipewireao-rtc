@@ -1,5 +1,5 @@
 import PipeWireAO
-using Test, PipeWireAORTC
+using Test, PipeWireAORTC, FITSIO
 
 const Launch = PipeWireAORTC.SessionLaunch
 const Install = PipeWireAORTC.SessionInstall
@@ -70,14 +70,13 @@ end
         "placement" => Dict("session" => Dict("leader-cpu" => 2)),
     )
     activation = (; julia = "/opt/julia", project = "/opt/app", digest = repeat("a", 64))
-    bindings = (; launcher = "/opt/launcher", package = "/opt/app", prefix = "/opt/pipewireao",
-                  executable = "/opt/app/rtc/bin/pipewireao-rtc", activation)
+    bindings = (; launcher = "/opt/launcher", package = "/opt/app", activation)
     external = (; core = "core.service", socket = "/run/user/1000/core", source = "source.service")
     unit = Launch.graph_unit_name(spec["name"], "controller")
     persistent = (; digest = repeat("0", 64), units = [unit])
-    legacy = Install.installed_unit(template, spec; bindings..., external)
-    @test !occursin(unit, legacy)
-    @test !occursin(Launch.GRAPH_MANIFEST_ENV, legacy)
+    transient = Install.installed_unit(template, spec; bindings..., external)
+    @test !occursin(unit, transient)
+    @test !occursin(Launch.GRAPH_MANIFEST_ENV, transient)
     installed = Install.installed_unit(template, spec; bindings..., external, persistent)
     @test occursin("Wants=$unit\n", installed)
     @test occursin("After=$unit core.service source.service\n", installed)
@@ -167,8 +166,7 @@ end
         @test occursin("BindsTo=pipewireao-session@%i.service", analysis)
         template = read(joinpath(PipeWireAORTC.resource_root(), "pipewireao-session-direct@.service.in"), String)
         activation = (; julia, project = package, digest = "a"^64)
-        unit = Install.installed_unit(template, spec; launcher = "/launcher", package, prefix,
-            executable = "/rtc", activation, external, direct)
+        unit = Install.installed_unit(template, spec; launcher = "/launcher", package, activation, external, direct)
         @test occursin("\"--compiled-modules=strict\"", unit)
         @test occursin("\"--\" -c \"$(direct.config)\"", unit)
         @test occursin("request-stop --runtime-root %t/pipewireao-session-%i", unit)
@@ -200,14 +198,15 @@ end
         prefix = PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir
         julia = realpath(Base.julia_cmd().exec[1])
         systemd = mkdir(joinpath(package, "systemd"))
-        payload = joinpath(package, "reference.bin")
+        payload = joinpath(package, "reference.fits")
         values = Float32[1, 3, 2, 4, 8, 9]
-        write(payload, values)
+        FITS(payload, "w") do fits
+            write(fits, reshape(values, 2, 3))
+        end
         write(joinpath(package, "client.conf"), "{}")
-        binding = "PIPEWIREAO_RTC_PARAMETER_REFERENCE"
         spec = Dict{String,Any}(
             "name" => "instrument",
-            "environment" => Dict(binding => "@PACKAGE@/reference.bin"),
+            "environment" => Dict{String,String}(),
             "owners" => [Dict("role" => "controller")],
             "placement" => Dict(
                 "session" => Dict{String,Any}(
@@ -239,7 +238,7 @@ end
                     "input" => "controller:reference",
                 ),
             ],
-            "parameters" => Dict("controller:reference" => binding),
+            "parameters" => Dict("controller:reference" => Dict("path" => "reference.fits", "axes" => [1, 2])),
         )
         external = (;
             core = "fixture-core.service", socket = joinpath(package, "core.sock")
@@ -394,6 +393,12 @@ end
             "environment" => Dict{String,String}(),
         )
         external = (; core = "core.service", socket = "/run/user/1000/core", source = "source.service")
+        for fragment in (:ready_unit, :stop_unit)
+            missing = joinpath(package, "missing.service.in")
+            @test_throws "missing.service.in" Launch.install_persistent_graphs!(
+                package, prefix, spec, external; fragment => missing
+            )
+        end
         installed = Launch.install_persistent_graphs!(package, prefix, spec, external)
         graph_unit = only(installed.units)
         unit = read(joinpath(package, "systemd", graph_unit), String)

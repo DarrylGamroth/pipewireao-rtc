@@ -176,7 +176,6 @@ Thread 2 is reserved for the cold bootstrap Active Object. Public owner messages
 must originate on thread 1; multiple tasks there use the Channel's synchronization.
 """
 function validate_threads()
-    VERSION >= v"1.12" || throw(ArgumentError("native bootstrap requires Julia >= 1.12"))
     Base.Threads.threadid() == 1 ||
         throw(ArgumentError("native owner must construct on Julia thread 1"))
     ids = ThreadPinning.threadids(; threadpool = :default)

@@ -276,24 +276,20 @@ _declaration_config(config) = throw(ArgumentError("invalid parameter source conf
 function _declaration_config(config::AbstractDict)
     Set(keys(config)) == Set(("version", "sources")) ||
         throw(ArgumentError("invalid parameter source configuration"))
-    _declaration_version(config["version"])
+    config["version"] === 2 || throw(ArgumentError("invalid parameter source configuration"))
     return nothing
 end
-_declaration_version(version) =
-    throw(ArgumentError("invalid parameter source configuration"))
-_declaration_version(version::Int64) =
-    version in (1, 2) || throw(ArgumentError("invalid parameter source configuration"))
 _declaration_rows(rows) =
     throw(ArgumentError("parameter source count must be between 1 and 32"))
 _declaration_rows(rows::AbstractVector) =
     1 <= length(rows) <= MAX_SOURCES ||
     throw(ArgumentError("parameter source count must be between 1 and 32"))
-_declaration_fields(row, fields, fits_initial) =
+_declaration_fields(row, fields) =
     throw(ArgumentError("invalid parameter declaration fields"))
-_declaration_fields(row::AbstractDict, fields, fits_initial) =
+_declaration_fields(row::AbstractDict, fields) =
     fields ⊆ Set(keys(row)) &&
     Set(keys(row)) ⊆
-    union(fields, Set((fits_initial ? "initial_artifact" : "initial_payload_path",))) ||
+    union(fields, Set(("initial_artifact",))) ||
     throw(ArgumentError("invalid parameter declaration fields"))
 _declaration_shape(dimensions) = throw(ArgumentError("invalid parameter shape"))
 function _declaration_shape(dimensions::AbstractVector)
@@ -318,36 +314,27 @@ function _initial_payload(initial::Artifacts.FITSArtifact, declaration; check)
         copy(reinterpret(UInt8, vec(prepared.data)))
     return bytes, prepared.provenance
 end
-function _initial_payload(initial::Union{Nothing,AbstractString}, declaration; check)
-    bytes = Vector{UInt8}(undef, declaration.extent)
-    initial === nothing || _read_payload!(bytes, initial; check)
-    return bytes, nothing
-end
+_initial_payload(::Nothing, declaration; check) =
+    Vector{UInt8}(undef, declaration.extent), nothing
 
 """
     read_declarations(path, wake; check=()->nothing)
 
 Read saved JSON declarations, checking all mappings before opening any artifact.
 
-The root object has exactly `version=1` and `sources`. Each source declares
+The root object has exactly `version=2` and `sources`. Each source declares
 `node_name`, `graph`, `inlet`, `element_type="F32_LE"`, positive `shape`,
 `layout` (`row-major` or `column-major`), `schema` (empty means absent), and
-an optional absolute `initial_payload_path` (absent/null means no initial publication).
-There are at most 32 mappings and their
-aggregate packed extent is at most 512 MiB. Files contain raw packed wire bytes.
-
-Version 2 instead accepts optional `initial_artifact` with `path`, `hdu` and
-`axes`. Paths resolve relative to this configuration. Multidimensional images
-require explicit axes. These FITS files are decoded into owned memory before
-publication; no packed files are written. Legacy version 1 and native v1 live
-requests retain their raw-file semantics. A FITS preload is not a live update.
+an optional `initial_artifact` with a FITS `path`, one-based `hdu` and `axes`.
+Relative paths resolve from the configuration directory. Multidimensional
+images require explicit axes. Omit the artifact to start without publication.
+At most 32 mappings may occupy a combined 512 MiB of packed storage.
 """
 function read_declarations(path::AbstractString, wake::Base.Event; check = () -> nothing)
     Base.ENDIAN_BOM == 0x04030201 ||
         throw(ArgumentError("parameter owner requires a little-endian host"))
     config = Common.read_json(path; maximum = 1024 * 1024)
     _declaration_config(config)
-    fits_initial = config["version"] == 2
     rows = config["sources"]
     _declaration_rows(rows)
     declarations = []
@@ -359,7 +346,7 @@ function read_declarations(path::AbstractString, wake::Base.Event; check = () ->
     ))
     for row in rows
         check()
-        _declaration_fields(row, fields, fits_initial)
+        _declaration_fields(row, fields)
         name = _string(row["node_name"]; maximum = 128)
         occursin(r"^[a-zA-Z0-9_.-]+$", name) ||
             throw(ArgumentError("invalid parameter node name"))
@@ -386,35 +373,27 @@ function read_declarations(path::AbstractString, wake::Base.Event; check = () ->
             throw(ArgumentError("invalid parameter layout"))
         end
         schema = _string(row["schema"]; empty = true, maximum = 16 * 1024)
-        initial = get(
-            row, fits_initial ? "initial_artifact" : "initial_payload_path", nothing
-        )
+        initial = get(row, "initial_artifact", nothing)
         if initial !== nothing
-            if fits_initial
-                _initial_selection(initial)
-                artifact_path = _string(initial["path"]; maximum = 16 * 1024)
-                initial = Artifacts.FITSArtifact(
-                    joinpath(dirname(abspath(path)), artifact_path);
-                    hdu = get(initial, "hdu", 1),
-                    axes = get(initial, "axes", nothing),
+            _initial_selection(initial)
+            artifact_path = _string(initial["path"]; maximum = 16 * 1024)
+            initial = Artifacts.FITSArtifact(
+                joinpath(dirname(abspath(path)), artifact_path);
+                hdu = get(initial, "hdu", 1),
+                axes = get(initial, "axes", nothing),
+            )
+            length(shape) == 1 ||
+                initial.axes !== nothing ||
+                throw(
+                    ArgumentError(
+                        "multidimensional FITS artifacts require explicit axes"
+                    ),
                 )
-                length(shape) == 1 ||
-                    initial.axes !== nothing ||
-                    throw(
-                        ArgumentError(
-                            "multidimensional FITS artifacts require explicit axes"
-                        ),
-                    )
-                initial.axes === nothing ||
-                    length(initial.axes) == length(shape) ||
-                    throw(ArgumentError("FITS axes rank differs from parameter shape"))
-                extent <= Artifacts.MAX_IMAGE_BYTES ||
-                    throw(ArgumentError("initial FITS parameter exceeds 256 MiB"))
-            else
-                initial = _string(initial; maximum = 16 * 1024)
-                isabspath(initial) ||
-                    throw(ArgumentError("initial parameter path must be absolute"))
-            end
+            initial.axes === nothing ||
+                length(initial.axes) == length(shape) ||
+                throw(ArgumentError("FITS axes rank differs from parameter shape"))
+            extent <= Artifacts.MAX_IMAGE_BYTES ||
+                throw(ArgumentError("initial FITS parameter exceeds 256 MiB"))
         end
         name in names && throw(ArgumentError("duplicate parameter node name"))
         (graph, inlet) in mappings && throw(ArgumentError("duplicate parameter mapping"))

@@ -198,25 +198,6 @@ controller_readiness(::RecoverySnapshot{SingleController}) = nothing
 controller_readiness(snapshot::RecoverySnapshot{<:CoupledControllers}) =
     map(readback -> readback.readiness, snapshot.readbacks)
 
-# Compatibility reads are projections, never separately stored tuple columns.
-function Base.getproperty(snapshot::RecoverySnapshot, name::Symbol)
-    name === :controller && return controller_names(snapshot)
-    name === :closed && return closed(snapshot)
-    name === :loop_requested && return requested_generation(snapshot)
-    name === :loop_active && return active_generation(snapshot)
-    name === :loop_state && return controller_states(snapshot)
-    name === :controller_readiness && return controller_readiness(snapshot)
-    return getfield(snapshot, name)
-end
-Base.propertynames(snapshot::RecoverySnapshot, private::Bool = false) = (
-    fieldnames(typeof(snapshot))...,
-    :controller,
-    :closed,
-    :loop_requested,
-    :loop_active,
-    :loop_state,
-    :controller_readiness,
-)
 controller_scope(operation::Operation) = controller_scope(operation.coordinator)
 
 Coordinator(

@@ -2,7 +2,7 @@ using Test, PipeWireAORTC, FITSIO, JSON, SHA
 
 const Parameters = PipeWireAORTC.ParameterSource
 
-@testset "FITS sparse parameter preload and legacy compatibility" begin
+@testset "FITS sparse parameter preload requires version 2" begin
     mktempdir() do directory
         data = Float32[1 2 3; 4 5 6]
         artifact = joinpath(directory, "reconstructor.fits")
@@ -92,9 +92,9 @@ const Parameters = PipeWireAORTC.ParameterSource
         write(legacy["initial_payload_path"], vec(data))
         save(2, [legacy])
         @test_throws ArgumentError Parameters.read_declarations(config, Base.Event())
-        save(1, [legacy])
-        source = only(Parameters.read_declarations(config, Base.Event()))
-        @test reinterpret(Float32, source.bytes) == vec(data)
-        @test source.initial_provenance === nothing
+        for source in (legacy, idle)
+            save(1, [source])
+            @test_throws ArgumentError Parameters.read_declarations(config, Base.Event())
+        end
     end
 end
