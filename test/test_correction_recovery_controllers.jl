@@ -47,6 +47,7 @@ function respond!(t::CoupledTransport, command::Runner.RunnerCommand{:properties
     elseif haskey(properties, "pipewireao-recovery:release-token")
         return respond!(t.base, command)
     end
+    t.base.last_close = command
     generations = NamedTuple[]
     for (name, value) in properties
         push!(t.base.writes, name => value)
@@ -194,6 +195,8 @@ end
     @test !t.base.closed && t.closed && !t.base.inhibited
     @test t.guarded == (true, false)
     @test operation.coordinator.loop_generation == (4, 11)
+    first_close = something(t.base.last_close).args[3]
+    @test first_close.controllers == ("correction" => 4, "llowfs-correction" => 10)
     @test t.transactions == [
         ["pipewireao-recovery:request-token"],
         ["pipewireao-recovery:release-token"],
@@ -204,6 +207,9 @@ end
     @test t.base.closed && t.closed && !t.base.inhibited
     @test t.guarded == (false, false)
     @test operation.coordinator.loop_generation == (5, 11)
+    second_close = something(t.base.last_close).args[3]
+    @test second_close.controllers == ("correction" => 4, "llowfs-correction" => 11)
+    @test second_close.release_generation == first_close.release_generation
     @test last(t.transactions) == ["correction:closed"]
     @test count(==(["pipewireao-recovery:release-token"]), t.transactions) == 1
 end

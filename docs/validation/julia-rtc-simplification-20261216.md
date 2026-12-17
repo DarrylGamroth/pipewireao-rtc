@@ -416,10 +416,11 @@ both cases end Unverified without a Close write. A change seen during
 the hold prevents release. A change seen during release leaves exactly
 one release write.
 
-The client checks observed snapshots. The native Close request carries no
-expected generation, so this check cannot exclude an intervening write
-after the last readback. An independent source review checked this limit
-and the partial-close behavior against the graph owner.
+At `17c6bdbe` the client checked observed snapshots. The native Close
+request carried no expected generation, leaving an interval after the
+last readback. An independent source review checked this limit and the
+partial-close behavior against the graph owner. The [native recovery
+close](#native-recovery-close) follow-up addresses that interval.
 
 ### CPU verification
 
@@ -461,3 +462,32 @@ An exploratory `--compile=min` run exited on signal 11 inside Julia before
 the recovery result. The failing and passing regression checks above both
 used the normal compiler settings. No accelerator, physical-device or timing
 qualification was performed.
+
+## Native recovery close
+
+This follow-up started clean at `21d79447443ccc2410320c434cd4c31791234f37`
+on `codex/simplify-julia-rtc` in `julia-rtc`. The other worktrees were untouched.
+
+The regression in `test/media_session_controls.jl` captures a recovery client's
+Close, encodes and decodes the native request and supplies an owner snapshot
+with a newer, coherently adopted Open. Both assertions failed on the baseline.
+MediaSession accepted the stale Close and sent Props. With the precondition,
+the same test observes rejection and no write. The matching case sends only
+the requested Boolean. The session machine retains the precondition across
+dispatch and a refused close cannot trigger an unconditional retry.
+
+The [native request](../HEADLESS_RTC_DESIGN.md#protective-recovery-for-simulated-cpu-graphs--2026-10-27)
+checks all controller generations during serialized admission. Independent
+review confirmed the scope of serialization and identified mixed first and
+ordinary closes as a case to preserve. Tests cover that case, partial closes,
+stale unselected controllers, missing expectations and malformed requests.
+
+On Julia 1.13.5 with the same CPU dependencies as above, the focused
+`--project=test` control, recovery, MediaSession, allocation and Aqua run
+passed 6,736 checks. After adding the client refusal case, the overlapping
+runner codec, recovery client, coupled controller and MediaSession controls
+run passed 777 checks. Under `--project=. --threads=1,0` the private-core
+`media_session_private_core.jl` and `control_endpoint.jl` runs passed all 153
+checks. The race reproduction uses a scripted writer. Private cores verify
+transport separately. Direct writes outside MediaSession, hardware and
+real-time timing were outside this validation.

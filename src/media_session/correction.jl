@@ -111,7 +111,37 @@ function require_coherent_controller(values, controller)
     return active
 end
 
-function check_coupled_recovery!(runtime, origin, name, values, updates, request, release)
+# Validate the client's adoption against the same snapshot used for submission.
+# The serialized session ticket excludes other RTC writers through setparam!.
+function require_recovery_close(runtime, origin, graph, values, updates, names, expected)
+    expected isa RunnerCodec.RecoveryClose ||
+        throw(ArgumentError("guarded recovery close requires expected generations"))
+    correction_running!(runtime, origin, graph, values)
+    p = RECOVERY_PREFIX
+    correction_long(values, CORRECTION_PREFIX * "owner-instance") == expected.owner_instance &&
+    correction_long(values, p * "request-token") == expected.request_token &&
+    correction_text(values, p * "state") == "released" &&
+    correction_long(values, p * "recovery-generation") ==
+        correction_long(values, p * "release-token") == expected.recovery_generation &&
+    correction_long(values, p * "requested-generation") ==
+        correction_long(values, p * "active-generation") == expected.release_generation ||
+        throw(ArgumentError("recovery close owner or release changed"))
+    length(names) == length(expected.controllers) ||
+        throw(ArgumentError("recovery controller scope changed"))
+    for (name, (controller, generation)) in zip(names, expected.controllers)
+        name == controller &&
+        correction_long(values, name * ":requested-generation") == generation ||
+            throw(ArgumentError("recovery controller identity or generation changed"))
+        closed = require_coherent_controller(values, name)
+        closed && haskey(updates, name * ":closed") &&
+            throw(ArgumentError("recovery controller already closed"))
+    end
+    return nothing
+end
+
+function check_coupled_recovery!(
+    runtime, origin, name, values, updates, request, release, expected
+)
     controllers = coupled_recovery_controllers(values)
     state = correction_text(values, RECOVERY_PREFIX * "state")
     inhibited = correction_bool(values, RECOVERY_PREFIX * "closure-inhibited")
@@ -126,20 +156,16 @@ function check_coupled_recovery!(runtime, origin, name, values, updates, request
             close = get(updates, controller.name * ":closed", nothing)
             controller.guarded && close !== nothing && policy_bool(close)
         end
-        isempty(closes) && return nothing
-        all(updates) do update
-            property, value = update
-            any(controller -> property == controller.name * ":closed", controllers) &&
-                policy_bool(value)
+        isempty(closes) && expected === nothing && return nothing
+        isempty(closes) && throw(ArgumentError("recovery close guard no longer active"))
+        # In a mixed batch only first closes require readiness. Every update
+        # must still close a scoped controller under the same generation check.
+        all(updates) do (property, value)
+            any(c -> property == c.name * ":closed", controllers) && policy_bool(value)
         end || throw(ArgumentError("recovery close cannot mix other control requests"))
-        correction_running!(runtime, origin, name, values)
-        foreach(controller -> require_coherent_controller(values, controller.name), controllers)
-        generation = correction_long(values, RECOVERY_PREFIX * "recovery-generation")
-        state == "released" && generation > 0 &&
-        correction_long(values, RECOVERY_PREFIX * "release-token") == generation &&
-        correction_long(values, RECOVERY_PREFIX * "requested-generation") ==
-        correction_long(values, RECOVERY_PREFIX * "active-generation") ||
-            throw(ArgumentError("recovery release has not been adopted"))
+        require_recovery_close(
+            runtime, origin, name, values, updates, map(c -> c.name, controllers), expected
+        )
         timeout = correction_int(values, RECOVERY_PREFIX * "reference-timeout-ms")
         current_ns = now(runtime)
         1 <= timeout <= 60000 && all(closes) do controller
@@ -177,19 +203,24 @@ function check_coupled_recovery!(runtime, origin, name, values, updates, request
 end
 
 function check_recovery!(
-    runtime, origin::AbstractOrigin, name, values, updates, declarations
+    runtime, origin::AbstractOrigin, name, values, updates, declarations, expected = nothing
 )
     request = get(updates, RECOVERY_PREFIX * "request-token", nothing)
     release = get(updates, RECOVERY_PREFIX * "release-token", nothing)
     version = get(values, RECOVERY_PREFIX * "version", nothing)
+    expected === nothing || (request === nothing && release === nothing) ||
+        throw(ArgumentError("recovery close cannot request or release recovery"))
     version !== nothing ||
+        expected !== nothing ||
         haskey(declarations, RECOVERY_PREFIX * "version") ||
         request !== nothing ||
         release !== nothing ||
         return nothing
     version === nothing && throw(ArgumentError("missing recovery-control version"))
     schema = policy_int(version)
-    schema == 2 && return check_coupled_recovery!(runtime, origin, name, values, updates, request, release)
+    schema == 2 && return check_coupled_recovery!(
+        runtime, origin, name, values, updates, request, release, expected
+    )
     schema == 1 || throw(ArgumentError("unsupported recovery-control version"))
     inhibited = correction_bool(values, RECOVERY_PREFIX * "closure-inhibited")
     if request === nothing && release === nothing
@@ -197,17 +228,14 @@ function check_recovery!(
             throw(ArgumentError("protective recovery inhibits scientific updates"))
         controller = correction_text(values, RECOVERY_PREFIX * "controller")
         close = get(updates, controller * ":closed", nothing)
-        if close !== nothing &&
-            policy_bool(close) &&
+        guarded = close !== nothing && policy_bool(close) &&
             correction_bool(values, RECOVERY_PREFIX * "close-guarded")
-            length(updates) == 1 ||
-                throw(ArgumentError("recovery close requires one unmixed control request"))
-            correction_text(values, RECOVERY_PREFIX * "state") == "released" &&
-            correction_long(values, RECOVERY_PREFIX * "requested-generation") ==
-            correction_long(values, RECOVERY_PREFIX * "active-generation") &&
-            recovery_reference_confirmed(values, now(runtime)) ||
-                throw(ArgumentError("recovery command reference is not confirmed"))
-        end
+        !guarded && expected === nothing && return nothing
+        guarded && length(updates) == 1 ||
+            throw(ArgumentError("recovery close requires one guarded controller"))
+        require_recovery_close(runtime, origin, name, values, updates, (controller,), expected)
+        recovery_reference_confirmed(values, now(runtime)) ||
+            throw(ArgumentError("recovery command reference is not confirmed"))
         return nothing
     end
     length(updates) == 1 && !(request !== nothing && release !== nothing) ||
@@ -270,9 +298,9 @@ function require_primed!(values, declarations, field)
 end
 
 function check_correction!(
-    runtime, origin::AbstractOrigin, name, values, updates, declarations
+    runtime, origin::AbstractOrigin, name, values, updates, declarations, expected = nothing
 )
-    check_recovery!(runtime, origin, name, values, updates, declarations)
+    check_recovery!(runtime, origin, name, values, updates, declarations, expected)
     version = get(values, CORRECTION_PREFIX * "version", nothing)
     if version !== nothing || haskey(declarations, CORRECTION_PREFIX * "version")
         version !== nothing && policy_int(version) == 1 ||
@@ -415,6 +443,7 @@ end
 
 function update_properties!(runtime, job, origin::AbstractOrigin, payload::Tuple)
     name, properties = payload
+    expected = get(payload, 3, nothing)
     name == "@source" && return set_conditions!(runtime, job, origin, properties)
     1 <= length(properties) <= RunnerCodec.MAX_PROPERTIES ||
         throw(ArgumentError("invalid property transaction size"))
@@ -438,7 +467,7 @@ function update_properties!(runtime, job, origin::AbstractOrigin, payload::Tuple
             throw(ArgumentError("undeclared, read-only or incompatible property: $key"))
     end
     before = named_properties!(runtime, job, handle)
-    check_correction!(runtime, origin, name, before, updates, declarations)
+    check_correction!(runtime, origin, name, before, updates, declarations, expected)
     baseline = property_baseline(origin, before, names)
     setparam!(
         runtime,

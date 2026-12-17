@@ -707,6 +707,28 @@ end
     end
 end
 
+@testset "The session retains close preconditions through dispatch" begin
+    m = running()
+    gate = S.Ingress.Gate(m.session; clock = m.clock, owner_pid = 19)
+    S.Ingress.controllers!(gate, [S.Ingress.Controller(LAUNCHER, "client")])
+    S.Ingress.take_actions!(gate)
+    controller = C.ControllerIdentity(UInt32(11), UInt64(12), Int64(13))
+    header = C.RequestHeader(controller, Int64(m.session), Int64(3), UInt32(13), SECOND)
+    expected = R.RecoveryClose(17, 7, 3, 5, ("loop" => 4,))
+    command = R.RunnerCommand(
+        :properties_set, "graph", Dict("loop:closed" => R.RunnerScalar(:bool, true)), expected
+    )
+    S.Ingress.receive!(gate, R.encode_request(header, command), Int64(0))
+    ticket = only(action.ticket for action in S.Ingress.take_actions!(gate)
+                  if action isa S.Ingress.DispatchRequest)
+    S.submit!(m, S.Request(ticket, UInt64(3)))
+    @test m.effect.effect.payload[3] === expected
+    S.fail!(m, m.effect, "generation changed"; submitted = false)
+    reply = only(S.take_replies!(m))
+    @test !reply.unknown && reply.lifecycle === R.Running
+    @test m.effect === nothing
+end
+
 @testset "All public command effects and state-dependent admission" begin
     m = ready()
     for (operation, effect) in (

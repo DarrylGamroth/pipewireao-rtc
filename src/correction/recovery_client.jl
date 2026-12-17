@@ -392,13 +392,12 @@ function write_property!(
     deadline::Int64,
     check,
 )
-    return write_properties!(
-        operation, Dict{String,RecoveryRunner.RunnerScalar}(name => value); deadline, check
-    )
+    command = RecoveryRunner.RunnerCommand(:properties_set, operation.graph, Dict(name => value))
+    return write_properties!(operation, command; deadline, check)
 end
 function write_properties!(
     operation::Operation,
-    properties::Dict{String,RecoveryRunner.RunnerScalar};
+    command::RecoveryRunner.RunnerCommand{:properties_set};
     deadline::Int64,
     check,
 )
@@ -415,12 +414,7 @@ function write_properties!(
     check_timeout!(operation.coordinator)
     operation.coordinator.failure === nothing ||
         throw(ControlClient.UnknownOutcome(string(operation.coordinator.failure)))
-    reply = native_request!(
-        operation.channel,
-        RecoveryRunner.RunnerCommand(:properties_set, operation.graph, properties);
-        deadline = effect_deadline,
-        check,
-    )
+    reply = native_request!(operation.channel, command; deadline = effect_deadline, check)
     reply.result.details.graph == operation.graph ||
         throw(ArgumentError("native staging graph changed"))
     return reply

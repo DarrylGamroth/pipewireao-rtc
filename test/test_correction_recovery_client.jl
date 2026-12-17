@@ -190,6 +190,18 @@ end
     @test length(writes(transport, "pipewireao-recovery:request-token")) == 1
 end
 
+@testset "A refused recovery close never falls back to an unconditional write" begin
+    transport = ScriptedTransport(; mode = :refuse_close)
+    deadline = Int64(2_000_000_000)
+    operation = CR.protective_open!(transport, "science"; deadline)
+    @test_throws CR.RecoveryError CR.resume!(operation; deadline)
+    @test CR.state(operation.coordinator) === :Unverified
+    @test_throws ArgumentError CR.resume!(operation; deadline)
+    @test !transport.closed
+    @test length(writes(transport, "correction:closed")) == 1
+    @test length(writes(transport, "pipewireao-recovery:release-token")) == 1
+end
+
 @testset "First protective mutation inhibits a competing close before adoption" begin
     t = ScriptedTransport(; mode = :competing_close)
     operation = try

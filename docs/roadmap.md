@@ -30,8 +30,9 @@ enforce the same session contract at install and start.
 
 [Calibration and lifecycle checks](validation/julia-rtc-simplification-20261216.md#calibration-and-lifecycle-contracts)
 cover indexed bundles, graph and pupil feedback, systemd jobs and native
-profile readiness. Recovery checks the adopted controller generation through
-release. Controllers that close in stages still share a single release.
+profile readiness. MediaSession checks the [expected recovery generations](validation/julia-rtc-simplification-20261216.md#native-recovery-close)
+at close admission. Controllers that close in stages share one release.
+Update client and session together for guarded closes.
 Migrate the remaining instrument calibration tests before releasing the
 archive reader removal.
 

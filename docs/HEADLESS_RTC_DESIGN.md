@@ -267,14 +267,37 @@ frames, stale evidence and intervening updates cannot authorize that close from
 cached proof. Successful first close disarms the guard; later ordinary nonzero
 hold/resume keeps its original behavior.
 
-Headless Julia clients retain their exact native connection:
+For the first guarded close, the runner's native `properties_set` request
+(operation 13) carries a third SPA Struct after the graph name and property
+rows. Four Longs identify the owner instance, request token, scientific
+recovery generation and adopted release property generation. One to sixteen
+ordered Structs follow. Each contains a controller name (String) and its
+expected property generation (Long). A partial close includes the entire
+scope, including controllers already closed by this operation.
+
+MediaSession compares these fields against a fresh Props snapshot while
+holding the serialized session ticket. Both requested and active generations
+must match. A stale or missing precondition prevents submission. Only the
+requested Boolean properties reach the graph. An older two-field decoder
+rejects the extended request. The client never retries without the guard.
+This guarantee covers clients using MediaSession. Direct graph writes
+bypass session admission.
+
+Keep the same native connection and use absolute monotonic deadlines in
+nanoseconds. After the first call reaches Holding, close only on explicit
+operator intent.
 
 ```julia
-recovery = PipeWireAORTC.CorrectionRecovery.protective_open!(connection, graph;
-    deadline=time_ns() / 1e9 + 5)
-# Recovery has reached Holding; it does not close automatically.
-PipeWireAORTC.CorrectionRecovery.resume!(recovery;
-    deadline=time_ns() / 1e9 + 5)
+import Clocks
+
+clock = Clocks.SystemNanoClock()
+recovery = PipeWireAORTC.CorrectionRecovery.protective_open!(
+    connection, graph; deadline = Clocks.time_nanos(clock) + 5_000_000_000
+)
+# On explicit authorization, give resume its own deadline.
+PipeWireAORTC.CorrectionRecovery.resume!(
+    recovery; deadline = Clocks.time_nanos(clock) + 5_000_000_000
+)
 ```
 
 Every phase is bounded and owner/token/generation fenced. Unknown effects are

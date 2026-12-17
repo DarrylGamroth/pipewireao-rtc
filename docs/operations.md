@@ -1316,6 +1316,14 @@ inhibition is retained. Releasing inhibition MUST leave correction open.
 Reclosing MUST require explicit intent and fresh readiness; recovery completion,
 history restoration and supervisor rearm MUST NOT close correction automatically.
 
+For a guarded first close, MediaSession MUST compare the client's owner,
+request token, scientific recovery generation, adopted release generation
+and ordered controller generations with fresh graph properties under the
+same serialized admission as the write. Requested and active generations
+MUST both match for every controller, including those outside a selected
+subset. Missing or conflicting evidence MUST prevent submission. The client
+MUST NOT retry an unconditional close.
+
 Verification intent (informative): refuse early, stale, foreign, repeated and
 failed-frame release; verify conditioned reference arrival and explicit release
 while open, followed by a separately confirmed close. Do not infer mechanical

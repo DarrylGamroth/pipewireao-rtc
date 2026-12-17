@@ -111,31 +111,34 @@ function release_for_close!(
     throw(ControlClient.UnknownOutcome("close is not authorized"))
 end
 
-function stage_close!(::SingleController, operation, effect, pending; deadline, check)
-    reply = write_property!(
-        operation,
-        operation.controller * ":closed",
-        RecoveryRunner.RunnerScalar(:bool, true);
-        deadline,
-        check,
-    )
-    staged!(operation.coordinator, effect, generation_for(reply, operation.controller))
-end
+# The wire precondition always covers the entire scope, even when only one
+# of several controllers is being closed. Keep the Hsm's scalar/tuple distinction.
+close_scope(::SingleController, operation, pending) =
+    ((operation.controller,), (operation.coordinator.loop_generation,), (pending,))
+close_scope(::CoupledControllers, operation, pending) =
+    (operation.controller, operation.coordinator.loop_generation, pending)
 
-function stage_close!(::CoupledControllers, operation, effect, pending; deadline, check)
+staged_generations(::SingleController, generations) = only(generations)
+staged_generations(::CoupledControllers, generations) = generations
+
+function stage_close!(scope, operation, effect::CloseLoop, pending, release; deadline, check)
     coordinator = operation.coordinator
-    changes = Dict{String,RecoveryRunner.RunnerScalar}(
-        operation.controller[index] * ":closed" =>
-            RecoveryRunner.RunnerScalar(:bool, true) for
-        index in eachindex(pending) if pending[index]
+    names, generations, selected = close_scope(scope, operation, pending)
+    controllers = map((name, generation) -> name => Int64(generation), names, generations)
+    expected = RecoveryRunner.RecoveryClose(
+        effect.owner_instance, operation.request_token, Int64(coordinator.recovery_generation),
+        Int64(release), controllers,
     )
-    reply = write_properties!(operation, changes; deadline, check)
-    generations = map(
-        pending, operation.controller, coordinator.loop_generation
-    ) do pending, name, active
-        pending ? generation_for(reply, name) : active
+    changes = Dict(
+        names[index] * ":closed" => RecoveryRunner.RunnerScalar(:bool, true) for
+        index in eachindex(selected) if selected[index]
+    )
+    command = RecoveryRunner.RunnerCommand(:properties_set, operation.graph, changes, expected)
+    reply = write_properties!(operation, command; deadline, check)
+    staged = map(selected, names, generations) do closing, name, active
+        closing ? generation_for(reply, name) : active
     end
-    staged!(coordinator, effect, generations)
+    staged!(coordinator, effect, staged_generations(scope, staged))
 end
 
 function close_selection(::SingleController, operation, controllers)
@@ -235,7 +238,7 @@ function resume!(
         effect, virtual_generation = release_for_close!(
             operation, effect, before, pending; deadline, check
         )
-        stage_close!(scope, operation, effect, pending; deadline, check)
+        stage_close!(scope, operation, effect, pending, virtual_generation; deadline, check)
         snapshot = snapshot!(operation; deadline, check)
         while state(coordinator) === :Closing
             sample_cycle!(operation)
