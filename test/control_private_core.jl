@@ -34,6 +34,7 @@ function with_control_private_core(
     remote_name = nothing,
     telemetry_loop = false,
     managed = false,
+    site_access = nothing,
     modules = "",
     objects = "",
     spa_libraries = "",
@@ -77,11 +78,20 @@ context.modules = [
 context.objects = [ $objects ]
 """,
         )
-        if managed
+        if managed || site_access !== nothing
             chmod(runtime, 0o700)
             path = joinpath(config, "private-core.conf")
             core = PipeWireAORTC.DeploymentConfiguration.decode(path, prefix)
-            PipeWireAORTC.SessionLaunch.managed_core!(core, remote)
+            if managed
+                PipeWireAORTC.SessionLaunch.managed_core!(core, remote)
+            else
+                modules = core["context.modules"]
+                native = only(m for m in modules if m["name"] == "libpipewire-module-protocol-native")
+                native["args"] = Dict("sockets" => [Dict("name" => remote, "mode" => "0600")])
+                access = only(m for m in modules if m["name"] == "libpipewire-module-access")
+                access["name"] = "libpipewire-module-rtc-access"
+                access["args"] = Dict("manager.unit" => site_access.unit)
+            end
             PipeWireAORTC.ScienceExport.write_spa_config(path, core)
         end
         write(
@@ -105,6 +115,11 @@ context.modules = [
             "PIPEWIREAO_DEBUG" => "0",
             "LD_LIBRARY_PATH" => libdir * ":" * get(ENV, "LD_LIBRARY_PATH", ""),
         )
+        if site_access !== nothing
+            environment["PIPEWIREAO_MODULE_DIR"] *= ":" * site_access.directory
+            environment["DBUS_SESSION_BUS_ADDRESS"] =
+                get(ENV, "DBUS_SESSION_BUS_ADDRESS", "unix:path=$(ENV["XDG_RUNTIME_DIR"])/bus")
+        end
         core_log = open(joinpath(directory, "private-core.log"), "w+")
         daemon = nothing
         try

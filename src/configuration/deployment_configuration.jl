@@ -1588,11 +1588,7 @@ end
 has_managed_graphs(session) =
     any(graph -> session_controlled(graph, "graphs"), get(session, "graphs", ()))
 
-function require_private_graph_core(session)
-    has_managed_graphs(session) &&
-        fail("session-controlled graphs require an RTC-owned private core")
-    return nothing
-end
+const MANAGER_UNIT_KEY = "pipewireao.rtc.manager.unit"
 
 validate_session_node!(controlled, required, processing, graphs, entry, role) =
     fail("session $role entry must be a mapping")

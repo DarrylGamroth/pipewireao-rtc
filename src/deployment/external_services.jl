@@ -65,7 +65,7 @@ end
 
 # Check the native Core before any RTC-owned graph or bootstrap node is published.
 # Socket activation can give the listening descriptor a different Unix peer PID.
-function verify_external_core(prefix, remote, pid, env)
+function verify_external_core(prefix, remote, pid, env; manager_unit = nothing)
     command = [joinpath(prefix, "bin", "pwao-dump"), "-N", "-r", remote, "0"]
     reply = C.run_checked(command; env, timeout = 10, maximum_output_bytes = 128 * 1024)
     reply.returncode == 0 || fail("cannot inspect independent PipeWire core: " * reply.stderr)
@@ -75,6 +75,10 @@ function verify_external_core(prefix, remote, pid, env)
     get(core, "type", nothing) == "PipeWire:Interface:Core" && get(core, "id", nothing) == 0 &&
         string(get(core["info"]["props"], "application.process.id", "")) == string(pid) ||
         fail("private socket does not belong to the declared core service")
+    if manager_unit !== nothing
+        get(core["info"]["props"], D.MANAGER_UNIT_KEY, nothing) == manager_unit ||
+            fail("independent core has no access policy for $manager_unit")
+    end
     return nothing
 end
 

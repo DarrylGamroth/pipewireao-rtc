@@ -12,10 +12,49 @@ end
 """Native client permissions owned by the same task as session admission."""
 struct SessionAccess
     socket::String
+    unit::Union{Nothing,String}
     clients::Dict{UInt32,UInt64}
     writers::Set{UInt32}
 end
-SessionAccess(remote) = SessionAccess(basename(remote), Dict{UInt32,UInt64}(), Set{UInt32}())
+SessionAccess(remote, unit) =
+    SessionAccess(basename(remote), unit, Dict{UInt32,UInt64}(), Set{UInt32}())
+
+function session_access(remote, spec, deployment, manager)
+    if !DeploymentConfiguration.has_managed_graphs(spec)
+        manager === nothing || throw(ArgumentError("unexpected manager descriptor"))
+        return nothing
+    end
+    if deployment !== nothing && get(deployment.record["owners"]["core"], "external", false)
+        manager === nothing || throw(ArgumentError("independent core received a manager descriptor"))
+        unit = deployment.request.unit
+        SystemdOwners.session_instance(unit)
+        return SessionAccess(ControlClient.private_remote(remote), unit)
+    end
+    manager !== nothing ||
+        throw(ArgumentError("session-controlled graphs require an exclusive manager connection"))
+    return SessionAccess(remote, nothing)
+end
+
+function verify_manager(access, props)
+    site = access.unit !== nothing
+    socket = site ? access.socket : access.socket * "-manager"
+    label = site ? "rtc-manager-v1" : "unrestricted"
+    get(props, "pipewire.access", "") == label &&
+    get(props, "pipewire.sec.socket", "") == socket &&
+    get(props, "pipewire.sec.pid", "") == string(getpid()) &&
+    get(props, "pipewire.sec.uid", "") == string(Libc.getuid()) ||
+        throw(ArgumentError("MediaSession lacks exclusive manager access"))
+    return nothing
+end
+
+function verify_site_manager(access, registry, info, client_id)
+    get(info.properties, DeploymentConfiguration.MANAGER_UNIT_KEY, nothing) == access.unit ||
+        throw(ArgumentError("independent core has no access policy for $(access.unit)"))
+    client = PipeWireAO.find_global(registry, client_id)
+    client !== nothing && client.type == "PipeWire:Interface:Client" ||
+        throw(ArgumentError("independent core refused MediaSession manager access"))
+    return verify_manager(access, client.properties)
+end
 
 # Never grant wildcard access. In particular, read permission on a Factory
 # permits creating objects. Client nodes are needed for the controller marker.
@@ -80,12 +119,10 @@ function update!(session, event::AccessAdded)
     elseif object.type == "PipeWire:Interface:Client"
         props = object.properties
         if object.id == session.client_id
-            get(props, "pipewire.access", "") == "unrestricted" &&
-            get(props, "pipewire.sec.socket", "") == access.socket * "-manager" &&
-            get(props, "pipewire.sec.pid", "") == string(getpid()) ||
-                throw(ArgumentError("MediaSession lacks manager access"))
-            return
+            return verify_manager(access, props)
         end
+        # An unverified contender has no grant and cannot publish a marker.
+        access.unit !== nothing && get(props, "pipewire.access", "") == "rtc-request" && return
         get(props, "pipewire.access", "") == "rtc" ||
             throw(ArgumentError("unexpected access on managed PipeWire core"))
         get(props, "pipewire.sec.uid", "") == string(Libc.getuid()) &&

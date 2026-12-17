@@ -777,10 +777,6 @@ function finish_install(
     end
     launch = PipeWireAORTC.SessionLaunch
     external = launch.external_services()
-    if external !== nothing
-        session = D.decode(D.relative_asset(destination, installed_spec["session"]), prefix)
-        D.require_private_graph_core(session)
-    end
     explicit_attach = graph_installation !== nothing || !isempty(external_owners)
     direct_template = unit_template_path(project, "pipewireao-session-direct@.service.in")
     external !== nothing && !isfile(direct_template) &&

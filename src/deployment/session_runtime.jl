@@ -538,21 +538,27 @@ function _reconcile_failed_start!(
 end
 
 """
-    start!(package, base; prefix="/opt/pipewireao", clock=Clocks.SystemNanoClock(), deadline=nothing)
+    start!(package, base; prefix="/opt/pipewireao", instance=nothing, clock=Clocks.SystemNanoClock(), deadline=nothing)
 
 Install a fresh sealed package and start one unique instance. Never retry a
 start whose outcome is uncertain; stop that exact reserved name on failure.
 The default deadline includes the deployment's startup timeout and time for
 installation and verification. An explicit deadline bounds the entire operation.
+Supply `instance` for an independent core pinned to `pipewireao-session@INSTANCE.service`.
+The unit must still be unused.
 """
 function start!(
     package::AbstractString,
     base::AbstractString;
+    instance::Union{Nothing,AbstractString} = nothing,
     prefix::AbstractString = "/opt/pipewireao",
     site_runtime = nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline = nothing,
 )
+    suffix = isnothing(instance) ? first(replace(string(uuid4()), "-" => ""), 12) : instance
+    unit = "pipewireao-session@" * suffix * ".service"
+    S.session_instance(unit)
     source = realpath(package)
     spec = DeploymentConfiguration.session_profile(source, prefix)
     startup_ms = DeploymentConfiguration.startup_timeout_ms(spec)
@@ -606,8 +612,6 @@ function start!(
         clock,
         limit = install_seconds,
     )
-    suffix = first(replace(string(uuid4()), "-" => ""), 12)
-    unit = "pipewireao-session@" * suffix * ".service"
     root = runtime_directory(unit)
     _assert_fresh_instance!(unit, root, deadline; clock)
     unit_file = joinpath(installed, "systemd", unit)

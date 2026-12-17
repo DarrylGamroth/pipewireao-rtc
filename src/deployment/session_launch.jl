@@ -801,9 +801,9 @@ function prepare!(request::Request; activation, render!::Function)
     paths = activation["paths"]
     graphs = activation["graph-templates"]
     session = render_inputs!(request, spec, bindings, runtime; graphs)
-    external === nothing || D.require_private_graph_core(session)
     managed = D.has_managed_graphs(session)
-    if managed
+    private_manager = managed && external === nothing
+    if private_manager
         ncodeunits(remote * "-manager") <= 107 ||
             fail("manager socket path exceeds the Unix socket bound")
         path = joinpath(runtime, "core", "daemon.conf")
@@ -904,10 +904,13 @@ function prepare!(request::Request; activation, render!::Function)
             S.reload_fragments!(record)
             S.start_services!([core], core.unit, runtime, record)
         end
-        manager = wait_core!(core, remote; managed)
+        manager = wait_core!(core, remote; managed = private_manager)
         if external !== nothing
             client_env = owner_environment(paths, spec, bindings, runtime, "rtc")
-            verify_external_core(request.prefix, remote, S.pid(core), client_env)
+            verify_external_core(
+                request.prefix, remote, S.pid(core), client_env;
+                manager_unit = managed ? request.unit : nothing,
+            )
         end
 
         # The optional optical startup image has its own install-time Manifest.

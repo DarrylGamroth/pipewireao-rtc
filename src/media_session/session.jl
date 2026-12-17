@@ -747,11 +747,13 @@ function manager_fd(socket::Base.PipeEndpoint)
     return fd
 end
 
-session_core(context, remote, queue, manager = nothing) =
-    CoreConnection(
+function session_core(context, remote, queue, manager = nothing, unit = nothing)
+    properties = Dict("remote.name" => remote)
+    unit === nothing || (properties[DeploymentConfiguration.MANAGER_UNIT_KEY] = unit)
+    return CoreConnection(
         context;
         fd = manager === nothing ? nothing : manager_fd(manager),
-        properties = Dict("remote.name" => remote),
+        properties,
         on_info = (_, info) -> stage!(queue, CoreUpdated(info)),
         on_done = (_, id, sequence) -> stage!(queue, CoreDone(id, sequence)),
         on_error = (_, id, sequence, error) ->
@@ -759,6 +761,7 @@ session_core(context, remote, queue, manager = nothing) =
         on_bound_id = (_, local_id, global_id) ->
             stage!(queue, ClientBound(local_id, global_id)),
     )
+end
 
 session_controller(core, controller_properties) =
     Filter(core, "RTC controller"; properties = controller_properties)
@@ -1027,10 +1030,8 @@ function Session(
         deployment, config["context.properties"]["remote.name"], false, false,
     )
     remote = config["context.properties"]["remote.name"]
-    managed = DeploymentConfiguration.has_managed_graphs(spec)
-    managed == (manager !== nothing) ||
-        throw(ArgumentError("session-controlled graphs require an exclusive manager connection"))
-    access = managed ? SessionAccess(remote) : nothing
+    access = session_access(remote, spec, deployment, manager)
+    site_unit = access === nothing ? nothing : access.unit
     queue = EventQueue()
     objects = Dict{UInt32,Object}()
     loop = MainLoop()
@@ -1042,15 +1043,7 @@ function Session(
     controller = nothing
     try
         context = Context(loop; properties = Dict("config.name" => file))
-        core = session_core(context, remote, queue, manager)
-        if attachment !== nothing
-            pid = deployment.record["owners"]["core"]["pid"]
-            deadline = min(
-                attachment.deadline,
-                Base.checked_add(Clocks.time_nanos(clock), Int64(10_000_000_000)),
-            )
-            verify_attachment_core!(loop, core, queue, pid; deadline, clock)
-        end
+        core = session_core(context, remote, queue, manager, site_unit)
         registry = Registry(core)
         controller_name = configuration["controller.node.name"]
         listener = add_listener!(
@@ -1072,6 +1065,12 @@ function Session(
                 nothing
             end,
         )
+        if attachment !== nothing || site_unit !== nothing
+            pid = deployment.record["owners"]["core"]["pid"]
+            deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(10_000_000_000))
+            attachment === nothing || (deadline = min(deadline, attachment.deadline))
+            verify_attachment_core!(loop, core, queue, pid; deadline, clock, access, registry)
+        end
         instance = parse(Int64, configuration["instance"])
         controller_instance = parse(Int64, configuration["controller.instance"])
         controller_properties = endpoint_properties(
