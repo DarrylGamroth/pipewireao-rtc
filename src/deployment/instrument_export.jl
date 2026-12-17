@@ -1,6 +1,9 @@
 """Prepare data-only instrument applications without installing or launching processes."""
 module InstrumentExport
 
+# Export runs once per build on heterogeneous, validated declarations.
+Base.Experimental.@compiler_options compile=min optimize=0
+
 using TOML
 using YAML
 using ..Common

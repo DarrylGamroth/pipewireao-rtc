@@ -169,6 +169,27 @@ end
         @test isfile(joinpath(offline, "rtc/bin/pipewireao-rtc"))
         @test P.InstrumentDefinition.load(joinpath(offline, "instrument.json")).document["id"] ==
             "install-sensor"
+        @testset "Rebuild from the selected calibration" begin
+            seed = get(ENV, "PIPEWIREAORTC_INSTALL_MANIFEST", nothing)
+            inputs = cp(authored, joinpath(directory, "calibration source"))
+            build(path) = P.InstrumentExport.prepare(
+                inputs, joinpath(directory, path); profile, prefix, manifest = seed
+            )
+            original = file_hashes(build("first build"))
+            @test file_hashes(build("unchanged build")) == original
+            if seed !== nothing
+                @test original["Manifest.toml"] == P.Common.sha256_file(seed)
+            end
+            configuration = joinpath(inputs, "rtc/configuration.yaml")
+            declared = P.Common.read_yaml(configuration)
+            declared["calibration_identity"] = "sha256:" * "1"^64
+            P.Common.write_yaml(configuration, declared)
+            updated = build("updated calibration")
+            published = P.InstrumentDefinition.load(joinpath(updated, "instrument.json"))
+            @test published.document["calibration_identity"] == declared["calibration_identity"]
+            @test file_hashes(updated)["instrument.json"] != original["instrument.json"]
+        end
+
         # A site-supervised detector has no simulator binary or command endpoint.
         independent = joinpath(directory, "independent instrument")
         cp(authored, independent)
