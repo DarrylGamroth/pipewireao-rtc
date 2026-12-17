@@ -521,8 +521,13 @@ end
             end
             end
             """)
-        owner = Dict("role" => "controller",
-            "argv" => [julia, "--startup-file=no", "-e", startup.ENTRY, "--", "--graph", "controller.conf"])
+        owner = Dict(
+            "role" => "controller",
+            "argv" => [
+                julia, "--startup-file=no", "-e", startup.ENTRY, "--",
+                "--graph", "controller.conf",
+            ],
+        )
         for (revision, flags) in (("first", String[]), ("replacement", ["--qualify-at-install"]))
             append!(owner["argv"], flags)
             write(calibration, revision)
@@ -535,13 +540,29 @@ end
         argv = copy(owner["argv"])
         startup.configure_owner!(argv, package, owner)
         index = findfirst(==("-e"), argv) + 1
-        argv[index] = replace(argv[index], startup.ENTRY => """
-            id = Base.PkgId("ExportedGraphWarmup")
-            @assert Base.pkgorigins[id].cachepath == $(repr(image))
-            """)
-        run(addenv(Cmd(argv), "JULIA_DEPOT_PATH" => mkdir(joinpath(package, "runtime")),
-            "JULIA_LOAD_PATH" => "@:@stdlib"))
+        argv[index] = replace(
+            argv[index], startup.ENTRY => "Base.root_module(Base.PkgId(\"ExportedGraphWarmup\"))"
+        )
+        command = addenv(
+            Cmd(argv),
+            "JULIA_DEPOT_PATH" => mkdir(joinpath(package, "runtime")),
+            "JULIA_LOAD_PATH" => "@:@stdlib",
+            "PIPEWIREAORTC_GRAPH_STARTUP_TIMING" => "1",
+        )
+        function startup_report()
+            log = IOBuffer()
+            run(pipeline(command; stderr = log))
+            return String(take!(log))
+        end
+        @test occursin("Graph startup cache controller $image", startup_report())
         @test PipeWireAORTC.SessionLaunch.graph_file_identity(image) == identity
+
+        # The installed cache accelerates startup. A missing dependency image
+        # still allows source loading without running offline qualification.
+        rm(joinpath(cache, "GraphDependency.ji"))
+        write(calibration, "not qualified")
+        @test occursin("Graph startup cache controller source fallback", startup_report())
+        @test read(observation, String) == "replacement"
 
         owner["argv"][end] = "--qualify-at-install=true"
         redirect_stderr(devnull) do

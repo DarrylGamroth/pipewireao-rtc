@@ -21,7 +21,9 @@ for startup parameters. See [verification](validation/julia-rtc-simplification-2
 The Julia graph extension precompiles live owner entry alongside the
 existing install-time graph workload. See [owner startup measurements](validation/julia-rtc-simplification-20261216.md#graph-owner-startup)
 for the difference between launching the bare entry point and loading the
-installed graph image.
+installed graph image. The installer also retains each workload's dependency
+images. [CPU deployment checks](validation/julia-rtc-simplification-20261216.md#instrument-graph-caches)
+cover cache selection and source fallback.
 
 Deployment validation and MediaSession now share execution-group policy.
 The installer rejects unsupported primary protocols before independent binding.

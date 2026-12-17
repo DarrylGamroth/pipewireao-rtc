@@ -339,9 +339,19 @@ stages a workload for each recognized Julia graph owner. For supported
 complete-frame CPU graphs the installer builds the workload's package image
 and the [launcher](../src/deployment/graph_startup.jl) loads it before
 `GraphOwner.main`. A direct call to `GraphOwner.main` bypasses this image
-even with a cached RTC package. A missing or incompatible workload cache can
-also leave compilation for startup. Regenerate and reinstall after changing
-the graph or its environment. Keep qualification checks enabled.
+even with a cached RTC package.
+
+Julia checks dependency build IDs when reading compiled images. On installation
+the owner keeps the dependency images Julia used in its own graph depot.
+The shared depot can then evict those images. Package compatibility still
+comes from the Project and the selected environment. Operators need no
+particular precompiled build of a science package. Package sources and
+artifacts must remain available.
+
+A missing or incompatible graph image allows source loading and can add
+compilation time to startup. This fallback neither runs the offline workload
+nor replaces installation qualification. Regenerate and reinstall after
+changing the graph or its environment. Keep qualification checks enabled.
 
 MediaSession starts `ConnectOwners` after discovering the bootstrap Nodes.
 For each owner it waits for Prepared and controller admission, sends Connect
@@ -351,8 +361,11 @@ runs later. See the [mixed CPU measurements](validation/julia-rtc-simplification
 
 Set `PIPEWIREAORTC_GRAPH_STARTUP_TIMING=1` in the session service environment
 for the activation being measured. The launcher passes it to each Julia
-graph owner. Read that owner's systemd journal for the invocation. Each record
-names the graph, so controllers on the same instrument can be timed separately.
+graph owner. Read that owner's systemd journal for the invocation. Look for
+`Graph startup cache` followed by the owner role and the selected `.ji` path
+or `source fallback`. Check each role separately. A file on disk alone
+cannot tell you whether Julia accepted it. Subsequent phase records name
+the graph.
 
 | Journal phase | Work measured |
 | --- | --- |

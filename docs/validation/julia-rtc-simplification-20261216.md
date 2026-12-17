@@ -731,3 +731,118 @@ admission and exact Links. The dominant bare-launch costs occurred in
 the Julia owners before Link creation. The measurements do not compare
 session managers. Replacing the session manager would still require
 the owner lifecycle and graph preparation.
+
+## Instrument graph caches
+
+On 2026-12-17 the CPU investigation started from `5845622b` in the clean
+`julia-rtc` worktree on `codex/simplify-julia-rtc`. The separate RTC
+checkout had 13 unrelated changes. The instrument checkout on `main` at
+`63de4419` already had 50 changed paths. Tests read its working profiles
+and wrote only disposable exports. No running systemd RTC or graph service
+was available for observation. Existing installed files and services were
+left in place.
+
+The installed Classic CPU application with RTC 0.7.42 on Julia 1.13.5
+had a native graph image. With the service load path and a fresh first
+depot, Julia rejected that image because the matching compiled
+`AdaptiveOpticsCalibration` dependency was gone. The module loaded from
+source. Three historical CAL2 installations on Julia 1.13.3 lacked their
+RTC 0.7.30 source package. Six other CPU candidates referenced an absent
+Julia 1.13.4 executable. An image in any of those directories is insufficient
+evidence of a cache hit.
+
+A fresh Classic export with registered RTC 0.9.1 loaded its native image
+with the build depot present. Withdrawing that depot lost the compiled
+graph extension and reproduced the fallback. The [installer change](../../src/deployment/graph_startup.jl)
+at `450840e7` reuses the RTC installer’s hard-link or copy step after
+qualification. The [regression test](../../test/test_graph_owner.jl) failed
+before that change and passed afterwards. It also checks source fallback
+without repeating offline qualification. This changes no package bounds.
+
+### CPU test method
+
+Use Julia 1.13.5, CPU host declarations and `tools/build.jl` from the
+instrument checkout. The resolved environment included FilterGraphAlgorithms
+0.13.14, AdaptiveOpticsCalibration 0.18.1, AdaptiveOpticsSim 0.4.5 and
+PipeWireAO_jll 4.0.13+0. These versions describe the run. No CUDA or AMDGPU
+package was selected. The RTC project excludes Julia 1.10.14 LTS.
+
+For each exported owner run `GraphStartup.precompile!` with the application
+project and the final arguments. Use `GraphStartup.configure_owner!` and
+replace the graph main call with a probe after the generated preload. Run
+that command with the declared thread count, `--compiled-modules=existing`,
+`JULIA_LOAD_PATH=@:@stdlib`, a new writable depot and access to package
+sources and artifacts without the shared compiled caches. Check the loaded
+module root, the selected cache path and the role-specific
+`ExportedGraphWarmup.so` mapping in `/proc/self/maps`. See the
+[operator check](../SYSTEMD_SESSION_STARTUP.md#timing-a-julia-controller-startup)
+for the equivalent journal diagnostic. These checks stop before live
+bootstrap, Link negotiation or actuation. They measure no startup deadline.
+
+Classic passed this probe using the local RTC installer with the registered
+application and again after a complete `SessionInstall.install` using the
+committed RTC tree `b667aea5`. The generated systemd unit matched the
+activation SHA-256. The managed Copper export and both CAL2 roles
+(`cal2-llowfs`, `cal2-scc`) passed the per-owner probe with the local
+installer and registered RTC 0.9.1 application. CAL2 needed the matching
+camera input set described below.
+
+The original GPI2 and fitted dual SPIDERS SCC workloads exposed a separate
+qualification error in FilterGraphPipeWire 0.5.23. A dense projection using
+wider accumulation was outside recovery's accepted plan types. The specific
+linear projection is stateless. It preserves the upstream reference flags,
+including pending constraint feedback. FilterGraphPipeWire commit
+`6ce808e` on `codex/wide-projection-recovery` in the `graph-recovery`
+worktree adds that dispatch to the clean release tag `4317b00`. The public
+checkout on `main` at `3da163c` had four pre-existing changes. All four
+flag combinations failed on the release. All 54 checks in
+`test/recovery_feedback.jl` passed with the fix.
+
+Two current instrument selections failed before graph cache generation.
+CAL2 rejected the LLOWFS camera schema. An isolated export with the
+`cal2/generated/camera-cred2-f32` input directory from instrument commit
+`59afb01` matched the selected calibration. Nominal SPIDERS rejected
+changes outside the calibrated graph's output exports. Its mirror command
+declarations changed. Use the [instrument migration record](https://github.com/DarrylGamroth/adaptive-optics-simulations/blob/63de4419a92e09246ae6fc34b3be38e4d4f11139/MIGRATION.md)
+when reconciling those inputs. Neither check was disabled. No calibration,
+scientific graph or installed application was overwritten.
+
+### Verified native images
+
+The GPI2 and fitted dual SPIDERS reruns used the committed RTC and
+FilterGraphPipeWire trees (`b667aea5` and `78742e29` respectively).
+Every listed owner mapped its own native workload. Sizes are the observed
+shared objects in bytes, excluding dependencies.
+
+| CPU profile | Role | Image bytes | Check |
+| --- | --- | ---: | --- |
+| REVOLT Classic simulator | `julia` | 37,303,856 | Full temporary installation |
+| REVOLT Classic simulator | `julia` | 39,378,112 | Registered application, local installer |
+| REVOLT Copper managed | `julia` | 35,104,840 | Registered application, local installer |
+| CAL2 simulator | `cal2-llowfs` | 27,022,016 | Matched camera inputs |
+| CAL2 simulator | `cal2-scc` | 33,777,800 | Matched camera inputs |
+| GPI2 simulator | `julia` | 69,316,528 | Rebuilt with recovery fix |
+| SPIDERS fitted dual controller | `scc-differential` | 16,133,352 | Rebuilt with recovery fix |
+| SPIDERS fitted dual controller | `spiders-scc` | 71,930,048 | Rebuilt with recovery fix |
+
+The six focused RTC files passed 644 checks covering the graph owner,
+registered application, site runtime owners, persistent graph deployment,
+application composition and runtime export.
+
+### Missing dependency image
+
+In the disposable Classic export, withholding the installed
+`AdaptiveOpticsCalibration` compiled directory as well as the shared
+compiled caches reproduced a Julia build ID rejection. The generated
+launcher reported `source fallback` and loaded the workload with no
+native workload image mapped. An explicit offline `qualify()` then
+completed CPU graph preparation using the ordinary package sources.
+This combined process took about 300 s on a busy development host.
+It includes offline work that normal launch skips. The observation
+establishes functional fallback only.
+
+The registered installation and relocation selector
+`julia --startup-file=no --project=. test/runtime_install_registry.jl`
+passed 316 checks. Pkg warned that the temporary operator depot's bin
+directory was outside PATH. The test invokes the installed launcher
+directly and passed without a PATH change.
