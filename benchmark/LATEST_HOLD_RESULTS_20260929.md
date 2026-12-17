@@ -20,7 +20,7 @@ build tree; its revision alone cannot reproduce that plugin binary.
 The environment record preserves the harness source hash captured during the
 run series and records the later cleanup/test source hash separately. The
 RTC-owned node and measured C callback source hashes did not change.
-The [run commands](RUN_COMMANDS_20260929.md) identify the timing and
+The [run commands](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/RUN_COMMANDS_20260929.md) identify the timing and
 pool-replacement launches. The archive also retains the fail-before stale
 Props assertion, all successful source logs, and the ordinary-scheduling
 failure's partial source records.

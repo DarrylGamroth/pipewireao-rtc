@@ -15,8 +15,11 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 Deployment validation and MediaSession now share execution-group policy.
 The installer rejects unsupported primary protocols before independent binding.
 [CPU checks](validation/julia-rtc-simplification-20261216.md) support limiting
-compilation in the exporter and keeping one Julia package. Migrate the remaining
-instrument calibration tests before releasing the archive reader removal.
+compilation in the exporter and keeping one Julia package. The package modules
+and `session_cli.jl` replace the import-only scripts. The
+[cleanup checks](validation/julia-rtc-simplification-20261216.md#follow-up-cleanup)
+cover the active control and preparation paths. Migrate the remaining instrument
+calibration tests before releasing the archive reader removal.
 
 ### Session clients and simulator owners
 
@@ -256,7 +259,7 @@ flowchart LR
    comparisons on frozen inputs, including known failed gates such as
    ordinary native Copper streaming CCR-017.
    [Native local controls](operations.md#rtc-dev-030--native-local-live-controls) ·
-   [Calibration completion](CALIBRATION_COMPLETION_PLAN.md) ·
+   [Calibration completion](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CALIBRATION_COMPLETION_PLAN.md) ·
    [Native parameter evidence](validation/rtc-ndarray-integration-20261123/README.md)
 3. **Reconcile application and release coverage.** Retain separate coverage
    for Classic/Copper × FGN/JFG in foreground and user-service
@@ -267,7 +270,7 @@ flowchart LR
    companion backport. Qualify the matching registered dependency before
    changing its pinned deployment. Review package trees, native artifacts
    and source inventory before adopting a new instrument release.
-   [Qualification map](NATIVE_FINAL_QUALIFICATION_PLAN.md#acceptance-map) ·
+   [Qualification map](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/NATIVE_FINAL_QUALIFICATION_PLAN.md#acceptance-map) ·
    [Instrument-specific evidence](validation/direct-session-launch-20261124/instruments.md)
 4. **Continue CPU progressive qualification after functional installed
    checks.** Separate setup and first-use cost, foreign callback allocation,

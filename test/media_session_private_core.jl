@@ -1,4 +1,4 @@
-# Optional source-cohort selector; see docs/SESSION_POLICY_MIGRATION.md.
+# Run with julia --startup-file=no --project=. test/media_session_private_core.jl
 module MediaSessionPrivateCoreTests
 using PipeWireAORTC, PipeWireAO, Test
 using Base.CoreLogging: with_logger

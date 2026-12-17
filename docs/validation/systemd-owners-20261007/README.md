@@ -5,7 +5,7 @@ Selected historical excerpts. The [original record](https://github.com/DarrylGam
 Status: **selected installed parity gates passed**, 2026-10-07. Scientific
 scope is Copper complete-frame CPU FGN/JFG with CUDA AOS, non-actuating.
 Implementation is `c088103`, based on clean `dde0bf4` in
-`work/systemd-owners-20261007`. See the [design](../../SYSTEMD_OWNER_DESIGN.md),
+`work/systemd-owners-20261007`. See the [design](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/SYSTEMD_OWNER_DESIGN.md),
 [independent review](REVIEW.md) and [sealed evidence](evidence.json).
 
 ## Ownership and changes

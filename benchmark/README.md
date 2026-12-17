@@ -6,10 +6,9 @@ The Python Classic/Copper runners and analyzers have been removed. Their
 remain in Git history. Recorded results retain their original revisions,
 measurement boundaries, placement and qualification limits.
 
-The old `run_revolt_latency.jl` launcher was removed because its
-`live_private_core` Rust integration-test target is retired. This directory does
-not currently provide a replacement live benchmark runner. Current sessions
-use the [WirePlumber-owned runtime](../README.md#launch-a-sealed-session-package).
+The live benchmark runner and its private-core fixtures retired together.
+Use the [integration checks](../test/integration/README.md) for current session
+behavior. Those checks do not reproduce the historical latency measurements.
 
 ## Report existing latency observations
 

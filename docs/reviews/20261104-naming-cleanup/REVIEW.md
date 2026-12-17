@@ -61,7 +61,7 @@ The following current guides move together with their maintained navigation:
 
 | Previous guide | Current guide |
 | --- | --- |
-| `NATIVE_CONTROL_MIGRATION_DESIGN.md` | [CONTROL_MIGRATION_DESIGN.md](../../CONTROL_MIGRATION_DESIGN.md) |
+| `NATIVE_CONTROL_MIGRATION_DESIGN.md` | [CONTROL_MIGRATION_DESIGN.md](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CONTROL_MIGRATION_DESIGN.md) |
 | `NATIVE_SUPERVISOR_CONTROL.md` | [SUPERVISOR_CONTROL.md](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/SUPERVISOR_CONTROL.md) |
 | `NATIVE_SESSION_DISCOVERY.md` | [SESSION_DISCOVERY.md](../../SESSION_DISCOVERY.md) |
 | `NATIVE_OWNER_BOOTSTRAP_DESIGN.md` | [OWNER_BOOTSTRAP_DESIGN.md](../../OWNER_BOOTSTRAP_DESIGN.md) |
@@ -69,7 +69,7 @@ The following current guides move together with their maintained navigation:
 | `NATIVE_ACQUISITION_LIFECYCLE_HELPERS.md` | [ACQUISITION_LIFECYCLE_HELPERS.md](../../ACQUISITION_LIFECYCLE_HELPERS.md) |
 | `NATIVE_ACQUISITION_LIFECYCLE_CONTROL.md` | [ACQUISITION_LIFECYCLE_CONTROL.md](../../ACQUISITION_LIFECYCLE_CONTROL.md) |
 | `NATIVE_CONTROL_ENVELOPE.md` | [CONTROL_ENVELOPE.md](../../CONTROL_ENVELOPE.md) |
-| `NATIVE_RUNNER_CONTROL.md` | [RUNNER_CONTROL.md](../../RUNNER_CONTROL.md) |
+| `NATIVE_RUNNER_CONTROL.md` | [RUNNER_CONTROL.md](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/RUNNER_CONTROL.md) |
 | `LIVE_CONTROL_NATIVE.md` | [SIMULATOR_CONTROL.md](../../SIMULATOR_CONTROL.md) |
 
 Historical commands and evidence links retain their recorded spelling. For a

@@ -133,7 +133,7 @@ WirePlumber process may provide declared site/device policy, but is not an RTC
 dependency and must not own RTC admission, lifecycle or declared application
 links. For the implemented scope and instrument qualification, see the
 [current roadmap](roadmap.md#current-work) and
-[migration record](SESSION_POLICY_MIGRATION.md). Previous WirePlumber results
+[migration record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/SESSION_POLICY_MIGRATION.md). Previous WirePlumber results
 remain evidence for their original provider and scope.
 
 WirePlumber’s standard linking policy coalesces graph changes into a rescan
@@ -217,70 +217,9 @@ lifecycle to the PipeWire core. Detector frames travel directly between
 scientific nodes in either arrangement.
 [Controller admission and instrument profiles](validation/session-orchestration-20261121/README.md)
 
-## Earlier active scope (superseded)
-
-The former implementation began with the Rust Statig runner described below.
-The paragraphs and milestones through this historical scope record the
-original implementation baseline; they are not current provider allocations.
-Current ownership follows
-[RTC-ARCH-026](HEADLESS_RTC_DESIGN.md); the existing implementation and
-its receipts remain evidence for their recorded scope, not qualification of
-that replacement. The following baseline and increments describe the former
-implementation, not current ownership:
-
-- one simulated or recorded complete-frame source;
-- one `fgn-native` execution composite;
-- one simulated, discard, or otherwise non-actuating sink;
-- one small Rust runner with a Statig hierarchical lifecycle and diagnostics;
-- initial scalar properties and ndarray parameters;
-- ordinary read-only PipeWire inspection; and
-- numerical and state-equivalence tests against the maintained direct or fused
-  Algorithm reference.
-
-After that fixture, the active RTCW composition increment adds only:
-
-- a serial chain of two declared `fgn-native` filter-graph instances;
-- one declared source forked to two filter-graph instances, each with its own
-  non-actuating sink;
-- two independent declared source → graph → sink paths in one session;
-- declared execution groups for whole-chain, independent-path, and fork-branch
-  start and stop control;
-- exact PipeWire links from the same standard configuration; and
-- optional scientific inspection through standard PipeWire introspection and
-  suitable bounded non-gating observation surfaces.
-
-The next reference-system increment adds one externally owned AdaptiveOpticsSim
-WFS source, one externally owned simulated command sink, and one or more
-processing graphs between them. The first fixture uses a runner-owned FGN
-graph; the following substitution fixture uses an externally owned
-`FilterGraphs` node with the same public contract. The integration
-package, not AdaptiveOpticsSim, owns PipeWire stream and acquisition-metadata
-mapping.
-These minimal-fixture endpoint counts do not limit an AOS application's sources
-or sinks.
-
-The first maintained fixture is the minimal complete-frame source → graph →
-discard path. The AdaptiveOpticsSim HIL reference follows the RTCW composition
-fixtures. REVOLT Classic, with its 277-actuator command vector and explicit
-SHWFS subaperture origins, follows that reference-system increment.
-
-The following are not part of the active baseline:
-
-- physical cameras or deformable mirrors;
-- permission to enter a correction-authorized state;
-- operational instrument authority, safe-state arbitration, or multi-process
-  fencing;
-- scientific stream recording, full instrument-state audit, or run reconstruction;
-- row-block, region-block, fixed-worker, or multi-batch scheduling;
-- runner-hosted Julia graph execution;
-- remote control, a web gateway, or WebRTC preview;
-- host-wide scheduling changes, NUMA policy, or strict-island qualification; and
-- operational, safety, deadline, tail-latency, or target-host qualification
-  claims.
-
-These exclusions are deliberate. A later project may select one capability
-from the archive, revise it against current interfaces, and add it without
-changing scientist-authored algorithms.
+The [original runner fixtures and exclusions](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/architecture.md#earlier-active-scope-superseded)
+describe the initial development baseline. Current exclusions are listed under
+[deferred capabilities](roadmap.md#deferred-capabilities).
 
 ## Headless artifact catalog
 
@@ -902,7 +841,7 @@ callback and publishes its typed completion afterward. Scientists continue to
 write ordinary transport-neutral algorithms and properties.
 
 The migration is dependency ordered under RTC-DEV-030. The
-[design](CONTROL_MIGRATION_DESIGN.md),
+[design](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CONTROL_MIGRATION_DESIGN.md),
 [control inventory](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/LIVE_CONTROL_INVENTORY.md),
 [mechanism proof](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/NATIVE_CONTROL_FILTER_PROOF.md) and
 [independent review](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/NATIVE_CONTROL_MIGRATION_REVIEW.md) distinguish selected

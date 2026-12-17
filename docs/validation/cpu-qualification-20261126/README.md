@@ -104,7 +104,7 @@ SDK 4.0.10+0 with the metadata-enabled FGN fixture built from
 (266.887 nm maximum absolute OPD) and replayed that command in a second
 SPECULA plant to reproduce the next exposure. The SDK, Copper optics and
 fixture identities are retained with the run. This leaves [CCR-017's ordinary
-progressive-streaming calibration case](../../CALIBRATION_COMPLETION_PLAN.md#copper-cohort-and-selection-policy)
+progressive-streaming calibration case](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CALIBRATION_COMPLETION_PLAN.md#copper-cohort-and-selection-policy)
 open.
 
 ## GPI2 CPU simulator pacing

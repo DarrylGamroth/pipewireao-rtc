@@ -459,7 +459,7 @@ pixel locations as the earlier FGN/JFG normal correction runs. Independent
 recurrence analysis finds no sign/gain defect outside conservative Float32
 rounding bounds. All six recorded owned PIDs are absent after fallback cleanup;
 public shutdown, reset and replay remain false, and the failed result is not
-promoted. The [explicit policy alignment](CALIBRATION_COMPLETION_PLAN.md)
+promoted. The [explicit policy alignment](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CALIBRATION_COMPLETION_PLAN.md)
 requires new source/contract seals and a fresh run. It preserves every detector
 sample and the calibration zero-rail rule.
 
@@ -524,7 +524,7 @@ FGN/JFG likewise emit zero measurement contributions for invalid regions.
 Independent report `ccr034-independent-decode.json` has SHA256
 `42367bcf457b1037d094604fbf85db353aa098e9c3014a545742d9cff526abd8`.
 
-The [explicit normal-response policy](CALIBRATION_COMPLETION_PLAN.md#classic-normal-subaperture-status-policy)
+The [explicit normal-response policy](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CALIBRATION_COMPLETION_PLAN.md#classic-normal-subaperture-status-policy)
 corrects this adapter-level whole-frame requirement. It preserves raw values,
 validity states, thresholds and all scientific coefficients. Calibration still
 requires valid eligible probe responses. A fresh complete run and independently

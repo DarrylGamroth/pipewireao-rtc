@@ -222,3 +222,33 @@ for replay, including the original checksums. All 223 retired files were compare
 byte for byte with that revision, an ancestor of `origin/main`. Mixed excerpts
 retain links to their original context. Historical counts and conclusions
 apply only to the revisions that produced them.
+
+## Follow-up cleanup
+
+The clean `julia-rtc` worktree on `codex/simplify-julia-rtc` started this pass
+at `baa7f03d`. The original checkout retained its 13 edits. Five overlap the
+retired paths, including the sustained HIL guide and four test fixtures.
+Review those local changes before integration.
+
+The unused ScienceExport parameter and port builders and private schema and
+control helpers had no callers in the package or instrument checkout. Removing
+them reduced `src/` and `ext/` to 58,920 Julia lines. Import the session modules
+from the package directly. The [session CLI](../../session_cli.jl) remains executable.
+
+The old runner and control proof binaries, file-capture writer and instrument
+launcher no longer ship here. Their harnesses, provider fixtures and migration
+guides retired together. Use `git show baa7f03d:path/to/file` for the exact
+pre-cleanup copy. The [published tree](https://github.com/DarrylGamroth/pipewireao-rtc/tree/6a82af292ffc9a772be0e37bd5f21831f17ad346)
+contains the original versions of all 43 paths. Nine documents had subsequent
+edits. The other 34 files matched byte for byte.
+
+CPU checks used Julia 1.13.5, PipeWireAO 0.9.10 and PipeWireAO_jll 4.0.13+0.
+The focused package, SPA, schema, instrument export, NDArray, control, codec,
+state machine and allocation tests passed 6,390 checks. Aqua passed 11,
+the package image passed 31 and `test/runtime_install.jl --prepare-only`
+passed 16. The [host](../../test/media_session_host.jl),
+[private core](../../test/media_session_private_core.jl) and
+[process](../../test/media_session_process.jl) tests passed 171, 99 and
+22 checks respectively. Host disconnect diagnostics came from the injected
+operation and source Hold failures. This pass did not rerun the complete suite,
+registered relocation, systemd, hardware or timing qualification.

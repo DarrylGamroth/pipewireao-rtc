@@ -1,13 +1,9 @@
 # Registered RTC packages and FITS artifacts
 
-Approved direction: user instructions and the adjudicated [application review](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/PIPEWIREAORTC_REVIEW.md), 2026-10-14. This document defines the implementation boundaries and acceptance obligations. Delivery status belongs in the roadmap's **Current work** section.
-
-## Source baseline and preserved state
-
-- Shared package: `8a175c2a3608f74e66571617906d0aa8f8e5f580`, implementation branch `codex/pipewireaortc-implementation-20261014`, separate worktree `PipeWireAORTC-implementation-20261014`.
-- The starting README/module changes and `SourceControl` implementation were retained from the original working tree. No unrelated scientific changes are adopted by this migration.
-- WirePlumber policy baseline: `d20cd2037fda7b5932b0feb58b0af5aef5226a48`; policy validation is a separate change.
-- RTC-ARCH-024/025 and RTC-DEV-030 remain authoritative for transport, session ownership and controls. Renaming does not revise these contracts.
+This document records the package and FITS migration contracts. The
+[original baseline](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/REGISTERED_RTC_MIGRATION.md#source-baseline-and-preserved-state)
+predates [RTC-ARCH-026](architecture.md#accepted-workstation-integration-boundary).
+See the [current roadmap](roadmap.md#current-work) for delivery status.
 
 ## Package boundary
 
@@ -33,42 +29,23 @@ The target instrument directory contains Project/Manifest, native PipeWire/RTC g
 
 Classic's declaration supplies the exact actuator order, masks, coordinates and prepared-profile provenance to reusable AOS preparation. Publication must retain the early bootstrap Preparing endpoint, cancellation and source-first sequencing. New-framework SPIDERS is an additional declared profile; it does not imply porting the legacy Aeron RTC.
 
-## Delivery coverage and evidence gates
-
-| Review allocation | Required implementation | Acceptance oracle | Closure boundary |
-|---|---|---|---|
-| RAR-01 / RTC-DEV-030 | Pure malformed-command validation before effects; retain post-effect faults | Same malformed parameter payload faults before and fails without effects after; wrong-arity controls already stay healthy | Isolated Lua policy software checks; no live service qualification |
-| AAR-05 / rename | Named package API, source organization, thin CLI wrappers, UUID continuity | Fresh package loading, module identity, focused codec/config/install checks, relocated legacy export loading | New import name requires downstream migration; historical records remain unchanged |
-| AAR-02 / RAR-04 | Owned-memory FITS reader and explicit axis/type/extent validation | Non-square and square ordering, numeric boundaries, hashes, image/HDU/axis rejection, no raw files | Cold preparation library; owners/live updates qualify separately |
-| AAR-04 | Package-owned scientific owner entrypoints | No dependency `src` includes; Preparing/cancel/cleanup and exact identity checks | Initial Classic JFG profile, then FGN/Copper/SPIDERS separately |
-| AAR-06 | Public graph introspection upstream | Catalog equals declared and configured properties/parameter formats; no private layout reflection | Registered immutable scientific API version |
-| AAR-03 | Configuration/FITS-driven AOS owner | Exact geometry/order/mask equivalence and deterministic science comparison | Selected backend/preferences preserved; no blanket numerical claim |
-| AAR-01 / releases | Registered immutable dependency closure and small application | Fresh-depot instantiate; relocate; no copied code/path dependencies/raw artifacts | Local registry entries must resolve committed source; no dirty scientific release |
-| AAR-07 | Additional instrument acquisition identity contract | Frozen v1 Classic/Copper IDs unchanged; explicit SPIDERS profile/capabilities | Generic session support does not imply generic acquisition support |
-| RAR-02/03 | Phase-attributed warmup/Quit investigation | Isolated lifecycle traces identify remaining-budget consumption and exact cleanup | Existing failures remain unresolved until discriminating evidence |
-
-For the final application gate, exercise held startup, property control, parameter adoption, cancellation, calibration restoration and exact cleanup on isolated owned services. Software checks, simulation, numerical comparison, resource/latency measurement and hardware validation are distinct evidence. No hardware claim follows from package loading or a successful simulation.
-
-## Review correction
-
-The initial RAR-01 wrong-arity trigger was incorrect: the actual `session.lua` dispatch wrapper catches pre-effect assertions and emits a negative correlated completion without faulting. This protection was present at the audited baseline. Isolated reproduction confirmed it; the review omitted this wrapper. The narrower reproduced defect concerns operation 14 forwarding malformed type/shape fields after marking effects issued. Its remediation validates those fields before `begin`, preserving ticket/token and uncertain-effect handling.
+The [original migration gates and review correction](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/REGISTERED_RTC_MIGRATION.md#delivery-coverage-and-evidence-gates)
+record the acceptance criteria for the earlier implementation. See the
+[verification catalog](EVIDENCE_INDEX.md) for current results.
 
 ## Independent simulators and RTC definitions
 
-Classic, Copper and GPI 2.0 remain independently deployable instrument packages.
-Their Julia builders prepare AOS plants; application TOML selects scientific
-inputs and compute placement. The simulation workspace pins released AOS 0.2.1
-and AdaptiveOpticsSimPipeWireHIL 0.2.2 without common-package path overrides.
-The adapter attaches to the existing prepared HIL boundary. Default development
-propagation is CUDA; CPU reference execution is an explicit selection.
+The instrument repository owns the Classic, Copper and GPI 2.0 definitions.
+Each simulator selects its scientific inputs, environment and compute placement.
+The [source binding](HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source)
+defines how a running simulator connects to the RTC.
 
 An RTC application supplies the ordinary PipeWire `filter.graph` configuration,
 its FGN or JFG executor, selected calibration artifacts, and a session declaring
 exact endpoint connections, rates and owner/resource policy. Reconstruction,
 control and woofer/tweeter/tip-tilt allocation belong to that RTC graph, not the
-plant or transport adapter. PipeWireAO supplies scheduling and transport;
-WirePlumberAO owns managed admission, links and lifecycle; systemd supervises
-processes. Direct isolated-core graph tests do not require a managed session.
+plant or transport adapter. PipeWireAO supplies scheduling and transport.
+MediaSession owns admission, Links and lifecycle. systemd supervises processes. Direct isolated-core graph tests do not require a managed session.
 Neither the GUI nor the VS Code workspace supplies runtime authority.
 
 The integration path is:
@@ -186,7 +163,7 @@ continues. Headless lifecycle/closed-loop verification remains a separate gate.
 Existing panels can cover the first views; missing simulator controls or GPI
 component exports are implementation work with their own acceptance evidence.
 
-### Current verification boundary
+### Original verification boundary
 
 The shared private-core simulator checks exercise GPU preparation, actual wire
 payloads, command scaling/adoption, acquisition identity and deterministic reset.

@@ -13,11 +13,8 @@ serialization through PipeWireAO’s `pwao-spa-json-dump` parser. Configuration
 and startup alone do not establish readiness: preparation, exact ownership,
 resource admission and the public protocol still apply.
 
-The migration is under integration, not release or real-time qualification.
-See the [migration contract and gates](../docs/SESSION_POLICY_MIGRATION.md) and
-[current roadmap](../docs/roadmap.md#current-work). Earlier policy sources and
-receipts retain their historical scope; Meson no longer builds or installs the
-retired session executable, plugins or scripts.
+See the [session ownership contract](../docs/architecture.md#accepted-workstation-integration-boundary)
+and the [current roadmap](../docs/roadmap.md#current-work) for qualification scope.
 
 ## Session fault diagnostics
 
@@ -113,17 +110,7 @@ and cursor before clearing graph histories. QUIT uses existing SourceControl
 and owner bootstrap shutdown. Primary source-end reporting remains tied to the
 primary cursor. No additional session authority or source protocol is created.
 
-## Retired session sources and historical tests
+## Verification
 
-The previous native WirePlumber host, RTC modules, Lua policy and their
-implementation-specific C/Lua tests were retired when the selected session
-implementation moved to Julia `MediaSession` and PipeWireAO.jl. These sources
-are no longer selected, built or installed. Their implementation and test
-history remains available in Git; historical results retain the scope of the
-older implementation and do not qualify the current migration.
-
-The current session migration remains under integration, not release or
-real-time qualification. See the [migration contract and gates](../docs/SESSION_POLICY_MIGRATION.md)
-and [current roadmap](../docs/roadmap.md#current-work). The management
-companion tests remain selected independently by Meson; the session policy is
-covered by the package's Julia tests and opt-in private-core checks.
+Meson tests the management companion independently. The Julia package tests
+and [private-core checks](../test/integration/README.md) cover session policy.
