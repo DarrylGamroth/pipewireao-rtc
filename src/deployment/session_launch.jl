@@ -804,11 +804,6 @@ function prepare!(
         bindings[D.bootstrap_instance_key(role)] = service === nothing ?
             string(N.next_instance()) : graph_bootstrap_instance(service.invocation)
     end
-    if any(D.uses_heart_protocol, spec["owners"])
-        heart = only(filter(D.uses_heart_protocol, spec["owners"]))
-        bindings["HEART_OWNER_NODE"] = heart["control-node"]
-        bindings["HEART_OWNER_INSTANCE"] = string(N.next_instance())
-    end
     D.uses_acquisition_protocol(source) &&
         (bindings["SOURCE_OWNER_INSTANCE"] = string(N.next_instance()))
     paths = main ? activation["paths"] : D.installed_paths(prefix)
@@ -861,9 +856,7 @@ function prepare!(
             else
                 reserve_owner!(coordinator, role, spec["placement"][role], record)
             end
-            control_instance = if D.uses_heart_protocol(owner)
-                bindings["HEART_OWNER_INSTANCE"]
-            elseif D.uses_acquisition_protocol(owner)
+            control_instance = if D.uses_acquisition_protocol(owner)
                 bindings["SOURCE_OWNER_INSTANCE"]
             else
                 get(owner, "control-instance", nothing)
@@ -952,19 +945,9 @@ function prepare!(
                 record,
             )
         end
-        # HEART's source command needs the real controller PID. Keep this
-        # necessary stage; ordinary FGN/FilterGraphPipeWire owners start together below.
         staged_roles = Set(["core"])
         external === nothing || push!(staged_roles, source_role)
         union!(staged_roles, keys(persistent_services))
-        for owner in filter(D.uses_heart_protocol, spec["owners"])
-            install_owner!(owner)
-            service = services[owner["role"]]
-            S.reload_fragments!(record)
-            S.start_services!([service], service.unit, runtime, record)
-            bindings["HEART_OWNER_PID"] = string(S.pid(service))
-            push!(staged_roles, owner["role"])
-        end
         for owner in spec["owners"]
             owner["role"] in staged_roles || install_owner!(owner)
         end

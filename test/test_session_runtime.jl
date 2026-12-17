@@ -355,7 +355,7 @@ source_endpoint(profile, instance) = Dict{String,Any}(
             @test_throws ArgumentError Runtime._source_endpoint(source)
         end
     end
-    for profile in (nothing, "", "pipewireao.source-control/2", "pipewireao.rtc.heart/1")
+    for profile in (nothing, "", "pipewireao.source-control/2", "unsupported/1")
         @test_throws ArgumentError Runtime._source_endpoint(source_endpoint(profile, "19"))
     end
 end

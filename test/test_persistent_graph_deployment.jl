@@ -136,6 +136,13 @@ end
             generated_graphs = false,
         ) === nothing
         @test isempty(readdir(systemd))
+        @test_throws "unsupported primary source protocol" Install.install_direct!(
+            package, prefix, julia, package, spec, external, owners, nothing; generated_graphs = false,
+        )
+        @test isempty(readdir(systemd))
+        detector = first(spec["owners"])
+        detector["control-protocol"] = "pipewireao.source-control/1"
+        detector["control-node"] = source
         direct = Install.install_direct!(
             package, prefix, julia, package, spec, external, owners, nothing; generated_graphs = false,
         )
@@ -147,7 +154,9 @@ end
         @test fixed["pipewireao.session"] == Dict("session" => session)
         @test direct.topology["node-owners"] == spec["node-owners"]
         @test direct.topology["owners"]["detector"]["control-protocol"] == Launch.D.EXTERNAL_STREAM
-        @test !haskey(first(spec["owners"]), "control-protocol")
+        @test detector["control-protocol"] == "pipewireao.source-control/1"
+        @test detector["control-node"] == source
+        @test !haskey(direct.topology["owners"]["detector"], "control-node")
         plan = Configuration.installed_links(direct.link_plan, session)
         @test plan.order == [1]
         @test plan.prerequisites == [Int[]]
@@ -373,7 +382,7 @@ end
             [Base.julia_cmd().exec[1], "--startup-file=no", "--threads=2,0", "--project=@PACKAGE@"],
         )
         placement = Dict("leader-cpu" => 2, "cpus" => [2, 3])
-        source = Dict("role" => "detector", "argv" => ["/opt/detector"])
+        source = Dict("role" => "detector", "control-protocol" => Launch.D.EXTERNAL_STREAM)
         spec = Dict(
             "name" => "instrument", "source-owner" => "detector",
             "runtime" => Dict("kind" => "registered", "project" => "."),

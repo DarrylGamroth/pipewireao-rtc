@@ -30,7 +30,8 @@ end
 function external_source!(spec, source)
     isempty(get(spec, "auxiliary-source-owners", [])) ||
         fail("independent input cannot be combined with RTC-controlled auxiliary acquisition")
-    D.uses_heart_protocol(source) && fail("HEART requires its own source protocol")
+    D.uses_external_stream(source) || D.uses_source_control_protocol(source) ||
+        D.uses_acquisition_protocol(source) || fail("unsupported primary source protocol")
     for key in ("control-node", "control-instance", "bootstrap-node", "bootstrap-protocol")
         delete!(source, key)
     end

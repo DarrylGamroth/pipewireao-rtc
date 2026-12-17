@@ -16,7 +16,6 @@ public modal_completion,
     source_completion,
     read_parameters,
     write_fits,
-    heart_completion,
     controlled_rows,
     central_completion,
     allocation_parameters,
@@ -268,51 +267,6 @@ function write_fits(path, array; units = nothing)
         )
     end
     return path
-end
-
-"""
-    heart_completion(path; expected_sha256, shape)
-
-Read the archived zero-based row,column,value convention, with its original
-`-32 2 rows columns` header. This is an archive reader, not a current HEART loader.
-The supplied digest identifies the reviewed input; no instrument path is implied.
-"""
-function heart_completion(path; expected_sha256, shape)
-    length(shape) == 2 && all(>(0), shape) ||
-        throw(ArgumentError("archived completion requires a positive matrix shape"))
-    bytes = read(path)
-    bytes2hex(sha256(bytes)) == expected_sha256 ||
-        throw(ArgumentError("archived extrapolator differs from the reviewed input"))
-    lines = readlines(IOBuffer(bytes))
-    isempty(lines) && throw(ArgumentError("missing legacy header"))
-    split(strip(first(lines))) == ["-32", "2", string(shape[1]), string(shape[2])] ||
-        throw(ArgumentError("unexpected legacy header"))
-    matrix = zeros(Float32, shape...)
-    occupied = falses(shape...)
-    for line in lines[2:end]
-        fields = split(strip(line), ',')
-        length(fields) == 3 || throw(ArgumentError("invalid sparse record"))
-        row, column = parse(Int, fields[1]) + 1, parse(Int, fields[2]) + 1
-        checkbounds(Bool, matrix, row, column) ||
-            throw(ArgumentError("sparse index outside command map"))
-        occupied[row, column] && throw(ArgumentError("duplicate sparse record"))
-        value = parse(Float32, fields[3])
-        isfinite(value) || throw(ArgumentError("nonfinite extrapolation coefficient"))
-        matrix[row, column] = value
-        occupied[row, column] = true
-    end
-    controlled = findall(column -> any(!iszero, view(matrix, :, column)), axes(matrix, 2))
-    completion = matrix[:, controlled]
-    # Reproduce the archive's truncation convention: exact unit rows identify
-    # direct coordinates. Inputs without a direct row remain archive data.
-    feedback = zeros(Float32, length(controlled), size(matrix, 1))
-    for row in axes(completion, 1)
-        nonzero = findall(!iszero, view(completion, row, :))
-        if length(nonzero) == 1 && completion[row, only(nonzero)] == 1
-            feedback[only(nonzero), row] = 1
-        end
-    end
-    return (; completion, controlled, feedback)
 end
 
 """

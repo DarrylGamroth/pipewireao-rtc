@@ -77,7 +77,7 @@ function with_installed_attachment(f, config)
     digest === nothing && return f(nothing)
     package = ENV[SessionLaunch.INSTALLATION_ENV]
     unit = ENV[SessionLaunch.ADMISSION_UNIT_ENV]
-    root = PipeWireAORTC.SessionRuntime.runtime_directory(unit)
+    root = S.runtime_directory(unit)
     invocation = S.valid_invocation(ENV["INVOCATION_ID"])
     activation = activation_document(package, digest)
     if haskey(activation, "site-runtime")
@@ -170,7 +170,7 @@ function installed_admission(config::AbstractString; clock = Clocks.SystemNanoCl
     unit = get(ENV, SessionLaunch.ADMISSION_UNIT_ENV, nothing)
     unit === nothing && return nothing
     invocation = S.valid_invocation(get(ENV, "INVOCATION_ID", ""))
-    runtime_root = PipeWireAORTC.SessionRuntime.runtime_directory(unit)
+    runtime_root = S.runtime_directory(unit)
     runtime = joinpath(runtime_root, invocation)
     config = String(config)
     config == get(ENV, "RTC_CONFIG", "") == joinpath(runtime, "rtc", "rtc.conf") ||

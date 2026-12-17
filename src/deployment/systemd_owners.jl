@@ -9,6 +9,26 @@ import Clocks
 export Coordinator,
     Service, pid, alive, failure, record, verify!, stop!, launching!, running!, uncertain!
 
+const SESSION_UNIT = r"^pipewireao-session@([a-z0-9][a-z0-9-]{0,39})\.service$"
+
+function session_instance(unit::AbstractString)
+    matched = match(SESSION_UNIT, unit)
+    matched === nothing && throw(ArgumentError("invalid RTC session unit name"))
+    return only(matched.captures)
+end
+
+function user_runtime()
+    user_runtime = get(ENV, "XDG_RUNTIME_DIR", "")
+    isabspath(user_runtime) && isdir(user_runtime) ||
+        throw(ArgumentError("XDG_RUNTIME_DIR must identify the user manager runtime"))
+    return user_runtime
+end
+
+function runtime_directory(unit::AbstractString)
+    instance = session_instance(unit)
+    return joinpath(user_runtime(), "pipewireao-session-" * instance)
+end
+
 const PREFIX = "pipewireao-owner-"
 const NONCE = r"^[0-9a-f]{32}$"
 cohort_name(invocation) = PREFIX * valid_invocation(invocation) * "-cohort.target"

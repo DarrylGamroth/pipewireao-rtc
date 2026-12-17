@@ -59,6 +59,9 @@ end
         path = joinpath(directory, "deployment.conf")
         @test length(D.validate_application(spec, path, "/unused")["owners"]) == 8
         @test length(S.owner_specs(spec)) == 8
+        invalid = deepcopy(spec)
+        invalid["owners"][1]["control-protocol"] = "unsupported/1"
+        @test_throws D.DeploymentError D.validate_application(invalid, path, "/unused")
         for key in
             ("prepared", "connect", "connected", "quit", "control-request", "control-reply")
             invalid = deepcopy(spec)

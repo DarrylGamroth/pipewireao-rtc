@@ -107,6 +107,15 @@ using PipeWireAORTC: SessionConfiguration
         launch = PipeWireAORTC.SessionLaunch
         owner = only(deepcopy(spec["owners"]))
         independent = merge(spec, Dict("owners" => [owner]))
+        for protocol in ("unsupported/1", "", nothing)
+            invalid = merge(owner, Dict{String,Any}(
+                "control-protocol" => protocol,
+                "bootstrap-protocol" => "pipewireao.rtc.owner-bootstrap/1",
+            ))
+            original = deepcopy(invalid)
+            @test_throws "unsupported primary source protocol" launch.external_source!(independent, invalid)
+            @test invalid == original
+        end
         launch.external_source!(independent, owner)
         @test owner == Dict("role" => "simulator", "control-protocol" => "external-stream")
         independent_records = deepcopy(records)

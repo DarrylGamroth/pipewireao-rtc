@@ -181,7 +181,8 @@ function validate_external_stream(configuration, links)
     end
     spec, pids = configuration["session"], configuration["node.pids"]
     for graph in get(spec, "graphs", [])
-        if get(pids, graph["node.name"], nothing) == pid && _session_controlled(graph, "graphs")
+        if get(pids, graph["node.name"], nothing) == pid &&
+           DeploymentConfiguration.session_controlled(graph, "graphs")
             throw(ArgumentError("external stream process cannot own a session-controlled graph"))
         end
     end

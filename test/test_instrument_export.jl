@@ -24,9 +24,9 @@ const D = PipeWireAORTC.DeploymentConfiguration
             "\$ref" => "/rtc/dimensions/count"
         )
         C.write_json(joinpath(application, "graph.conf"), original)
-        C.write_json(joinpath(application, "heart.conf"), selected)
-        bytes = read(joinpath(application, "heart.conf"))
-        declarations = [Dict("path" => "graph.conf", "source" => "heart.conf")]
+        C.write_json(joinpath(application, "selected.conf"), selected)
+        bytes = read(joinpath(application, "selected.conf"))
+        declarations = [Dict("path" => "graph.conf", "source" => "selected.conf")]
         E.prepare_graph_configurations!(
             application,
             declarations,
@@ -37,8 +37,8 @@ const D = PipeWireAORTC.DeploymentConfiguration
         @test only(
             D.decode(joinpath(application, "graph.conf"), PREFIX)["filter.graph"]["nodes"],
         )["config"]["count"] == 3
-        @test read(joinpath(application, "heart.conf")) == bytes
-        @test occursin("heart.conf", read(joinpath(application, "graph.conf"), String))
+        @test read(joinpath(application, "selected.conf")) == bytes
+        @test occursin("selected.conf", read(joinpath(application, "graph.conf"), String))
         before = read(joinpath(application, "graph.conf"))
         @test_throws ArgumentError E.prepare_graph_configurations!(
             application,
@@ -49,16 +49,16 @@ const D = PipeWireAORTC.DeploymentConfiguration
         @test read(joinpath(application, "graph.conf")) == before
         @test_throws ArgumentError E.prepare_graph_configurations!(
             application,
-            vcat(declarations, [Dict("path" => "heart.conf")]),
+            vcat(declarations, [Dict("path" => "selected.conf")]),
             "instrument.json",
             PREFIX;
             dimensions = Dict("count" => 3),
         )
         @test read(joinpath(application, "graph.conf")) == before
-        @test read(joinpath(application, "heart.conf")) == bytes
+        @test read(joinpath(application, "selected.conf")) == bytes
         @test_throws D.DeploymentError E.prepare_graph_configurations!(
             application,
-            [Dict("path" => "graph.conf", "source" => joinpath(application, "heart.conf"))],
+            [Dict("path" => "graph.conf", "source" => joinpath(application, "selected.conf"))],
             "instrument.json",
             PREFIX,
         )

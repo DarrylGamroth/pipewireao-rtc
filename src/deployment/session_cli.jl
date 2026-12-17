@@ -82,7 +82,7 @@ function stop_timing(unit, invocation, deadline, trace::Client.Trace, result)
 end
 
 function _direct_stop_record(args, invocation; missing_ok = false)
-    args.runtime_root == PipeWireAORTC.SessionRuntime.runtime_directory(args.unit) ||
+    args.runtime_root == S.runtime_directory(args.unit) ||
         throw(ArgumentError("direct stop runtime differs from the unit instance"))
     record = PipeWireAORTC.SessionRuntime._direct_launch_record(args.runtime_root)
     if record === nothing || record["invocation"] != invocation

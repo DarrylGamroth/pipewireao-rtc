@@ -24,6 +24,7 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     configuration::Dict{String,Any}
     admission::Union{Nothing,Admission}
     declared_links::Vector{DeploymentConfiguration.LinkDeclaration}
+    groups_plan::Vector{DeploymentConfiguration.ExecutionGroup}
     link_plan::Union{Nothing,SessionConfiguration.LinkPlan}
     loop::MainLoop
     context::Context{MainLoop}
@@ -82,6 +83,7 @@ function Base.getproperty(session::Session, field::Symbol)
 end
 
 link_plan(session::Session) = session.link_plan
+execution_groups(session::Session) = session.groups_plan
 
 include("admission.jl")
 
@@ -991,11 +993,11 @@ function Session(
     declared_links = if link_plan === nothing
         links = DeploymentConfiguration.validate_session_links(spec)
         isempty(links) && throw(ArgumentError("session requires a declared connection"))
-        DeploymentConfiguration.validate_execution_groups(spec, links)
         links
     else
         link_plan.declarations
     end
+    groups_plan = DeploymentConfiguration.execution_groups(spec, declared_links)
     validate_external_stream(configuration, declared_links)
     source_end_supported = !external_stream(configuration)
     modules = [entry["name"] for entry in config["context.modules"]]
@@ -1071,6 +1073,7 @@ function Session(
             configuration,
             admission,
             declared_links,
+            groups_plan,
             link_plan,
             loop,
             context,

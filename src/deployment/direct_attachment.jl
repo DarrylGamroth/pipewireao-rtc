@@ -64,7 +64,7 @@ function with_direct_attachment(f, config, activation, unit, root, invocation)
     request = SessionLaunch.Request(package, prefix, unit, activation["launcher"], root)
     clock = Clocks.SystemNanoClock()
     deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(D.startup_timeout_ms(spec)) * 1_000_000)
-    instance_name = only(match(PipeWireAORTC.SessionRuntime.UNIT, unit).captures)
+    instance_name = S.session_instance(unit)
     resolved = Dict(role => replace(name, "%i" => instance_name) for (role, name) in services)
     manager = S.UserManager([unit; collect(values(resolved))]; deadline, clock)
     try

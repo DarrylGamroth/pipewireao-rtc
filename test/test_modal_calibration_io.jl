@@ -140,29 +140,6 @@ end
     @test all(iszero, parameters[Symbol("shape-offset")])
 end
 
-@testset "Archived sparse command completion preserves physical and controlled coordinates" begin
-    mktempdir() do directory
-        path = joinpath(directory, "completion.csv")
-        # Physical rows 0 and 3 directly control columns 0 and 2. Row 2 interpolates.
-        header = "-32 2 4 3\n"
-        rows = "0,0,1\n2,0,0.25\n2,2,0.75\n3,2,1\n"
-        write(path, header * rows)
-        digest = K.digest(path)
-        result = K.heart_completion(path; expected_sha256 = digest, shape = (4, 3))
-        @test result.controlled == [1, 3]
-        @test result.completion == Float32[1 0; 0 0; 0.25 0.75; 0 1]
-        @test result.feedback == Float32[1 0 0 0; 0 0 0 1]
-        @test K.controlled_rows(result.completion) == [1, 4]
-        for (line, message) in (("0,0,1", "duplicate"), ("4,1,1", "outside"),
-                ("1,1,NaN", "nonfinite"), ("1,2", "invalid sparse record"))
-            write(path, header * rows * line * "\n")
-            @test_throws "differs from the reviewed input" K.heart_completion(path;
-                expected_sha256 = digest, shape = (4, 3))
-            @test_throws message K.heart_completion(path; expected_sha256 = K.digest(path), shape = (4, 3))
-        end
-    end
-end
-
 @testset "Scalar and per-actuator command limits survive conversion to graph precision" begin
     limits = K.checked_command_limits(Float32, -1, [0.5, 2], 2)
     @test limits.lower === -1.0f0

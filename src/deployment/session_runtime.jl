@@ -10,6 +10,7 @@ import Clocks
 import ..Common
 import ..DeploymentConfiguration
 import ..SystemdOwners
+import ..SystemdOwners: runtime_directory
 import ..SessionClient
 import ..SessionCodec
 import ..AcquisitionLifecycleClient
@@ -31,7 +32,6 @@ const S = SystemdOwners
 const Session = SessionClient
 const Acquisition = AcquisitionLifecycleClient
 const AcquisitionCodec = AcquisitionLifecycleCodec
-const UNIT = r"^pipewireao-session@([a-z0-9][a-z0-9-]{0,39})\.service$"
 
 """
     Handle(unit, runtime_root, invocation, main_pid, start_ticks, cgroup,
@@ -85,14 +85,7 @@ function checked(
     return result
 end
 
-function _user_runtime()
-    user_runtime = get(ENV, "XDG_RUNTIME_DIR", "")
-    isabspath(user_runtime) && isdir(user_runtime) ||
-        throw(ArgumentError("XDG_RUNTIME_DIR must identify the user manager runtime"))
-    return user_runtime
-end
-
-_unit_link(unit) = joinpath(_user_runtime(), "systemd", "user", unit)
+_unit_link(unit) = joinpath(S.user_runtime(), "systemd", "user", unit)
 
 function _owned_link(unit, unit_file)
     link = _unit_link(unit)
@@ -113,7 +106,7 @@ function _unlink_owned_link!(
 end
 
 function _stage_support_units(unit_file)
-    instance = only(match(UNIT, basename(unit_file)).captures)
+    instance = S.session_instance(basename(unit_file))
     local_units = Pair{String,String}[]
     for line in eachline(unit_file)
         startswith(line, "Wants=") || continue
@@ -233,12 +226,6 @@ function _assert_installed_instance!(
         ArgumentError("fresh session manager did not load the exact installed instance")
     )
     return nothing
-end
-
-function runtime_directory(unit::AbstractString)
-    matched = match(UNIT, unit)
-    matched === nothing && throw(ArgumentError("invalid RTC session unit name"))
-    return joinpath(_user_runtime(), "pipewireao-session-" * matched.captures[1])
 end
 
 function _identity(
@@ -712,7 +699,7 @@ function attach(
     deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(8_000_000_000)),
 )
     deadline = S.deadline_ns(deadline)
-    if occursin(UNIT, path)
+    if occursin(S.SESSION_UNIT, path)
         handle = _identity(path, runtime_directory(path); deadline, clock)
         _ledger(handle)
         return handle
@@ -1025,7 +1012,7 @@ function _verify_direct_unit_exit(handle, values)
 end
 
 function _direct_scoped_units(handle, record)
-    instance = only(match(UNIT, handle.unit).captures)
+    instance = S.session_instance(handle.unit)
     services = record["scoped_services"]
     all(services) do unit
         unit isa AbstractString &&
@@ -1253,7 +1240,7 @@ function final_record(path::AbstractString; invocation = nothing, unit = nothing
         invocation === nothing ||
             (invocation isa AbstractString && S.valid_invocation(invocation) == id) ||
             throw(ArgumentError("requested invocation differs from the session receipt"))
-        matched = match(UNIT, unit)
+        matched = match(S.SESSION_UNIT, unit)
         matched === nothing && throw(ArgumentError("session receipt has an invalid unit"))
         root = String(receipt["runtime_root"])
         isabspath(root) && basename(root) == "pipewireao-session-" * matched.captures[1] ||
