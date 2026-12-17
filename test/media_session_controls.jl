@@ -282,6 +282,19 @@ end
     runtime.token = typemax(Int64)
     @test_throws ArgumentError next_control_token!(runtime)
 end
+@testset "Graph controls require the native status before writing" begin
+    stopped = PipeWireAO.run_control_status(10, 0, :stopped)
+    reset = PipeWireAO.reset_control_status(10, 0)
+    for (kind, argument, available) in ((:reset, nothing, stopped), (:run, true, reset))
+        runtime = Runtime([[available]])
+        limited = (ticket = (deadline = now(runtime) + Int64(2_000_000),),)
+        @test_throws "missing $kind-control status" node_operation!(
+            runtime, limited, UInt64(1), kind, argument
+        )
+        @test isempty(runtime.submitted)
+    end
+end
+
 @testset "Only a stopped graph may retry a refused reset during drain" begin
     handle = UInt64(1)
     properties = Dict("pipewireao.reset-control.retry-on-drain" => "true")

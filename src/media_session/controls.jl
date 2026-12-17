@@ -855,6 +855,8 @@ function node_operation!(runtime, job, handle::UInt64, kind::Symbol, argument = 
         )
     end
     initial = control_records!(runtime, job, handle)
+    status = kind === :run ? initial.run : initial.reset
+    status === nothing && throw(ArgumentError("missing $kind-control status"))
     first_token = next_control_token!(runtime, initial.maximum)
     token = Ref(first_token)
     deadline = control_deadline(runtime, job)

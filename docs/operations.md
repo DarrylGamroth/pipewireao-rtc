@@ -437,6 +437,14 @@ result, and observed actual state. The runner MUST enter or remain in the
 requested lifecycle or execution-group state only after every targeted graph
 reports a successful token-matched completion and the matching actual state.
 
+Before sending a graph run or reset request, MediaSession MUST read the
+corresponding native status from that Node. If the status is absent it MUST
+reject the operation without writing to that Node. A graph that implements
+both operations advertises both statuses, including before its first request.
+For a native NDArray filter chain enable `pipewireao.run-control` and
+`pipewireao.reset-control` independently. A missing completion after a
+submitted request still has an unknown outcome at the deadline.
+
 The owner MUST reject a malformed, unsupported-version, zero-token, stale, or
 conflicting request without changing activation state. Because
 `SPA_PARAM_Props` represents current state, an owner MAY republish an identical
