@@ -570,30 +570,6 @@ const LOAD_INSTALLED_RTC = raw"""
         error("unexpected installed RTC source")
     """
 
-const STAGE_PACKAGE_CACHE = LOAD_INSTALLED_RTC * raw"""
-    for (id, origin) in Base.pkgorigins
-        cache = origin.cachepath
-        isnothing(cache) && continue
-        target = mkpath(Base.compilecache_dir(id))
-        dirname(cache) == target && continue
-        native = Base.ocachefile_from_cachefile(cache)
-        for path in (cache, native)
-            # Some dependencies have a serialized cache only.
-            path == native && !isfile(native) && continue
-            destination = joinpath(target, basename(path))
-            Base.samefile(path, destination) && continue
-            try
-                hardlink(path, destination)
-            catch err
-                # Separate file systems or read-only system-owned caches.
-                err isa Base.IOError && err.code in (Base.UV_EXDEV, Base.UV_EPERM,
-                    Base.UV_EACCES, Base.UV_ENOTSUP, Base.UV_EMLINK) || rethrow()
-                cp(path, destination)
-            end
-        end
-    end
-    """
-
 function site_loader_environment(julia, settings = Dict{String,String}())
     baseline = Dict(
         "JULIA_LOAD_PATH" => PipeWireAORTC.SessionLaunch.SITE_JULIA_LOAD_PATH,
@@ -725,8 +701,8 @@ end
 
 function prepare_package_cache(julia, project; settings = Dict{String,String}(), direct = false)
     mkdir(joinpath(project, ScienceExport.RTC_CACHE_DIRECTORY))
-    stage = Cmd([julia, ScienceExport.RTC_JULIA_FLAGS..., "--project=" * project,
-                 "-e", ScienceExport.RTC_CACHE_SETUP * STAGE_PACKAGE_CACHE])
+    code = ScienceExport.RTC_CACHE_SETUP * LOAD_INSTALLED_RTC * ScienceExport.STAGE_LOADED_CACHES
+    stage = Cmd([julia, ScienceExport.RTC_JULIA_FLAGS..., "--project=" * project, "-e", code])
     verify = raw"""
         id = Base.identify_package("PipeWireAORTC")
         caches = filter(path -> endswith(path, ".ji"), readdir(Base.compilecache_dir(id); join = true))

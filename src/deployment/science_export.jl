@@ -120,6 +120,32 @@ const RTC_CACHE_DIRECTORY = "rtc-package-cache"
 const RTC_CACHE_SETUP = "pushfirst!(DEPOT_PATH, joinpath(dirname(Base.active_project()), " *
                         repr(RTC_CACHE_DIRECTORY) * ")); "
 
+# Retain the exact dependency builds selected by Julia in the first depot.
+# The shared depot can evict them between installation and service startup.
+const STAGE_LOADED_CACHES = raw"""
+    for (id, origin) in Base.pkgorigins
+        cache = origin.cachepath
+        isnothing(cache) && continue
+        target = mkpath(Base.compilecache_dir(id))
+        dirname(cache) == target && continue
+        native = Base.ocachefile_from_cachefile(cache)
+        for path in (cache, native)
+            # Some dependencies have a serialized cache only.
+            path == native && !isfile(native) && continue
+            destination = joinpath(target, basename(path))
+            Base.samefile(path, destination) && continue
+            try
+                hardlink(path, destination)
+            catch err
+                # Separate file systems or read-only system-owned caches.
+                err isa Base.IOError && err.code in (Base.UV_EXDEV, Base.UV_EPERM,
+                    Base.UV_EACCES, Base.UV_ENOTSUP, Base.UV_EMLINK) || rethrow()
+                cp(path, destination)
+            end
+        end
+    end
+    """
+
 "Build the Julia arguments shared by installation, launch and process verification."
 function rtc_command(julia::AbstractString, project::AbstractString; sysimage = nothing,
     installed_cache = false, site_cache = false, entrypoint = RTC_ENTRYPOINT)
