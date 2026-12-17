@@ -15,6 +15,8 @@ import ..PipeWireAORTC
 import ..GitExport
 import ..Schemas
 import ..Artifacts
+import ..CalibrationBundles
+import ..PhysicalOffsets as Offsets
 import ..InstrumentDefinition
 import ..AOSOwner
 import ..GraphStartup

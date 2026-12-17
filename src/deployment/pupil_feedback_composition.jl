@@ -3,12 +3,14 @@
 function validate_pupil_equivalence end
 function validate_pupil_source end
 
-function finish_feedback(::PupilFeedback, plan, source, mapping)
-    (; mainroot, componentroot, destination, document, prefix, namespace, receiver, role) = plan
+function finish_feedback(
+    application::FeedbackApplication{PupilFeedback}, source, selection, reports
+)
+    (; plan, mapping, contract, mainroot, componentroot, destination, prefix) = application
+    (; namespace, calibration, role) = plan
     (; main, owner, rtc, paced) = source
-    (; index, selection, reports, command_order, contract, matrices) = mapping
+    identity = contract["calibration_identity"]
     output = checked_path(destination)
-    calibration = document["calibration"]
     simulation = source.upstream
     role == main["source-owner"] || throw(
         ArgumentError("pupil source receiver must belong to the declared source owner")
@@ -16,7 +18,7 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
     configarg = findfirst(==("--config"), owner["argv"])
     configarg !== nothing &&
     configarg < length(owner["argv"]) &&
-    owner["argv"][configarg+1] == "@PACKAGE@/" * receiver["simulation_configuration"] ||
+    owner["argv"][configarg+1] == "@PACKAGE@/" * plan.simulation_configuration ||
         throw(
             ArgumentError(
                 "pupil source owner does not execute its declared simulation configuration"
@@ -24,7 +26,7 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
         )
     simulation["version"] === 5 &&
     simulation["mode"] == "pupil-source" &&
-    simulation["mirror"] == receiver["mirror"] || throw(
+    simulation["mirror"] == plan.mirror || throw(
         ArgumentError(
             "pupil-source composition requires its declared version-5 physical mirror"
         ),
@@ -40,18 +42,12 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
     ) || throw(
         ArgumentError("physical branches do not share their calibrated mirror and recipe"),
     )
-    simulation["rtc_configuration"] == receiver["rtc_configuration"] ||
+    simulation["rtc_configuration"] == plan.rtc_configuration ||
         throw(ArgumentError("pupil source RTC selection is disconnected"))
     for (name, row) in contract["branches"]
         row["modes"] == reports[name]["recipe"]["branch_modes"][name] ||
             throw(ArgumentError("physical branch mode authority differs from calibration"))
     end
-    contract["calibration_identity"] == index["calibration_identity"] &&
-    contract["command_order"] == command_order || throw(
-        ArgumentError(
-            "physical receiver identity differs from selected calibration or instrument"
-        ),
-    )
     Base.require(Main, :AdaptiveOpticsSim)
     Base.require(Main, :AdaptiveOpticsSimPipeWireHIL)
     Base.require(Main, :AdaptiveOpticsCalibration)
@@ -62,8 +58,8 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
         componentroot,
         simulation,
         reference,
-        matrices["projection"];
-        mirror = receiver["mirror"],
+        mapping.projection;
+        mirror = plan.mirror,
         prefix,
     )
     selected_rtc = "generated/physical-offset-calibration/rtc.yaml"
@@ -73,17 +69,17 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
     selected_document["instrument"] = relpath(
         rtc.instrument.path, joinpath(mainroot, dirname(selected_rtc))
     )
-    selected_document["calibration_identity"] = index["calibration_identity"]
+    selected_document["calibration_identity"] = identity
     selected_publication = "generated/physical-offset-calibration/instrument.json"
     selected_document["publication"] = selected_publication
     publication = InstrumentConfiguration.json_value(
         InstrumentConfiguration.publication(
-            D.relative_asset(mainroot, receiver["rtc_configuration"])
+            D.relative_asset(mainroot, plan.rtc_configuration)
         ),
     )
-    publication["calibration_identity"] = index["calibration_identity"]
+    publication["calibration_identity"] = identity
     paced["rtc_configuration"] = selected_rtc
-    paced["calibration_identity"] = index["calibration_identity"]
+    paced["calibration_identity"] = identity
     paced["instrument"] = selected_publication
     !ispath(output) || throw(ArgumentError("feedback output must be fresh"))
     mkpath(dirname(output))
@@ -102,15 +98,15 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
             files[relative] = file
             return file
         end
-        write_override(receiver["configuration"], contract; yaml = true)
+        write_override(plan.configuration, contract; yaml = true)
         # Validate exactly the strict v2 contract after rebasing its FITS paths
         # to the composed application; the final check below uses these bytes.
-        write_override(receiver["simulation_configuration"], paced)
+        write_override(plan.simulation_configuration, paced)
         rtcfile = write_override(selected_rtc, selected_document; yaml = true)
         write_override(selected_publication, publication)
         receipt = Dict(
             "version" => 1,
-            "calibration_identity" => index["calibration_identity"],
+            "calibration_identity" => identity,
             "calibration_index_sha256" => selection["calibration_index_sha256"],
             "component_calibration" => "components/" * namespace * "/" * calibration,
             "source_prescription_identity" => simulation["prescription_identity"],
@@ -118,11 +114,11 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
             "original_deployment_sha256" =>
                 Common.sha256_file(joinpath(mainroot, "deployment.conf")),
             "original_simulation_sha256" => Common.sha256_file(
-                D.relative_asset(mainroot, receiver["simulation_configuration"])
+                D.relative_asset(mainroot, plan.simulation_configuration)
             ),
-            "original_rtc_configuration" => receiver["rtc_configuration"],
+            "original_rtc_configuration" => plan.rtc_configuration,
             "original_rtc_sha256" => Common.sha256_file(
-                D.relative_asset(mainroot, receiver["rtc_configuration"])
+                D.relative_asset(mainroot, plan.rtc_configuration)
             ),
             "rtc_configuration" =>
                 Dict("path" => selected_rtc, "sha256" => Common.sha256_file(rtcfile)),
@@ -138,7 +134,7 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
         for relative in (
             selected_rtc,
             selected_publication,
-            receiver["simulation_configuration"],
+            plan.simulation_configuration,
             "generated/physical-offset-calibration/selection.yaml",
         )
             target = joinpath(selected_base, relative)
@@ -153,7 +149,7 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
             ),
         )
         cp(
-            D.relative_asset(mainroot, receiver["simulation_configuration"]),
+            D.relative_asset(mainroot, plan.simulation_configuration),
             joinpath(
                 selected_base,
                 "generated/physical-offset-calibration/original-simulation.conf",
@@ -163,12 +159,12 @@ function finish_feedback(::PupilFeedback, plan, source, mapping)
         selected_spec["instrument"] = selected_publication
         Common.write_json(joinpath(selected_base, "deployment.conf"), selected_spec)
         seal!(selected_base)
-        staged = compose_feedback(plan, selected_base, temporary, files)
+        staged = compose_feedback(application, selected_base, temporary, files)
         Base.invokelatest(
             validate_pupil_source,
             staged,
-            receiver["simulation_configuration"],
-            receiver["configuration"];
+            plan.simulation_configuration,
+            plan.configuration;
             prefix,
         )
         mv(staged, output)

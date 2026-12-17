@@ -257,6 +257,21 @@ const PREFIX = PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir
                     ),
                 ),
             )
+            @testset "indexed result and branch identity" begin
+                index = C.read_yaml(joinpath(results, "calibration.yaml"))
+                name = "llowfs"
+                @test E.accepted_branch(results, index, name).report == reports[name]
+                for digest in (nothing, "invalid", "0"^64)
+                    changed = deepcopy(index)
+                    changed["branches"][name]["result_sha256"] = digest
+                    @test_throws ArgumentError E.accepted_branch(results, changed, name)
+                end
+                changed = deepcopy(index)
+                changed["branches"][name]["path"] = "scc"
+                @test_throws ArgumentError E.accepted_branch(results, changed, name)
+                changed = merge(index, Dict("calibration_identity" => "other"))
+                @test_throws ArgumentError E.accepted_branch(results, changed, name)
+            end
             recipehash = C.sha256_file(joinpath(source, "calibration/optical.yaml"))
             options = (; graphs, prefix = PREFIX, provenance = "provenance.yaml")
             centroid_source = joinpath(temporary, "centroid-source")

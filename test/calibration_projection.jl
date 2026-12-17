@@ -68,7 +68,7 @@ include("helpers/calibration_application.jl")
             Calibration.prepare_bundle_graph(bundle); background_override = zeros(Float32, size(background)),
         ) == raw
 
-        verified = Calibration._read_bundle(bundle)
+        verified = PipeWireAORTC.CalibrationBundles.read_snapshot(bundle)
         path = verified.bundle.graph
         replacement = deepcopy(document)
         replacement["filter.graph"]["outputs"] = [
@@ -82,7 +82,7 @@ include("helpers/calibration_application.jl")
     mktempdir() do root
         bundle = joinpath(root, "calibration")
         Calibration.write_bundle(bundle, report, Dict(), document, Dict(:background => background))
-        verified = Calibration._read_bundle(bundle)
+        verified = PipeWireAORTC.CalibrationBundles.read_snapshot(bundle)
         replacement = joinpath(root, "replacement.fits")
         Calibration.write_fits(replacement, fill(7f0, size(background)))
         mv(replacement, verified.bundle.artifacts["background.fits"]; force = true)

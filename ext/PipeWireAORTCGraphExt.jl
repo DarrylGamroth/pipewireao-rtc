@@ -1,6 +1,7 @@
 module PipeWireAORTCGraphExt
 
 import PipeWireAORTC
+import PipeWireAORTC.CalibrationBundles
 import FilterGraphPipeWire
 import FilterGraphs
 import PipeWireAO

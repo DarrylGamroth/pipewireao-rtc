@@ -11,6 +11,38 @@ function calibration_physical_instrument(directory)
     return document
 end
 
+# All three export paths admit the same indexed, deployable report. Keep
+# numerical checks for a physical branch separate from graph-only admission.
+function accepted_branch(directory, index, name)
+    validate_calibration_branch_name(name)
+    entry = index["branches"][name]
+    entry isa AbstractDict && get(entry, "path", nothing) == name ||
+        throw(ArgumentError("indexed branch requires its own bundle directory"))
+    digest = get(entry, "result_sha256", nothing)
+    bundle = CalibrationBundles.read_snapshot(joinpath(directory, name), digest).bundle
+    report = bundle.report
+    held_out = get(report, "held_out", nothing)
+    get(report, "status", nothing) == "accepted" &&
+    get(report, "built_application_calibration", false) === true &&
+    get(report, "deployable", false) === true &&
+    get(report, "diagnostic", true) === false &&
+    held_out isa AbstractDict && get(held_out, "accepted", false) === true &&
+    get(report, "calibration_identity", nothing) == index["calibration_identity"] &&
+    get(report, "branch", nothing) == name ||
+        throw(ArgumentError("branch $name requires an accepted matching calibration"))
+    return bundle
+end
+
+function physical_branch(directory, index, name, simulation)
+    bundle = accepted_branch(directory, index, name)
+    validate_chopped_calibration(bundle.report, simulation)
+    branches = get(bundle.report, "branches", nothing)
+    branch = branches isa AbstractDict ? get(branches, name, nothing) : nothing
+    branch isa AbstractDict && get(branch, "accepted", false) === true ||
+        throw(ArgumentError("branch $name failed numerical acceptance"))
+    return bundle
+end
+
 function validate_chopped_calibration(report, simulation)
     chopping = get(get(simulation, "plant", Dict()), "chopping", Dict())
     measurements = get(report["recipe"], "measurements", Dict())
@@ -87,7 +119,6 @@ function materialize_calibration(
     recipe = "calibration/optical.yaml",
     zero_command = "physical-offset-zero.fits",
 )
-    Calibration = getfield(parentmodule(@__MODULE__), :InstrumentCalibration)
     root = checked_path(source)
     built, spec = sealed_application(application, prefix)
     bundles = checked_path(calibration)
@@ -158,28 +189,9 @@ function materialize_calibration(
     context = nothing
     resolved_context = nothing
     for name in sort!(collect(keys(graphs)))
-        entry = branch_index[name]
-        entry["path"] == name || throw(
-            ArgumentError("indexed branches must use their own standard bundle directory"),
-        )
-        branch_path = D.relative_asset(bundles, joinpath(entry["path"], "result.yaml"))
-        Common.sha256_file(branch_path) == entry["result_sha256"] ||
-            throw(ArgumentError("indexed branch result hash mismatch"))
-        branch_root = dirname(branch_path)
-        bundle = Calibration.read_bundle(branch_root)
+        bundle = physical_branch(bundles, index, name, simulation)
+        branch_root = dirname(bundle.graph)
         report = bundle.report
-        validate_chopped_calibration(report, simulation)
-        get(report, "status", nothing) == "accepted" &&
-        get(report, "built_application_calibration", false) === true &&
-        get(report, "deployable", false) === true &&
-        get(report, "diagnostic", true) === false &&
-        get(get(report, "held_out", Dict()), "accepted", false) === true &&
-        get(report, "calibration_identity", nothing) == identity &&
-        get(report, "branch", nothing) == name || throw(
-            ArgumentError(
-                "branch must be an accepted matched built-application calibration"
-            ),
-        )
         report["recipe"] == recipe_document &&
         report["recipe_sha256"] == Common.sha256_file(recipepath) ||
             throw(ArgumentError("branch recipe differs from calibrated application"))
@@ -191,8 +203,6 @@ function materialize_calibration(
                     "branch optical prescription differs from calibrated application"
                 ),
             )
-        report["branches"][name]["accepted"] === true ||
-            throw(ArgumentError("branch numerical gates failed"))
         candidate = bundle.context
         mask = candidate["pixel_selection_mask"]
         validate_calibration_selection_binding(mask)
@@ -282,7 +292,7 @@ function materialize_calibration(
         validate_calibration_command_count(command_count, reports)
         mirrors = builtin_rtc.instrument.document["deformable_mirrors"]
         mirror_units = isempty(mirrors) ? "m OPD" : only(values(mirrors))["units"]
-        Calibration.write_fits(
+        CalibrationBundles.write_fits(
             joinpath(staged, zero_command),
             zeros(Float32, command_count);
             units = mirror_units,
