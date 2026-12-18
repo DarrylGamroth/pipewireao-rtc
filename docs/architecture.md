@@ -1662,9 +1662,23 @@ private entries from the public boundary lists. The input receives the
 previous successful frame’s output. An ambiguous or missing binding makes
 the optional publication unavailable. The binding creates no PipeWire Link.
 
-The publisher excludes configuration, property values, paths to plugins and
-owner arguments. Clients can inspect this topology without access to the
-deployment. A missing, malformed or oversized publication leaves the ordinary
+The optional `pipewireao.rtc.session.graphs.parameters` property carries
+startup values separately. It contains JSON with `schema_version` 1,
+`topology_sha256` equal to the topology digest and a `graphs` map keyed by
+exact graph name and then stage name. Each stage has two maps. The
+`properties` map contains finite numeric and Boolean values from named
+`props`. The `configuration` map contains selected dimensions, counts,
+thresholds, scaling and limits. Only image and subaperture sizes and
+command limits may carry pairs. Strings, paths, calibration payloads,
+owner arguments and unlisted configuration fields are excluded.
+
+The sibling `pipewireao.rtc.session.graphs.parameters.sha256` covers the
+exact parameter JSON bytes. The publisher omits the parameter document
+if both documents together would exceed 64 KiB. This leaves the topology
+and its digest unchanged. Runtime changes are observed through the existing
+property interfaces. Clients can inspect the graph without deployment access.
+
+A missing, malformed or oversized publication leaves the ordinary
 PipeWire graph available. The 64 KiB bound applies before transmission.
 Keep JSON uncompressed while graphs fit. A future compressed representation
 would need a versioned encoding and bounds on both transmitted and decoded

@@ -727,8 +727,13 @@ end
         ownership = Dict("jfg" => "compute", "native" => "fgn")
         body = Dict(
             "nodes" => [
-                Dict("name" => "in", "label" => "Gain", "config" => "private"),
-                Dict("name" => "out", "label" => "Sink", "props" => "private"),
+                Dict("name" => "in", "label" => "Gain", "config" => Dict(
+                    "image_size" => [32, 64], "pixel_threshold" => 20,
+                    "initial_flat" => [1, 2], "path" => "private",
+                )),
+                Dict("name" => "out", "label" => "Sink", "props" => Dict(
+                    "gain" => -0.3, "closed" => false, "file" => "private", "array" => [1, 2],
+                )),
             ],
             "links" => [Dict("output" => "in:y", "input" => "out:x")],
             "inputs" => ["in:x"],
@@ -746,6 +751,17 @@ end
         @test S.session_properties(spec, session, bindings, ownership) == properties
         json = properties[S.GRAPH_PROPERTY]
         @test properties[S.GRAPH_PROPERTY * ".sha256"] == bytes2hex(S.SHA.sha256(json))
+        data = properties[S.PARAMETER_PROPERTY]
+        metadata = S.JSON.parse(data)
+        @test properties[S.PARAMETER_PROPERTY * ".sha256"] == bytes2hex(S.SHA.sha256(data))
+        @test metadata["topology_sha256"] == properties[S.GRAPH_PROPERTY * ".sha256"]
+        @test !occursin("private", data)
+        for name in ("jfg", "native")
+            stages = metadata["graphs"][name]
+            @test stages["in"]["configuration"] ==
+                Dict("image_size" => [32, 64], "pixel_threshold" => 20)
+            @test stages["out"]["properties"] == Dict{String,Any}("gain" => -0.3, "closed" => false)
+        end
         @test !occursin("private", json)
         publication = S.JSON.parse(json)
         @test publication["schema_version"] == 1
