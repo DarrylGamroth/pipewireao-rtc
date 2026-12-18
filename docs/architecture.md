@@ -1644,8 +1644,9 @@ supply their package-contained graph file. FGN hosts supply the module arguments
 in the rendered client configuration. The session endpoint publishes a single
 UTF-8 JSON value under `pipewireao.rtc.session.graphs` and its lowercase hex
 SHA-256 under `pipewireao.rtc.session.graphs.sha256`. The digest covers the
-exact published bytes. The document has `schema_version` 1 and a `graphs` array
-ordered by node name. Each graph contains the following fields.
+exact published bytes. The document has a `graphs` array ordered by node name.
+Sessions with retained graph feedback publish `schema_version` 2. Other
+sessions continue to publish version 1. Each graph contains the following fields.
 
 | Field | Value |
 | --- | --- |
@@ -1653,6 +1654,13 @@ ordered by node name. Each graph contains the following fields.
 | `nodes` | Ordered records with `name` and `label` |
 | `links` | Directed `output` and `input` endpoints |
 | `inputs`, `outputs` | External port `name` and internal `endpoint` |
+| `feedback` | Optional in version 2. One retained connection with internal `output`, `input` and `delay_frames` equal to 1. |
+
+For Julia owners the publisher resolves the two boundary names given to
+`--feedback INPUT OUTPUT` against the selected graph. It removes these two
+private entries from the public boundary lists. The input receives the
+previous successful frame’s output. An ambiguous or missing binding makes
+the optional publication unavailable. The binding creates no PipeWire Link.
 
 The publisher excludes configuration, property values, paths to plugins and
 owner arguments. Clients can inspect this topology without access to the
