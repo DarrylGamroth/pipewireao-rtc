@@ -714,3 +714,52 @@ end
         @test_throws D.DeploymentError SessionConfiguration.primed_session(native, session)
     end
 end
+
+@testset "RTC publishes only declared graph topology" begin
+    S = SessionConfiguration
+    mktempdir() do package
+        bindings = Dict("PACKAGE" => package, "PREFIX" => package, "RUNTIME" => package)
+        owner = Dict("role" => "compute", "argv" => [
+            PipeWireAORTC.GraphStartup.ENTRY, "--", "--graph", "@PACKAGE@/graph.json",
+        ])
+        spec = Dict("owners" => [owner])
+        session = Dict("graphs" => [Dict("node.name" => name) for name in ("jfg", "native")])
+        ownership = Dict("jfg" => "compute", "native" => "fgn")
+        body = Dict(
+            "nodes" => [
+                Dict("name" => "in", "label" => "Gain", "config" => "private"),
+                Dict("name" => "out", "label" => "Sink", "props" => "private"),
+            ],
+            "links" => [Dict("output" => "in:y", "input" => "out:x")],
+            "inputs" => ["in:x"],
+            "outputs" => [Dict("name" => "result", "endpoint" => "out:y")],
+        )
+        document(name) = Dict("node.name" => name, "filter.graph" => body)
+        write(joinpath(package, "graph.json"), S.JSON.json(document("jfg")))
+        mkpath(joinpath(package, "fgn"))
+        host = Dict("context.modules" => [
+            Dict("name" => "libpipewire-module-ndarray-filter-chain", "args" => document("native")),
+            Dict("name" => "libpipewire-module-ndarray-filter-chain", "args" => document("other")),
+        ])
+        write(joinpath(package, "fgn", "client-host.conf"), S.JSON.json(host))
+        properties = S.graph_publication(spec, session, bindings, ownership)
+        @test S.session_properties(spec, session, bindings, ownership) == properties
+        json = properties[S.GRAPH_PROPERTY]
+        @test properties[S.GRAPH_PROPERTY * ".sha256"] == bytes2hex(S.SHA.sha256(json))
+        @test !occursin("private", json)
+        publication = S.JSON.parse(json)
+        @test publication["schema_version"] == 1
+        @test [g["backend"] for g in publication["graphs"]] == ["Julia", "FGN"]
+        @test publication["graphs"][1]["inputs"][1]["name"] == "x"
+        @test publication["graphs"][2]["outputs"][1]["name"] == "result"
+        @test isempty(S.graph_publication(spec, Dict(), bindings, ownership))
+        body["links"][1]["input"] = "missing:port"
+        @test_throws ArgumentError S.describe_graph(document("jfg"), "Julia")
+        body["links"] = fill(Dict("output" => "in:y", "input" => "out:x"), 2500)
+        write(joinpath(package, "graph.json"), S.JSON.json(document("jfg")))
+        @test_throws ArgumentError S.graph_publication(spec, session, bindings, ownership)
+        @test_logs (:warn, "RTC graph metadata unavailable") begin
+            @test isempty(S.session_properties(spec, session, bindings, ownership))
+        end
+    end
+end

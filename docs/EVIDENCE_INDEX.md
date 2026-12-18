@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| What can a client inspect inside a controller? | [Session topology and Classic payload size](validation/graph-metadata-20261218.md) |
 | What does the optical configuration workload precompile? | [Instrument startup and graph preparation](validation/optical-configuration-20261215.md) |
 | How did the installed CUDA graph owners handle sustained replay and missed inputs? | [Worker placement and delivery](validation/cuda-workers-20261215.md) |
 | How does admission distinguish pinning from a whole-core reservation? | [CPU isolation and systemd cleanup](validation/cpu-isolation-20261215.md) |
