@@ -1629,6 +1629,32 @@ owns control/update validation; publication does not create physical authority,
 new parameter atomicity or a second artifact/journal store. Missing/incompatible
 definitions make client views unavailable rather than supplying guessed geometry.
 
+## Filter graph topology
+
+At configuration time the [session publisher](../src/configuration/graph_metadata.jl)
+selects declared graphs by exact node name and owner role. Julia graph owners
+supply their package-contained graph file. FGN hosts supply the module arguments
+in the rendered client configuration. The session endpoint publishes a single
+UTF-8 JSON value under `pipewireao.rtc.session.graphs` and its lowercase hex
+SHA-256 under `pipewireao.rtc.session.graphs.sha256`. The digest covers the
+exact published bytes. The document has `schema_version` 1 and a `graphs` array
+ordered by node name. Each graph contains the following fields.
+
+| Field | Value |
+| --- | --- |
+| `name`, `backend` | Exact PipeWire node name and `Julia` or `FGN` |
+| `nodes` | Ordered records with `name` and `label` |
+| `links` | Directed `output` and `input` endpoints |
+| `inputs`, `outputs` | External port `name` and internal `endpoint` |
+
+The publisher excludes configuration, property values, paths to plugins and
+owner arguments. Clients can inspect this topology without access to the
+deployment. A missing, malformed or oversized publication leaves the ordinary
+PipeWire graph available. The 64 KiB bound applies before transmission.
+Keep JSON uncompressed while graphs fit. A future compressed representation
+would need a versioned encoding and bounds on both transmitted and decoded
+sizes. Publication adds no control operation or per-frame work.
+
 ## Authoritative lower contracts
 
 This repository does not duplicate the data-plane contracts:

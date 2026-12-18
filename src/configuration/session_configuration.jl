@@ -7,11 +7,14 @@ configuration only; the Julia session policy owns admission and lifecycle.
 module SessionConfiguration
 
 import ..PipeWireAORTC
+import JSON, SHA
 
 export session_configuration, write_session_config
 
 const Export = PipeWireAORTC.ScienceExport
 const D = PipeWireAORTC.DeploymentConfiguration
+
+include("graph_metadata.jl")
 
 struct ConfigurationError <: Exception
     message::String
@@ -298,8 +301,9 @@ function session_topology(spec, session, bindings, node_owners, declarations;
     external || push!(source_nodes, source["control-node"])
     length(unique(source_nodes)) == length(source_nodes) ||
         fail("primary and auxiliary sources require distinct control node names")
+    ownership = node_ownership(session, node_owners, fgn)
     return Dict{String,Any}(
-        "node-owners" => node_ownership(session, node_owners, fgn),
+        "node-owners" => ownership,
         "core-nodes" => sort!([node for (node, role) in node_owners if role == "core"]),
         "owners" => declarations,
         "source-role" => source_role,
@@ -307,7 +311,7 @@ function session_topology(spec, session, bindings, node_owners, declarations;
         "node.name" => "pipewireao.rtc.session." * name,
         "controller.node.name" => "pipewireao.rtc.controller." * name,
         "startup.timeout-ms" => D.startup_timeout_ms(spec),
-        "properties" => PipeWireAORTC.InstrumentDefinition.publication(spec, bindings),
+        "properties" => session_properties(spec, session, bindings, ownership),
     )
 end
 

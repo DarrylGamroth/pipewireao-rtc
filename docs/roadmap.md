@@ -12,6 +12,9 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### Session clients and simulator owners
 
+The session now publishes [filter graph topology](architecture.md#filter-graph-topology)
+for clients that expand Julia and FGN nodes in the PipeWire graph.
+
 PipeWireAORTC 0.9 requires a numeric [acquisition ID](ACQUISITION_LIFECYCLE_CONTROL.md).
 Use AdaptiveOpticsSimPipeWireHIL 0.6.1 for managed simulations.
 Clients select a session by ID, verify its identity and request conditional

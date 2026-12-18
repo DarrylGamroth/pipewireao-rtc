@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| What can a client inspect inside a controller? | [Session topology and Classic payload size](validation/graph-metadata-20261218.md) |
 | How does a coupled controller select and verify its calibration? | [Instrument validation and RTC bundle admission](validation/modal-control-20261214.md#graph-ownership) |
 | How do slope rejection, filtered cleanup and saturation interact? | [Modal calibration and CPU graph checks](validation/modal-control-20261214.md) |
 | Which RTC dependencies and accelerator backends were checked on 14 December? | [Package resolutions, device replay and installation](validation/dependency-refresh-20261214.md) |
