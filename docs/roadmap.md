@@ -12,6 +12,10 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### Julia session and preparation
 
+The [CPU integration checks](validation/julia-rtc-simplification-20261216.md#integration-with-main-18-december-2026)
+cover the merged session, graph metadata, recovery, permissions and
+registered installation. The installed test used a software detector.
+
 Regenerate exports before installation. Startup requires the current
 activation record, readiness notification and cooperative shutdown. The
 exporter validates simulation overrides through the startup reader.

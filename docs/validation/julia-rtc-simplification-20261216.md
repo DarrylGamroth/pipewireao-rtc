@@ -846,3 +846,46 @@ The registered installation and relocation selector
 passed 316 checks. Pkg warned that the temporary operator depot's bin
 directory was outside PATH. The test invokes the installed launcher
 directly and passed without a PATH change.
+
+## Integration with main (18 December 2026)
+
+The isolated `rtc-main-integration` worktree first combined `32f95faa` with
+`codex/simplify-julia-rtc` at `ad6e6c04`. Main advanced during verification.
+The final merge `f3920cb1` on `codex/rtc-main-sync-20261218` uses `a800bbd3`
+as its first parent. It keeps the partition checks and graph topology
+publication, including feedback delay and startup parameters. The removed
+supervisor affinity helper no longer has a test. The export test loads
+its shared optical fixture once. The 13 pre-existing local edits in the
+main checkout were excluded.
+
+Julia 1.13.5 used three default threads, one OpenBLAS thread, PipeWireAO
+0.9.10 and PipeWireAO_jll 4.0.13+0. Cached registries supplied dependencies.
+Run the [core and installation selectors](../../AGENTS.md#validation) with
+a short temporary directory. Use a host that permits private Unix sockets.
+The sandbox timed out starting a private core and denied a fixture bind
+with `EPERM`. Host reruns used the original deadlines.
+
+- The first integration passed the [CPU graph-owner selector](../../test/graph/README.md)
+  (121 checks). The independent core identity and MediaSession private-core
+  tests passed 121 checks. The systemd CPU isolation fixture passed seven.
+  The [native access module](../../runtime/README.md#independent-core-permissions)
+  passed 19 checks in `test/integration/independent_graph_access.jl`,
+  including rejection of direct writes across two manager launches.
+- The final merge changed only graph metadata, its documentation, the
+  session configuration tests and the shared optical test fixture relative
+  to that first integration. The core suite passed 681 test sets with
+  16,319 assertions, including Aqua, isolated placement and generation-guarded
+  recovery Close. Two concurrent tests have variable assertion counts.
+  The missing Git object diagnostic came from the deliberate retrieval
+  failure in `test/test_configuration_store.jl`. Separate configuration
+  and export runs passed 229 and 283 checks with no fixture redefinitions.
+- `test/runtime_install_registry.jl --direct-session` used a private registry
+  with tree `68bcb8f9ff567673a9467238ac630d99ed260de5` for the merge.
+  Installation and relocation passed 316 checks. The operator CLI was
+  invoked by absolute path outside the normal search path.
+  The software detector on a private core passed 204 direct-session
+  checks, including native Quit, discovery withdrawal on abrupt exit
+  and rejection of a missing provider thread.
+
+These checks cover CPU software and temporary user services. They do
+not qualify physical devices, accelerator execution or target-host timing.
