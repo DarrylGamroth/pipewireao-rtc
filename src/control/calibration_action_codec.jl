@@ -3,6 +3,7 @@ module CalibrationActionCodec
 
 using PipeWireAO
 import ..ControlCodec
+import ..ControlCodec: _struct, _fields, _arity, _bool
 import ..ControlClient
 import ..AcquisitionLifecycleCodec
 
@@ -52,11 +53,10 @@ const PROFILE = CalibrationActionProfile()
 Client.profile_name(::CalibrationActionProfile) = "pipewireao.rtc.calibration-actions/1"
 Client.maximum_budget(::CalibrationActionProfile) = Float64(typemax(Int64)) / 1e9
 Client.reply_endpoint(::CalibrationActionProfile) = :calibration
-Client.capability_names(::CalibrationActionProfile) = Tuple(
-    "pipewireao.rtc.calibration-actions." * suffix for suffix in
-    ("version", "instance", "owner-pid", "lifecycle", "last-token", "controllers")
-)
+const CAP_NAMES = Client.capability_keys("pipewireao.rtc.calibration-actions")
+Client.capability_names(::CalibrationActionProfile) = CAP_NAMES
 Client.lifecycle_type(::CalibrationActionProfile) = ColdLifecycle
+Lifecycle.request_states(::CalibrationActionProfile) = (Lifecycle.Connected,)
 
 abstract type AbstractRule end
 struct Immediate <: AbstractRule end
@@ -159,14 +159,10 @@ end
 Client.completion_type(::CalibrationActionProfile) = Completion
 Client.rejection_type(::CalibrationActionProfile) = Rejection
 
-_struct(fields::Pod...) = SPA.Struct(Pod[fields...])
 _id(value) = Pod(SPA.Id(UInt32(value)))
 _long(value::UInt64) = Pod(reinterpret(Int64, value))
-_fields(pod) = Lifecycle._fields(pod)
-_arity(fields, count) = Lifecycle._arity(fields, count)
 _read_id(pod) = Lifecycle._id(pod)
 _read_long(pod) = reinterpret(UInt64, Lifecycle._long(pod))
-_bool(pod) = Lifecycle._bool(pod)
 _string(pod; limit) = Lifecycle._string(pod; empty = true, limit)
 _enum(T, pod) = Lifecycle._enum(T, pod)
 _check(ok, message) = ok || throw(ArgumentError(message))
@@ -328,12 +324,6 @@ function Client.decode_request(
     )
     _preflight(command)
     return command
-end
-function Client.decode_request(
-    profile::CalibrationActionProfile, input::Union{Pod,AbstractVector{UInt8}}
-)
-    header, payload = Envelope.decode_request(input)
-    return header, Client.decode_request(profile, header, payload)
 end
 function _exposure(e::Exposure)
     _check(

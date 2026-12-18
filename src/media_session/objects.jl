@@ -1026,78 +1026,13 @@ function remove_links!(runtime, job)
     return nothing
 end
 
-function _session_controlled(declaration, role)
-    ownership = get(declaration, "ownership", "runner")
-    ownership in ("runner", "external") || throw(ArgumentError("invalid node ownership"))
-    grant = get(declaration, "run-control", nothing)
-    if ownership != "external"
-        grant === nothing || throw(ArgumentError("runner-owned node has an external grant"))
-        return true
-    end
-    if role == "graphs"
-        grant in ("session", "application") ||
-            throw(ArgumentError("external graph needs explicit run-control grant"))
-        return grant == "session"
-    end
-    grant === nothing ||
-        grant == "application" ||
-        throw(ArgumentError("external source or sink remains application-controlled"))
-    return false
-end
 function discover_graphs!(runtime, job)
-    spec = runtime.configuration["session"]
-    declared, required, membership = Dict{String,Bool}(),
-    Set{String}(),
-    Dict{String,String}()
-    has_graph = false
-    for role in ("sources", "graphs", "sinks"), declaration in get(spec, role, [])
-        name = String(declaration["node.name"])
-        haskey(declared, name) && throw(ArgumentError("duplicate declared node"))
-        controlled = _session_controlled(declaration, role)
-        declared[name] = controlled
-        if role == "graphs" && controlled
-            has_graph = true
-            push!(required, name)
-            if get(declaration, "factory", nothing) != "api.ndarray.latest-hold"
-                runtime.graphs[name] = node!(
-                    runtime, job, name, runtime.configuration["node.pids"][name]
-                )
-            end
-        elseif role == "sinks" && get(declaration, "ownership", "runner") != "external"
-            push!(required, name)
+    for group in execution_groups(runtime)
+        for name in group.processing
+            pid = runtime.configuration["node.pids"][name]
+            runtime.graphs[name] = node!(runtime, job, name, pid)
         end
-    end
-    groups = get(spec, "execution-groups", [])
-    has_graph == !isempty(groups) ||
-        throw(ArgumentError("execution groups and controlled graphs differ"))
-    for declaration in groups
-        name = String(declaration["name"])
-        !isempty(name) && !occursin('\0', name) && !haskey(runtime.groups, name) ||
-            throw(ArgumentError("invalid or duplicate execution group"))
-        members = String.(declaration["nodes"])
-        isempty(members) && throw(ArgumentError("execution group has no members"))
-        for member in members
-            get(declared, member, false) && !haskey(membership, member) || throw(
-                ArgumentError("unknown, duplicate or application-controlled group member"),
-            )
-            membership[member] = name
-        end
-        nodes = filter(member -> haskey(runtime.graphs, member), members)
-        isempty(nodes) && throw(ArgumentError("group has no controlled processing graph"))
-        runtime.groups[name] = Group(nodes, members, false)
-    end
-    has_graph &&
-        !all(name -> haskey(membership, name), required) &&
-        throw(ArgumentError("eligible graph or sink has no execution group"))
-    for link in runtime.declared_links
-        output, input = link.output.node, link.input.node
-        from, to = get(membership, output, nothing), get(membership, input, nothing)
-        from === nothing ||
-            to === nothing ||
-            from == to ||
-            throw(ArgumentError("Link crosses execution groups"))
-        link.passive == (from === nothing && to !== nothing) ||
-            throw(ArgumentError("invalid execution-group passive boundary"))
+        runtime.groups[group.name] = Group(group.processing, group.members, false)
     end
     return nothing
 end

@@ -10,6 +10,7 @@ import Clocks
 import ..Common
 import ..DeploymentConfiguration
 import ..SystemdOwners
+import ..SystemdOwners: runtime_directory
 import ..SessionClient
 import ..SessionCodec
 import ..AcquisitionLifecycleClient
@@ -31,7 +32,21 @@ const S = SystemdOwners
 const Session = SessionClient
 const Acquisition = AcquisitionLifecycleClient
 const AcquisitionCodec = AcquisitionLifecycleCodec
-const UNIT = r"^pipewireao-session@([a-z0-9][a-z0-9-]{0,39})\.service$"
+
+shutdown_completed(reply) = false
+function shutdown_completed(reply::SessionCodec.Completion)
+    return reply.header.result == 0 &&
+           reply.error === nothing &&
+           reply.lifecycle == SessionCodec.Runner.Offline &&
+           reply.result !== nothing &&
+           reply.result.details.shutdown === true
+end
+
+function confirm_shutdown(reply)
+    shutdown_completed(reply) ||
+        throw(ArgumentError("native Quit did not complete Offline"))
+    return nothing
+end
 
 """
     Handle(unit, runtime_root, invocation, main_pid, start_ticks, cgroup,
@@ -85,14 +100,7 @@ function checked(
     return result
 end
 
-function _user_runtime()
-    user_runtime = get(ENV, "XDG_RUNTIME_DIR", "")
-    isabspath(user_runtime) && isdir(user_runtime) ||
-        throw(ArgumentError("XDG_RUNTIME_DIR must identify the user manager runtime"))
-    return user_runtime
-end
-
-_unit_link(unit) = joinpath(_user_runtime(), "systemd", "user", unit)
+_unit_link(unit) = joinpath(S.user_runtime(), "systemd", "user", unit)
 
 function _owned_link(unit, unit_file)
     link = _unit_link(unit)
@@ -113,7 +121,7 @@ function _unlink_owned_link!(
 end
 
 function _stage_support_units(unit_file)
-    instance = only(match(UNIT, basename(unit_file)).captures)
+    instance = S.session_instance(basename(unit_file))
     local_units = Pair{String,String}[]
     for line in eachline(unit_file)
         startswith(line, "Wants=") || continue
@@ -144,23 +152,10 @@ end
 function _unit_has_jobs(
     unit, deadline; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock()
 )
-    result = checked(
-        [
-            "systemctl",
-            "--user",
-            "list-jobs",
-            "--all",
-            "--plain",
-            "--no-legend",
-            "--no-pager",
-        ],
-        deadline;
-        clock,
-    )
-    any(split(result.stdout, '\n'; keepempty = false)) do line
-        fields = split(strip(line))
-        length(fields) >= 3 && fields[2] == unit
+    jobs = S.query_jobs() do argv
+        checked(argv, deadline; clock).stdout
     end
+    return any(job -> job.unit == unit, jobs)
 end
 
 function _unrun_fields(values, root)
@@ -235,12 +230,6 @@ function _assert_installed_instance!(
     return nothing
 end
 
-function runtime_directory(unit::AbstractString)
-    matched = match(UNIT, unit)
-    matched === nothing && throw(ArgumentError("invalid RTC session unit name"))
-    return joinpath(_user_runtime(), "pipewireao-session-" * matched.captures[1])
-end
-
 function _identity(
     unit,
     runtime_root;
@@ -252,7 +241,7 @@ function _identity(
     )
     values["LoadState"] == "loaded" &&
     values["ActiveState"] == "active" &&
-    PipeWireAORTC.SessionLaunch.session_lifetime_valid(values; allow_exec = true) ||
+    PipeWireAORTC.SessionLaunch.session_lifetime_valid(values) ||
         throw(ArgumentError("RTC session unit is not active with the installed policy"))
     invocation = S.valid_invocation(values["InvocationID"])
     pid = tryparse(Int, values["MainPID"])
@@ -549,25 +538,29 @@ function _reconcile_failed_start!(
 end
 
 """
-    start!(package, base; prefix="/opt/pipewireao", clock=Clocks.SystemNanoClock(), deadline=nothing)
+    start!(package, base; prefix="/opt/pipewireao", instance=nothing, clock=Clocks.SystemNanoClock(), deadline=nothing)
 
 Install a fresh sealed package and start one unique instance. Never retry a
 start whose outcome is uncertain; stop that exact reserved name on failure.
 The default deadline includes the deployment's startup timeout and time for
 installation and verification. An explicit deadline bounds the entire operation.
+Supply `instance` for an independent core pinned to `pipewireao-session@INSTANCE.service`.
+The unit must still be unused.
 """
 function start!(
     package::AbstractString,
     base::AbstractString;
+    instance::Union{Nothing,AbstractString} = nothing,
     prefix::AbstractString = "/opt/pipewireao",
     site_runtime = nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline = nothing,
 )
+    suffix = isnothing(instance) ? first(replace(string(uuid4()), "-" => ""), 12) : instance
+    unit = "pipewireao-session@" * suffix * ".service"
+    S.session_instance(unit)
     source = realpath(package)
-    spec = DeploymentConfiguration.profile(joinpath(source, "deployment.conf"), prefix)
-    haskey(spec, "session-runtime") && haskey(spec, "node-owners") ||
-        throw(ArgumentError("calibration package has no RTC session contract"))
+    spec = DeploymentConfiguration.session_profile(source, prefix)
     startup_ms = DeploymentConfiguration.startup_timeout_ms(spec)
     environment = DeploymentConfiguration.application_environment(spec, source)
     owners = filter(!DeploymentConfiguration.uses_external_stream, spec["owners"])
@@ -619,8 +612,6 @@ function start!(
         clock,
         limit = install_seconds,
     )
-    suffix = first(replace(string(uuid4()), "-" => ""), 12)
-    unit = "pipewireao-session@" * suffix * ".service"
     root = runtime_directory(unit)
     _assert_fresh_instance!(unit, root, deadline; clock)
     unit_file = joinpath(installed, "systemd", unit)
@@ -712,7 +703,7 @@ function attach(
     deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(8_000_000_000)),
 )
     deadline = S.deadline_ns(deadline)
-    if occursin(UNIT, path)
+    if occursin(S.SESSION_UNIT, path)
         handle = _identity(path, runtime_directory(path); deadline, clock)
         _ledger(handle)
         return handle
@@ -1025,7 +1016,7 @@ function _verify_direct_unit_exit(handle, values)
 end
 
 function _direct_scoped_units(handle, record)
-    instance = only(match(UNIT, handle.unit).captures)
+    instance = S.session_instance(handle.unit)
     services = record["scoped_services"]
     all(services) do unit
         unit isa AbstractString &&
@@ -1193,7 +1184,7 @@ function stop!(
                 _control_reply(
                     handle, SessionCodec.RunnerCommand(:quit), quit_deadline; clock
                 ) do _, reply
-                    PipeWireAORTC.SessionCLI.confirm_shutdown(reply)
+                    confirm_shutdown(reply)
                 end
                 nothing
             catch error
@@ -1253,7 +1244,7 @@ function final_record(path::AbstractString; invocation = nothing, unit = nothing
         invocation === nothing ||
             (invocation isa AbstractString && S.valid_invocation(invocation) == id) ||
             throw(ArgumentError("requested invocation differs from the session receipt"))
-        matched = match(UNIT, unit)
+        matched = match(S.SESSION_UNIT, unit)
         matched === nothing && throw(ArgumentError("session receipt has an invalid unit"))
         root = String(receipt["runtime_root"])
         isabspath(root) && basename(root) == "pipewireao-session-" * matched.captures[1] ||

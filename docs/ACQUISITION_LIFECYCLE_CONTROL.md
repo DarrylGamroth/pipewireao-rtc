@@ -85,22 +85,12 @@ bit and `typemax(UInt64)`. The Long encoding is a bit reinterpretation; signed
 comparisons on the resulting values would change their meaning.
 
 Calibration phases are `initial`, `held`, `adopted`, `settled`, `collected`,
-`restoring`, `restored`, `released`, `fault`. They match the phase assignments in
-`deployment/hil/calibration_server.jl`. The same server backs the HEART
-calibration owner. Its `calibration_report` separately carries running,
-completed, cursor, hold and restoration fields.
+`restoring`, `restored`, `released`, `fault`.
 
 Correction phases are `initial`, `startup_run`, `correcting`, `restore_run`,
-`restored`, `fault`. The first three active phase names come from
-`HeartCorrectionPhases.PHASES`, which ends at `restore_run`. `restored` is a
-derived lifecycle label for the completed retained window after the restore
-run has drained; it is **not** an existing `PhaseStore.current` value. `fault`
-is likewise a lifecycle failure label, not a telemetry file phase. Current
-`heart_correction_owner.jl` records the active telemetry phase in
-`session.service.phases.current`, the finite window in `owner.window`, and
-completion in `owner.retained` / `state.completed`. An integrating owner must
-derive the snapshot at its serialized effect boundary and must not mutate the
-telemetry phase store to manufacture these labels.
+`restored` and `fault`. Publish `restored` only after the restore run has drained.
+Derive the snapshot at the serialized effect boundary. Keep telemetry phase
+values separate from lifecycle completion and fault labels.
 
 The complete scientific JSON reports remain saved artifacts. The lifecycle
 snapshot supplies bounded live status and does not replace their detailed

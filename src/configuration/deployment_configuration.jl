@@ -24,7 +24,6 @@ export DeploymentError,
     valid_cpu_list,
     uses_bootstrap_protocol,
     bootstrap_instance_key,
-    uses_heart_protocol,
     uses_source_control_protocol,
     uses_acquisition_protocol,
     validate_acquisition_arguments,
@@ -191,9 +190,20 @@ function validate_session_links(session, links = session_links(session))
     return links
 end
 
-# Mirror native session policy before owners are launched. Ownership and a
-# processing graph's run-control grant are separate declarations (RTC-DEV-016).
+# A declaration contains no live node identity. Each activation resolves its
+# own processing nodes, while fences cover every member, including sinks.
+struct ExecutionGroup
+    name::String
+    members::Vector{String}
+    processing::Vector{String}
+end
+
 function validate_execution_groups(session, links = session_links(session))
+    execution_groups(session, links)
+    return nothing
+end
+
+function execution_groups(session, links = session_links(session))
     controlled = Dict{String,Bool}()
     required = Set{String}()
     processing = Set{String}()
@@ -205,7 +215,7 @@ function validate_execution_groups(session, links = session_links(session))
     groups = get(session, "execution-groups", Any[])
     names = Set{String}()
     membership = Dict{String,String}()
-    validate_execution_group_memberships!(
+    plan = validate_execution_group_memberships!(
         names, membership, groups, graphs, processing, controlled
     )
     if !isempty(graphs)
@@ -230,7 +240,7 @@ function validate_execution_groups(session, links = session_links(session))
             "invalid execution-group passive boundary: $output → $input (passive must be $boundary)",
         )
     end
-    return nothing
+    return plan
 end
 
 """
@@ -295,14 +305,6 @@ Return the uppercase bootstrap instance binding name for an owner role.
 """
 bootstrap_instance_key(role::AbstractString) =
     "BOOTSTRAP_INSTANCE_" * replace(uppercase(role), "-" => "_")
-
-"""
-    uses_heart_protocol(owner)
-
-Return whether a declaration selects the existing HEART wrapper control protocol.
-"""
-uses_heart_protocol(owner) =
-    get(owner, "control-protocol", nothing) == "pipewireao.rtc.heart/1"
 
 """
     uses_source_control_protocol(owner)
@@ -867,6 +869,25 @@ function profile(path::AbstractString, prefix::AbstractString)
     return result
 end
 
+# Both installation and activation require the complete session contract.
+session_profile(package::AbstractString, prefix::AbstractString) =
+    session_profile(profile(joinpath(package, "deployment.conf"), prefix))
+
+function session_profile(spec)
+    haskey(spec, "node-owners") ||
+        fail("RTC session requires exact node-owners in deployment.conf")
+    haskey(spec, "session-runtime") ||
+        fail("RTC session requires a packaged Julia RTC launcher")
+    spec["cpu-latency-us"] === nothing ||
+        fail("RTC session cannot retain a CPU DMA latency lease")
+    source = get(spec, "source-owner", nothing)
+    source isa String && count(owner -> owner["role"] == source, spec["owners"]) == 1 ||
+        fail("RTC session requires a declared source owner")
+    all(cpu -> cpu isa Int && cpu >= 2, spec["placement"]["session"]["cpus"]) ||
+        fail("RTC CPU placement must exclude CPU 0 and 1")
+    return spec
+end
+
 # Shared structural, asset and ownership checks. This does not qualify a
 # dependency environment; installation always goes through profile above.
 validate_application(value, path, prefix) =
@@ -1096,8 +1117,8 @@ function selected_julia_executable(path::AbstractString)
     end
     fields = split(strip(probe.stdout), '\n')
     version = tryparse(VersionNumber, first(fields))
-    probe.returncode == 0 && version !== nothing && v"1.12" <= version < v"2" ||
-        fail("selected Julia executable must run Julia >= 1.12 and < 2: $path")
+    probe.returncode == 0 && version !== nothing && v"1.13" <= version < v"2" ||
+        fail("selected Julia executable must run Julia >= 1.13 and < 2: $path")
     length(fields) == 2 &&
     isabspath(fields[2]) &&
     isfile(fields[2]) &&
@@ -1454,12 +1475,12 @@ function validate_external_owner!(owner::AbstractDict, source_role, auxiliary, r
         push!(roles, role)
         return nothing
     end
-    ordinary = !uses_heart_protocol(owner) && !uses_acquisition_protocol(owner)
+    acquisition = uses_acquisition_protocol(owner)
     require(
-        !ordinary || uses_bootstrap_protocol(owner),
+        acquisition || uses_bootstrap_protocol(owner),
         "ordinary owner requires native bootstrap; regenerate the deployment from its sealed artifacts",
     )
-    fields = if !ordinary
+    fields = if acquisition
         Set(["role", "argv", "environment", "control-protocol", "control-node"])
     else
         Set(["role", "argv", "environment", "bootstrap-protocol", "bootstrap-node"])
@@ -1475,7 +1496,7 @@ function validate_external_owner!(owner::AbstractDict, source_role, auxiliary, r
             "native bootstrap requires a bounded exact node name",
         )
     end
-    if uses_acquisition_protocol(owner)
+    if acquisition
         push!(fields, "instrument")
         require(
             get(owner, "role", nothing) == source_role,
@@ -1491,16 +1512,6 @@ function validate_external_owner!(owner::AbstractDict, source_role, auxiliary, r
             "native acquisition requires a bounded exact node name",
         )
     end
-    if uses_heart_protocol(owner)
-        require(
-            get(owner, "role", nothing) == "heart",
-            "native HEART profile requires the heart role",
-        )
-        node = get(owner, "control-node", nothing)
-        require(
-            valid_owner_node_name(node), "native HEART requires a bounded exact node name"
-        )
-    end
     if source_role !== nothing && (
         get(owner, "role", nothing) == source_role ||
         get(owner, "role", nothing) in auxiliary
@@ -1512,10 +1523,10 @@ function validate_external_owner!(owner::AbstractDict, source_role, auxiliary, r
             )
         end
         require(
-            uses_acquisition_protocol(owner) || uses_source_control_protocol(owner),
+            acquisition || uses_source_control_protocol(owner),
             "source owner requires a native source control profile",
         )
-        uses_acquisition_protocol(owner) ||
+        acquisition ||
             union!(fields, ["control-protocol", "control-node"])
         if uses_source_control_protocol(owner)
             node = get(owner, "control-node", nothing)
@@ -1530,10 +1541,6 @@ function validate_external_owner!(owner::AbstractDict, source_role, auxiliary, r
         "external owner fields do not match the deployment contract",
     )
     role = owner["role"]
-    require(
-        role != "heart" || uses_heart_protocol(owner),
-        "HEART owner requires the native control profile",
-    )
     validate_external_owner_role(role, roles)
     push!(roles, role)
     argv = owner["argv"]
@@ -1567,21 +1574,13 @@ function validate_primed_controls(value::AbstractVector)
     return nothing
 end
 
-validate_session_node!(controlled, required, processing, graphs, entry, role) =
-    fail("session $role entry must be a mapping")
-function validate_session_node!(
-    controlled, required, processing, graphs, entry::AbstractDict, role
-)
-    name = get(entry, "node.name", nothing)
-    validate_session_node_name(name, controlled)
-    if haskey(entry, "primed-controls")
-        require(role == "graphs", "primed-controls is only valid for graphs")
-        validate_primed_controls(entry["primed-controls"])
-    end
-    ownership = get(entry, "ownership", nothing)
+# Ownership and the run-control grant are independent (RTC-DEV-016).
+function session_controlled(entry, role)
+    name = entry["node.name"]
+    ownership = get(entry, "ownership", "runner")
     grant = get(entry, "run-control", nothing)
-    require(ownership in (nothing, "runner", "external"), "invalid node ownership: $name")
-    managed = if ownership != "external"
+    require(ownership in ("runner", "external"), "invalid node ownership: $name")
+    return if ownership != "external"
         require(grant === nothing, "runner-owned node has an external run-control grant: $name")
         true
     elseif role == "graphs"
@@ -1597,13 +1596,32 @@ function validate_session_node!(
         )
         false
     end
+end
+
+has_managed_graphs(session) =
+    any(graph -> session_controlled(graph, "graphs"), get(session, "graphs", ()))
+
+const MANAGER_UNIT_KEY = "pipewireao.rtc.manager.unit"
+
+validate_session_node!(controlled, required, processing, graphs, entry, role) =
+    fail("session $role entry must be a mapping")
+function validate_session_node!(
+    controlled, required, processing, graphs, entry::AbstractDict, role
+)
+    name = get(entry, "node.name", nothing)
+    validate_session_node_name(name, controlled)
+    if haskey(entry, "primed-controls")
+        require(role == "graphs", "primed-controls is only valid for graphs")
+        validate_primed_controls(entry["primed-controls"])
+    end
+    managed = session_controlled(entry, role)
     controlled[name] = managed
     if role == "graphs" && managed
         push!(graphs, name)
         push!(required, name)
         get(entry, "factory", nothing) == "api.ndarray.latest-hold" ||
             push!(processing, name)
-    elseif role == "sinks" && ownership != "external"
+    elseif role == "sinks" && managed
         push!(required, name)
     end
     return nothing
@@ -1619,10 +1637,10 @@ function validate_execution_group_memberships!(
         !isempty(graphs) == !isempty(groups),
         "execution groups require session-controlled graphs and vice versa",
     )
-    for group in groups
-        validate_execution_group!(names, membership, group, processing, controlled)
-    end
-    return nothing
+    return ExecutionGroup[
+        validate_execution_group!(names, membership, group, processing, controlled) for
+        group in groups
+    ]
 end
 validate_execution_group!(names, membership, group, processing, controlled) =
     fail("execution group must be a mapping")
@@ -1642,11 +1660,13 @@ function validate_execution_group!(
         )
         membership[node] = name
     end
+    members = String[node for node in nodes]
+    active = filter(in(processing), members)
     require(
-        any(node -> node in processing, nodes),
+        !isempty(active),
         "execution group contains no session-controlled processing graph: $name",
     )
-    return nothing
+    return ExecutionGroup(name, members, active)
 end
 
 required_thread_cpu_set(cpus::AbstractVector) = Placement.cpu_set(cpus)
@@ -1660,8 +1680,8 @@ function validate_deployment_artifacts(artifacts::AbstractDict, path)
     for (name, entry) in artifacts
         relative_asset(package, name)
         require(
-            entry === nothing || entry isa String && occursin(r"^[0-9a-f]{64}$", entry),
-            "invalid deployment artifact entry: $name",
+            entry === nothing,
+            "deployment inventory values must be null: $name",
         )
         require(
             verified === nothing || name in verified,

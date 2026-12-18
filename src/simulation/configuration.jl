@@ -1,8 +1,6 @@
 """Read authored simulation and calibration assets from existing instrument bundles."""
 module AOSOwner
 
-import ..Schemas
-
 import TOML
 import UUIDs
 
@@ -21,21 +19,9 @@ public text,
     verify_external_pupil_declaration,
     verify_pupil_source_declaration
 
-public configuration, requires_proper, load_instrument, plant_settings, plant_declaration
+public configuration, requires_proper, load_instrument, plant_settings
 
 const MAX_RETAINED_BYTES = 512 * 1024 * 1024
-const ELEMENT_TYPES = Dict(string(T) => T for T in Artifacts.TARGET_TYPES)
-
-struct FITSBinding{T}
-    binding::Symbol
-    source::Artifacts.FITSArtifact
-    element_type::Type{T}
-    shape::Tuple{Vararg{Int}}
-    function FITSBinding(binding, source, element_type, shape)
-        T = convert(DataType, element_type)
-        return new{T}(binding, source, T, shape)
-    end
-end
 
 """Require a nonempty configuration string without NUL bytes, at most 16 KiB."""
 text(value, label) = throw(ArgumentError("$label must be a nonempty string"))
@@ -54,6 +40,16 @@ function integer(value::Integer, label, lower, upper)
     return Int(value)
 end
 
+
+# All simulation modes and feedback profiles use the same device ordinals.
+function backend_device(document)
+    backend = text(document["backend"], "backend")
+    backend in ("cpu", "cuda", "amdgpu") ||
+        throw(ArgumentError("simulation backend must be cpu, cuda or amdgpu"))
+    device = integer(document["device"], "device", backend == "amdgpu" ? 1 : 0,
+                     backend == "cpu" ? 0 : typemax(Int32))
+    return Symbol(backend), device
+end
 
 pacing_period(value, rate) =
     throw(ArgumentError("pacing_rate_hz must be finite between zero and the model rate"))
@@ -125,55 +121,6 @@ end
 seal_plant_setting(value, remaining, depth) =
     throw(ArgumentError("plant settings must contain finite basic JSON values"))
 
-"""
-    plant_declaration(value; directory=nothing)
-
-Validate a dictionary containing exactly `package` and `settings`, and return
-`(package, settings)` with settings sealed as nested named tuples and tuples.
-If `directory` is supplied, resolve mirror-description and influence-function
-paths as contained assets relative to it. This loads no scientific packages.
-"""
-plant_declaration(value; directory = nothing) =
-    throw(ArgumentError("plant requires exactly package and settings"))
-function plant_declaration(value::AbstractDict; directory = nothing)
-    Set(keys(value)) == Set(("package", "settings")) ||
-        throw(ArgumentError("plant requires exactly package and settings"))
-    package = identifier(value["package"], "plant package")
-    settings = plant_settings_object(value["settings"])
-    if directory !== nothing && haskey(settings, :mirror_description)
-        settings = merge(
-            settings,
-            (;
-                mirror_description = DeploymentConfiguration.relative_asset(
-                    directory, settings.mirror_description
-                )
-            ),
-        )
-    end
-    if directory !== nothing &&
-        haskey(settings, :influence_functions) &&
-        hasproperty(settings.influence_functions, :path)
-        influences = settings.influence_functions
-        settings = merge(
-            settings,
-            (;
-                influence_functions = merge(
-                    influences,
-                    (;
-                        path = DeploymentConfiguration.relative_asset(
-                            directory, influences.path
-                        )
-                    ),
-                )
-            ),
-        )
-    end
-    return (; package, settings)
-end
-
-plant_settings_object(value::AbstractDict) = plant_settings(value)
-plant_settings_object(value) = throw(ArgumentError("plant settings must be an object"))
-
 # Version 3 can use the public HIL named-command boundary. All maps are
 # sealed in the input declaration order before they reach execution ownership.
 command_inputs(value::AbstractString) = identifier(value, "command_input")
@@ -197,11 +144,6 @@ function command_values(validate, value::AbstractDict, names::Tuple, label)
 end
 command_values(validate, value, names::Tuple, label) =
     throw(ArgumentError("$label must name every command input exactly once"))
-validate_command_inputs(version, ::Symbol) = nothing
-function validate_command_inputs(version, ::Tuple)
-    version == 3 || throw(ArgumentError("named command inputs require version 3"))
-    return nothing
-end
 
 command_count(value, label) =
     integer(value, label, 1, Artifacts.MAX_IMAGE_BYTES ÷ sizeof(Float32))
@@ -249,107 +191,42 @@ function configuration(path, document::AbstractDict)
     version = integer(get(document, "version", nothing), "version", 1, 6)
     version in (4, 6) && return external_pupil_configuration(path, document)
     version == 5 && return pupil_source_configuration(path, document)
-    shared_fields = (
-        "version",
-        "command_input",
-        "frame_output",
-        "command_count",
-        "frame_shape",
-        "rate",
-        "exposure_ns",
-        "pacing_rate_hz",
-        "backend",
-        "device",
-        "command_node",
-        "frame_schema",
-        "command_schema",
-        "command_scale",
-        "total_exchanges",
-        "optical_observation",
-        "detector_observation",
-        "command_observation",
-        "applied_command_observation",
-        "calibration_identity",
-        "instrument",
-        "rtc_configuration",
-        "prescription_identity",
-        "reference_clock",
+    version == 3 || throw(ArgumentError("unsupported simulation configuration version $version"))
+    required = (
+        "version", "command_input", "frame_output", "command_count", "frame_shape",
+        "rate", "exposure_ns", "pacing_rate_hz", "backend", "device", "plant",
+        "frame_encoding", "frame_schema", "command_schema", "command_scale",
+        "instrument", "calibration_identity", "rtc_configuration", "prescription_identity",
     )
-    shared_required = (
-        "version",
-        "command_input",
-        "frame_output",
-        "command_count",
-        "frame_shape",
-        "rate",
-        "exposure_ns",
-        "pacing_rate_hz",
-        "backend",
-        "device",
-    )
-    route_fields = version == 1 ? ("graph", "artifacts") : ("plant", "frame_encoding")
-    fields =
-        version == 3 ? (shared_fields..., route_fields..., "pupil_output") :
-        (shared_fields..., route_fields...)
-    required =
-        version == 1 ? (shared_required..., route_fields...) :
-        (
-            shared_required...,
-            route_fields...,
-            "frame_schema",
-            "command_schema",
-            "command_scale",
-        )
-    version == 3 && (
-        required = (
-            required...,
-            "instrument",
-            "calibration_identity",
-            "rtc_configuration",
-            "prescription_identity",
-        )
-    )
-    all(key -> key in fields, keys(document)) &&
-    all(key -> haskey(document, key), required) ||
-        throw(ArgumentError("invalid AOS configuration fields"))
+    fields = (required..., "command_node", "total_exchanges", "optical_observation",
+              "detector_observation", "command_observation", "applied_command_observation",
+              "reference_clock", "pupil_output")
+    InstrumentConfiguration.fields(document, fields, required, "simulation configuration")
     config_path = abspath(path)
-    graph =
-        version == 1 ?
-        abspath(joinpath(dirname(config_path), text(document["graph"], "graph"))) : nothing
-    graph === nothing ||
-        isfile(graph) ||
-        throw(ArgumentError("AOS graph does not exist: $graph"))
-    plant = if version == 3
-        entry = document["plant"]
-        InstrumentConfiguration.fields(
-            entry,
-            ("definition", "settings", "graph"),
-            ("definition", "settings"),
-            "declarative plant",
-        )
-        definition = DeploymentConfiguration.relative_asset(
-            dirname(config_path), entry["definition"]
-        )
-        declaration = InstrumentConfiguration.load_simulation(
-            definition; validate_optics = false
-        )
-        configured = InstrumentConfiguration.settings(declaration, entry["settings"])
-        selected = InstrumentConfiguration.selected_graph(
-            declaration, get(entry, "graph", "production")
-        )
-        selected == "calibration" && throw(
-            ArgumentError(
-                "the numerical calibration graph cannot be selected as a live simulator graph",
-            ),
-        )
-        (; definition, graph = selected, settings = plant_settings(configured))
-    elseif version == 2
-        plant_declaration(document["plant"]; directory = dirname(config_path))
-    else
-        nothing
-    end
+    entry = document["plant"]
+    InstrumentConfiguration.fields(
+        entry,
+        ("definition", "settings", "graph"),
+        ("definition", "settings"),
+        "declarative plant",
+    )
+    definition = DeploymentConfiguration.relative_asset(
+        dirname(config_path), entry["definition"]
+    )
+    declaration = InstrumentConfiguration.load_simulation(
+        definition; validate_optics = false
+    )
+    configured = InstrumentConfiguration.settings(declaration, entry["settings"])
+    selected = InstrumentConfiguration.selected_graph(
+        declaration, get(entry, "graph", "production")
+    )
+    selected == "calibration" && throw(
+        ArgumentError(
+            "the numerical calibration graph cannot be selected as a live simulator graph",
+        ),
+    )
+    plant = (; definition, graph = selected, settings = plant_settings(configured))
     command_input = command_inputs(document["command_input"])
-    validate_command_inputs(version, command_input)
     frame_output = identifier(document["frame_output"], "frame_output")
     command_count = command_values(
         AOSOwner.command_count, document["command_count"], command_input, "command_count"
@@ -364,14 +241,7 @@ function configuration(path, document::AbstractDict)
     exposure_ns = UInt64(integer(document["exposure_ns"], "exposure_ns", 1, period_ns))
     pacing_rate_hz = document["pacing_rate_hz"]
     pacing_period_ns = pacing_period(pacing_rate_hz, rate)
-    backend = Symbol(text(document["backend"], "backend"))
-    backend in (:cpu, :cuda, :amdgpu) ||
-        throw(ArgumentError("AOS backend must be cpu, cuda or amdgpu"))
-    device = integer(document["device"], "device", 0, typemax(Int32))
-    backend == :cpu && device != 0 && throw(ArgumentError("CPU backend requires device 0"))
-    backend == :amdgpu &&
-        device == 0 &&
-        throw(ArgumentError("AMDGPU device identifiers start at 1"))
+    backend, device = backend_device(document)
     command_node = command_values(
         node_name,
         get(document, "command_node", "simulator-command"),
@@ -380,24 +250,12 @@ function configuration(path, document::AbstractDict)
     )
     length(unique(command_items(command_node))) == length(command_items(command_node)) ||
         throw(ArgumentError("command node names must be distinct"))
-    frame_encoding =
-        version == 1 ? :uint16 : Symbol(text(document["frame_encoding"], "frame_encoding"))
+    frame_encoding = Symbol(text(document["frame_encoding"], "frame_encoding"))
     frame_encoding === :uint16 || throw(ArgumentError("AOS frame_encoding must be uint16"))
-    frame_schema = text(
-        get(document, "frame_schema", Schemas.identifier("raw_detector_pixels")),
-        "frame_schema",
-    )
-    command_schema = command_values(
-        text,
-        get(document, "command_schema", Schemas.identifier("demanded_pdm_command")),
-        command_input,
-        "command_schema",
-    )
+    frame_schema = text(document["frame_schema"], "frame_schema")
+    command_schema = command_values(text, document["command_schema"], command_input, "command_schema")
     command_scale = command_values(
-        AOSOwner.command_scale,
-        get(document, "command_scale", 1.0f-6),
-        command_input,
-        "command_scale",
+        AOSOwner.command_scale, document["command_scale"], command_input, "command_scale"
     )
     total = get(document, "total_exchanges", nothing)
     total_exchanges =
@@ -408,13 +266,8 @@ function configuration(path, document::AbstractDict)
     )
     pupil_output = boolean(get(document, "pupil_output", false), "pupil_output")
     if pupil_output
-        declaration = InstrumentConfiguration.load_simulation(
-            plant.definition; validate_optics = false
-        )
         InstrumentConfiguration.pupil_output(
-            declaration,
-            InstrumentConfiguration.settings(declaration, plant.settings);
-            simulation_graph = plant.graph,
+            declaration, configured; simulation_graph = selected,
         ) === nothing &&
             throw(ArgumentError("pupil_output requires a declared scientific pupil output"))
     end
@@ -427,70 +280,13 @@ function configuration(path, document::AbstractDict)
     applied_command_observation = boolean(
         get(document, "applied_command_observation", false), "applied_command_observation"
     )
-    calibration_identity =
-        haskey(document, "calibration_identity") ?
-        text(document["calibration_identity"], "calibration_identity") : nothing
-    instrument =
-        haskey(document, "instrument") ?
-        DeploymentConfiguration.relative_asset(
-            dirname(config_path), document["instrument"]
-        ) : nothing
-    instrument === nothing ||
-        version in (2, 3) && calibration_identity !== nothing ||
-        throw(
-            ArgumentError(
-                "instrument definition requires an instrument plant and calibration identity",
-            ),
-        )
-    rtc_configuration =
-        version == 3 ?
-        DeploymentConfiguration.relative_asset(
-            dirname(config_path), document["rtc_configuration"]
-        ) : nothing
-    prescription_identity =
-        version == 3 ? text(document["prescription_identity"], "prescription identity") :
-        nothing
-    mirror_description =
-        plant === nothing ? nothing : get(plant.settings, :mirror_description, nothing)
-    if version == 3
-        declaration = InstrumentConfiguration.load_simulation(
-            plant.definition; validate_optics = false
-        )
-        mirror_description = AOSOwner.mirror_description(declaration, command_input)
-    end
-    entries = version == 1 ? document["artifacts"] : ()
-    entries = artifact_entries(entries)
-    artifacts = FITSBinding[]
-    names = Set(command_names(command_input))
-    total_bytes = sum(command_items(command_count)) * sizeof(Float32)
-    for entry in entries
-        entry = artifact_entry(entry)
-        binding = identifier(get(entry, "binding", nothing), "artifact binding")
-        binding in names &&
-            throw(ArgumentError("duplicate or command FITS binding $binding"))
-        push!(names, binding)
-        T = get(ELEMENT_TYPES, get(entry, "type", nothing), nothing)
-        T === nothing && throw(ArgumentError("unsupported AOS FITS type"))
-        shape = Artifacts.checked_shape(get(entry, "shape", nothing), sizeof(T))
-        axes = get(entry, "axes", nothing)
-        length(shape) > 1 &&
-            axes === nothing &&
-            throw(ArgumentError("multidimensional FITS bindings require axes"))
-        source = Artifacts.FITSArtifact(
-            joinpath(
-                dirname(abspath(path)), text(get(entry, "path", nothing), "artifact path")
-            );
-            hdu = get(entry, "hdu", 1),
-            axes,
-        )
-        source.axes === nothing ||
-            length(source.axes) == length(shape) ||
-            throw(DimensionMismatch("FITS axes and shape ranks differ"))
-        total_bytes += prod(shape) * sizeof(T)
-        total_bytes <= MAX_RETAINED_BYTES ||
-            throw(ArgumentError("retained AOS bindings exceed 512 MiB"))
-        push!(artifacts, FITSBinding(binding, source, T, shape))
-    end
+    calibration_identity = text(document["calibration_identity"], "calibration_identity")
+    instrument = DeploymentConfiguration.relative_asset(dirname(config_path), document["instrument"])
+    rtc_configuration = DeploymentConfiguration.relative_asset(
+        dirname(config_path), document["rtc_configuration"]
+    )
+    prescription_identity = text(document["prescription_identity"], "prescription identity")
+    mirror_description = AOSOwner.mirror_description(declaration, command_input)
     return (;
         reference_clock = reference_clock_configuration(
             get(document, "reference_clock", nothing)
@@ -498,7 +294,6 @@ function configuration(path, document::AbstractDict)
         version,
         config_path,
         plant,
-        graph,
         command_input,
         frame_output,
         command_count,
@@ -510,7 +305,6 @@ function configuration(path, document::AbstractDict)
         pacing_period_ns,
         backend,
         device,
-        artifacts,
         command_node,
         frame_encoding,
         frame_schema,
@@ -528,33 +322,6 @@ function configuration(path, document::AbstractDict)
         rtc_configuration,
         prescription_identity,
     )
-end
-
-artifact_entries(entries) =
-    throw(ArgumentError("artifacts must be an array of at most 64 entries"))
-artifact_entries(entries::Tuple{}) = entries
-function artifact_entries(entries::AbstractVector)
-    length(entries) <= 64 || return artifact_entries(nothing)
-    return entries
-end
-artifact_entry(entry) = throw(ArgumentError("invalid AOS FITS binding fields"))
-function artifact_entry(entry::AbstractDict)
-    all(key -> key in ("binding", "path", "hdu", "axes", "type", "shape"), keys(entry)) ||
-        return artifact_entry(nothing)
-    return entry
-end
-"Prepare owned logical FITS arrays; preserve their provenance for the science owner."
-function prepare_bindings(entries; check = () -> nothing)
-    prepared = Artifacts.PreparedArtifact[]
-    for entry in entries
-        check()
-        push!(
-            prepared,
-            Artifacts.prepare(entry.source, entry.element_type, entry.shape; check),
-        )
-    end
-    check()
-    return prepared
 end
 
 include("external_pupil_configuration.jl")

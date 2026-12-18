@@ -2,7 +2,7 @@
 
 The snapshot covers the PipeWireAORTC Git repository at local `main@f62e1e1`.
 The server advertised `main@2346963`. Local main contained that commit and
-25 more. The [inventory](branches.tsv) records all 260 named local branches,
+25 more. The [inventory](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261123-rtc-startup-worktrees/branches.tsv) records all 260 named local branches,
 their exact commits and corresponding server tips where present. The two
 detached checkouts appear below. These counts exclude the temporary checkout
 used to write this review. A final check found a **21st worktree and 261st

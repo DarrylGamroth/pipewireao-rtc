@@ -9,6 +9,18 @@ const Snapshot = Codec.Snapshot(
     Codec.Instrument(1), nothing, nothing, false, false, "initial", false, false, nothing
 )
 
+@testset "native readiness follows the requested profile" begin
+    ready = PipeWireAORTC.ControlClient.ready_for_requests
+    actions = PipeWireAORTC.CalibrationActionCodec.PROFILE
+    for profile in (Codec.CALIBRATION_PROFILE, Codec.CORRECTION_PROFILE, actions)
+        @test !ready(profile, Codec.Preparing)
+        @test ready(profile, Codec.Prepared) == (profile !== actions)
+        @test ready(profile, Codec.Connected)
+        @test_throws ErrorException ready(profile, Codec.Fault)
+        @test_throws ErrorException ready(profile, Codec.Stopped)
+    end
+end
+
 function failure_text(f, reply)
     exception = try
         f(reply)
@@ -52,7 +64,9 @@ end
     for phase in (Codec.Prepared, Codec.Connected)
         reply = Codec.Completion(header(; operation = UInt32(1)), phase, Snapshot, "")
         @test AcquisitionLifecycleClient._require_status(reply) === reply
-        @test AcquisitionLifecycleClient._require_ready(reply) === reply
+        for profile in (Codec.CALIBRATION_PROFILE, Codec.CORRECTION_PROFILE)
+            @test AcquisitionLifecycleClient._require_ready(profile, reply) === reply
+        end
     end
     for reply in (
         Codec.Completion(
@@ -75,7 +89,9 @@ end
             header(; operation = UInt32(1)), phase, Snapshot, "readiness changed"
         )
         @test AcquisitionLifecycleClient._require_status(reply) === reply
-        text = failure_text(AcquisitionLifecycleClient._require_ready, reply)
+        text = failure_text(reply) do response
+            AcquisitionLifecycleClient._require_ready(Codec.CALIBRATION_PROFILE, response)
+        end
         @test occursin("acquisition owner changed readiness during discovery", text)
         @test occursin("lifecycle=$phase", text)
         @test occursin("operation=1", text)

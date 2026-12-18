@@ -1,63 +1,12 @@
 using Test
-using FITSIO
-using JSON
 using PipeWireAORTC
 
 const Owner = PipeWireAORTC.AOSOwner
 
-function owner_configuration(directory; backend = "cpu")
-    write(
-        joinpath(directory, "simulation.yaml"), "schema_version: 1\nname: declared_test\n"
-    )
-    return Dict{String,Any}(
-        "version" => 1,
-        "graph" => "simulation.yaml",
-        "command_input" => "pdm_command",
-        "frame_output" => "detector_frame",
-        "command_count" => 3,
-        "frame_shape" => [2, 3],
-        "rate" => 500,
-        "exposure_ns" => 1_896_000,
-        "pacing_rate_hz" => 10,
-        "backend" => backend,
-        "device" => 0,
-        "artifacts" => [
-            Dict{String,Any}(
-                "binding" => "grid",
-                "path" => "grid.fits",
-                "hdu" => 1,
-                "axes" => [2, 1],
-                "type" => "UInt32",
-                "shape" => [3, 2],
-            ),
-        ],
-    )
-end
-
-@testset "AOS FITS binding ownership, order and cancellation" begin
-    mktempdir() do directory
-        path = joinpath(directory, "owner.conf")
-        document = owner_configuration(directory)
-        write(path, JSON.json(document))
-        values = UInt32[1 2 3; 4 5 6]
-        FITS(joinpath(directory, "grid.fits"), "w") do fits
-            write(fits, values)
-        end
-        options = Owner.configuration(path)
-        prepared = Owner.prepare_bindings(options.artifacts)
-        @test only(prepared).data == permutedims(values)
-        @test only(prepared).data isa Matrix{UInt32}
-        @test only(prepared).provenance["axes"] == [2, 1]
-        @test only(prepared).provenance["target_shape"] == [3, 2]
-        @test_throws InterruptException Owner.prepare_bindings(
-            options.artifacts; check = () -> throw(InterruptException())
-        )
-        @test sort(readdir(directory)) == ["grid.fits", "owner.conf", "simulation.yaml"]
-        # Selection is exact, and the square case still requires explicit axes.
-        document["artifacts"][1]["shape"] = [2, 3]
-        write(path, JSON.json(document))
-        @test_throws DimensionMismatch Owner.prepare_bindings(
-            Owner.configuration(path).artifacts
+@testset "retired simulation formats are rejected before asset access" begin
+    for version in (1, 2)
+        @test_throws "unsupported simulation configuration version" Owner.configuration(
+            "missing.conf", Dict("version" => version),
         )
     end
 end

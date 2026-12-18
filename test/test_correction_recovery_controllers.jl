@@ -47,6 +47,7 @@ function respond!(t::CoupledTransport, command::Runner.RunnerCommand{:properties
     elseif haskey(properties, "pipewireao-recovery:release-token")
         return respond!(t.base, command)
     end
+    t.base.last_close = command
     generations = NamedTuple[]
     for (name, value) in properties
         push!(t.base.writes, name => value)
@@ -194,6 +195,8 @@ end
     @test !t.base.closed && t.closed && !t.base.inhibited
     @test t.guarded == (true, false)
     @test operation.coordinator.loop_generation == (4, 11)
+    first_close = something(t.base.last_close).args[3]
+    @test first_close.controllers == ("correction" => 4, "llowfs-correction" => 10)
     @test t.transactions == [
         ["pipewireao-recovery:request-token"],
         ["pipewireao-recovery:release-token"],
@@ -204,6 +207,9 @@ end
     @test t.base.closed && t.closed && !t.base.inhibited
     @test t.guarded == (false, false)
     @test operation.coordinator.loop_generation == (5, 11)
+    second_close = something(t.base.last_close).args[3]
+    @test second_close.controllers == ("correction" => 4, "llowfs-correction" => 11)
+    @test second_close.release_generation == first_close.release_generation
     @test last(t.transactions) == ["correction:closed"]
     @test count(==(["pipewireao-recovery:release-token"]), t.transactions) == 1
 end
@@ -329,17 +335,16 @@ end
     @test snapshot.readbacks isa NTuple{2,CR.ControllerReadback{CR.ControllerReadiness}}
     @test !ismutabletype(typeof(snapshot)) &&
         all(readback -> !ismutabletype(typeof(readback)), snapshot.readbacks)
-    @test snapshot.controller == ("correction", "llowfs-correction")
-    @test CR.controller_names(snapshot) == snapshot.controller
-    @test CR.closed(snapshot) == snapshot.closed == (true, false)
-    @test CR.requested_generation(snapshot) == snapshot.loop_requested == (3, 9)
-    @test CR.active_generation(snapshot) == snapshot.loop_active == (3, 9)
-    @test snapshot.loop_state == (:Closed, :Open)
-    @test snapshot.controller_readiness ==
+    @test CR.controller_names(snapshot) == ("correction", "llowfs-correction")
+    @test CR.closed(snapshot) == (true, false)
+    @test CR.requested_generation(snapshot) == (3, 9)
+    @test CR.active_generation(snapshot) == (3, 9)
+    @test CR.controller_states(snapshot) == (:Closed, :Open)
+    @test CR.controller_readiness(snapshot) ==
         map(readback -> readback.readiness, snapshot.readbacks)
     @test all(
         proof -> proof isa CR.ControllerReadiness && !ismutabletype(typeof(proof)),
-        snapshot.controller_readiness,
+        CR.controller_readiness(snapshot),
     )
     @test all(
         proof ->
@@ -347,7 +352,7 @@ end
             !proof.ready &&
             proof.sequence == 40 &&
             proof.timestamp_ns == 1_000_000_000,
-        snapshot.controller_readiness,
+        CR.controller_readiness(snapshot),
     )
     @test CR.generations_match(snapshot) &&
         !CR.all_open(snapshot) &&
@@ -358,21 +363,12 @@ end
     @test CR.active_before(snapshot, (UInt64(3), UInt64(10)))
     @test CR.active_at_least(snapshot, (UInt64(3), UInt64(8)))
     @test !CR.active_at_most(snapshot, (UInt64(2), UInt64(10)))
-    aliases = (
-        :controller,
-        :closed,
-        :loop_requested,
-        :loop_active,
-        :loop_state,
-        :controller_readiness,
-    )
-    @test all(in(propertynames(snapshot)), aliases)
-    @test all(name -> !(name in fieldnames(typeof(snapshot))), aliases)
+    @test propertynames(snapshot) == fieldnames(typeof(snapshot))
 
     reversed = replace_readbacks(
         snapshot, CR.CoupledControllers{2}(), reverse(snapshot.readbacks)
     )
-    @test reversed.controller == reverse(snapshot.controller)
+    @test CR.controller_names(reversed) == reverse(CR.controller_names(snapshot))
     @test CR.requested_generation(reversed) == reverse(CR.requested_generation(snapshot))
     @test_throws ArgumentError replace_readbacks(
         snapshot, CR.CoupledControllers{1}(), snapshot.readbacks
@@ -411,12 +407,12 @@ end
     singular = native_readback(owner_properties(ScriptedTransport()))
     @test CR.controller_scope(snapshot) isa CR.CoupledControllers{1}
     @test !CR.same_scope(snapshot, singular)
-    @test snapshot.controller == ("correction",)
+    @test CR.controller_names(snapshot) == ("correction",)
     @test CR.requested_generation(snapshot) ==
         CR.active_generation(snapshot) ==
         (UInt64(3),)
     @test CR.closed(snapshot) == (true,)
-    @test snapshot.controller_readiness isa Tuple{CR.ControllerReadiness}
+    @test CR.controller_readiness(snapshot) isa Tuple{CR.ControllerReadiness}
     operation = CR.protective_open!(transport, "science"; deadline = Int64(2_000_000_000))
     @test CR.controller_scope(operation) isa CR.CoupledControllers{1}
     @test operation.controller == ("correction",)

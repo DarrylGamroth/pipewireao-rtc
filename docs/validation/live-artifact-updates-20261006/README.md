@@ -62,7 +62,7 @@ The repaired GUI test passes gain updates, same-file reconstructor publication,
 separate active-generation observations, typed negative controls and reconnect
 against the installed recorded Copper FGN graph. The transient user service
 stops, its runtime is removed, the installed package is unchanged and unrelated
-sessions are preserved. The [passed receipt](native-control-smoke-passed.json),
+sessions are preserved. The [passed receipt](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/live-artifact-updates-20261006/native-control-smoke-passed.json),
 [client trace](native-control-smoke-passed.log) and
 [build identity](native-control-test-build.json) bind this result.
 

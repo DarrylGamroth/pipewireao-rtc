@@ -3,7 +3,7 @@
 ## Scope and baseline
 
 Independent review of the in-progress Classic CPU JFG / CUDA AOS migration,
-against [REGISTERED_RTC_MIGRATION.md](../../REGISTERED_RTC_MIGRATION.md),
+against [REGISTERED_RTC_MIGRATION.md](https://github.com/DarrylGamroth/pipewireao-rtc/blob/fdc2c559c7755b89ac58b9dfe823761cb406fc96/docs/REGISTERED_RTC_MIGRATION.md),
 [CLASSIC_REGISTERED_DEPLOYMENT.md](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/CLASSIC_REGISTERED_DEPLOYMENT.md),
 RTC-ARCH-024/025 and RTC-DEV-003/004/006/009/013/021/022/030. This review examines
 source behavior and focused software checks. It does not establish physical
@@ -140,7 +140,7 @@ the observed remediation separately from the initial finding.
 ### CL-R04 — AOS omits the saved-report cursor required by native reset
 
 - **Severity/confidence:** P1, high; confirmed source/policy incompatibility.
-- **Authority:** [LIVE_CONTROL_NATIVE.md](../../LIVE_CONTROL_NATIVE.md) defines
+- **Authority:** [LIVE_CONTROL_NATIVE.md](https://github.com/DarrylGamroth/pipewireao-rtc/blob/fdc2c559c7755b89ac58b9dfe823761cb406fc96/docs/LIVE_CONTROL_NATIVE.md) defines
   report-generation/report-sequence as the last successfully saved report,
   including a saved empty report after reset. The native bootstrap design also
   fences successful ordinary-source Quit behind cleanup and report publication.

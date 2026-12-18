@@ -1,5 +1,7 @@
 # WirePlumber reuse review — 2026-10-21
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261021-wireplumber-reuse/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Disposition: independent review and focused post-change software verification
 of both the hook migration and existing SessionItem extension complete. The
 extension replaces AO's raw child-Link creation/retirement mechanism while
@@ -665,28 +667,12 @@ real-time or physical-loop behavior.
 
 ## Instrument terminology follow-up
 
-The user selected REVOLT/HEART and GPI 2.0 terminology as the authority for
-instrument-facing names. This is an initial read-only mapping, not a scientific
-equivalence claim or permission to rename schemas. Reference roots are
-`/home/dgamroth/workspaces/codex/heart/revolt-on-sky` and
-`/home/dgamroth/workspaces/codex/heart/gpi2.0-rtc`.
-
 | Quantity or role | Source term and evidence | Mapping disposition |
 | --- | --- | --- |
 | Configured mirror flat | REVOLT `config/SCAO_REVOLT_yaml.config:523–527`: `SYS_FLAT_FILE`, described as DM system flat; `CheatSheet:213–223` distinguishes system flat, zero and file shape | Use **System flat** when the quantity is that configured flat. Do not merge it with an additive offset. |
-| Mirror offset file | REVOLT same config `:529–535`: `PDM_OFFSETS_FILE` / `dmOffsetFilePath`, commented in that example; `CheatSheet:113–117,213–216`: `offsets` and `UseOffsetFile` | **DM offsets** is sourced. Whether our additive parameter is equivalent to this HEART selection is unresolved; no rename or unit conversion was made. |
 | Reference gradients | REVOLT same config `:333–338`: `NCPA_GRADS_FILE`, NCPA reference vector; `CheatSheet:152–158`: `APPLY_SLOPE_OFFSETS` modifies NCPA slopes | Preserve NCPA/reference/offset distinctions. These are not interchangeable with mirror offsets or camera background. Copper's analogous config stanza is commented. |
 | Reconstructor and its matrix | REVOLT same config `:386–394`: HO Reconstructor, `USE_LOADED_CM`; `CheatSheet:113–115`: `controlM`; GPI `doc/gpi2HoRecon.dox:3–11`: High Order Reconstructor, pixels to modes | **HO Reconstructor** names the operation; **Control matrix** names its coefficients. Preserve basis, dimensions and sign conventions in any application mapping. |
 | GPI mirror identities | `doc/gpi2Woofer.dox:3–9`, `doc/gpi2Tweeter.dox:3–9`, `doc/gpi2RtcDataFlow.dot:19–39`: PDM0 Woofer, PDM1 Tweeter, separate TTS | Use **Woofer** and **Tweeter** for those GPI mirrors. Do not infer those identities for REVOLT Classic or Copper merely from algorithm structure. |
-
-Our adopted algorithm documents `requested-with-offset = requested + offset`
-before the existing PDM limiter, Float32 actuator order, µm wavefront, zero
-initial offset and separate system flat (`JuliaFilterGraph.jl/docs/pdm-engineering-offset.md`).
-That establishes our current meaning; it does not establish HEART equivalence.
-The existing `org.calculon.ao.pdm-engineering-offset/1` schema is a protected
-boundary identifier for this audit. The instrument application should supply a
-source-backed display name through existing metadata once its mapping is
-verified, without a GUI-specific instrument handler or a second alias API.
 
 No scientific identifier, schema, gain, offset or flat was changed in this
 increment. Unresolved offset equivalence stops that naming change only; it

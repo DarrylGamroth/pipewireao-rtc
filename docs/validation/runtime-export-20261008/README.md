@@ -1,5 +1,7 @@
 # Explicit runtime export checks
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/runtime-export-20261008/README.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-10-08. Starting revision: `b345823`, clean `main`.
 Changes are in the commit carrying this record, prepared in
 `/tmp/pipewireao-rtc-package-boundaries-20261008` on
@@ -63,13 +65,3 @@ Checks include:
 Independent Astra source review found no blocking correctness issue in the
 explicit closure, helper containment, caller bindings or installed re-export.
 Its review is source evidence, separate from the software results.
-
-## Scope
-
-No live RTC/HIL session was launched or modified for these checks. The existing
-GUI/HIL service remained active with MainPID `1632744`. No HEART, FGN, JFG or AOS
-algorithm source, native protocol record or scientific calibration artifact was
-changed. No new numerical, hot-path allocation, deadline or latency claim follows.
-The SDK still includes current instrument modules and selected recursive
-source/test/scientific-resource directories. Independent instrument projects,
-Julia interaction acquisition and the root-package move remain migration work.

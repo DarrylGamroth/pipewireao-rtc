@@ -205,6 +205,8 @@ Base.include(@__MODULE__, joinpath(@__DIR__, "composition_documents.jl"))
         selected = C.read_yaml(
             joinpath(output, "generated/physical-offset-calibration/selection.yaml")
         )
+        @test selected["calibration_index_sha256"] ==
+            C.sha256_file(joinpath(directory, "calibration.yaml"))
         @test selected["physical_equivalence"]["accepted"]
         @test selected["physical_equivalence"]["responses"] == 3
         @test selected["physical_equivalence"]["maximum_opd_error_m"] == 0

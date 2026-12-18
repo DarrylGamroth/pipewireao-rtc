@@ -64,21 +64,6 @@ instrument_definition(settings::NamedTuple = NamedTuple()) =
     merge(DEFINITION, (; selected_settings = settings))
 end
 
-module InstrumentTelescopePlantForTest
-import ..InstrumentPlantForTest
-function instrument_definition(settings::NamedTuple = NamedTuple())
-    source = InstrumentPlantForTest.instrument_definition(settings)
-    mirror = Base.structdiff(source.deformable_mirrors.dm, (; pupil = nothing))
-    return merge(
-        source,
-        (;
-            deformable_mirrors = (; dm = mirror),
-            telescope = (; central_obstruction_ratio = 0.2),
-        ),
-    )
-end
-end
-
 function operational_instrument()
     source = InstrumentPlantForTest.instrument_definition()
     document = JSON.parse(JSON.json(source), Dict{String,Any})
@@ -256,89 +241,6 @@ end
     end
 end
 
-@testset "selected scientific plant compatibility" begin
-    mktempdir() do root
-        path = joinpath(root, "instrument.json")
-        document = operational_instrument()
-        write(path, JSON.json(document))
-        options = (;
-            instrument = path,
-            calibration_identity = document["calibration_identity"],
-            command_count = 3,
-            frame_shape = (2, 3),
-            command_scale = 1.0f-6,
-            frame_schema = "pipewireao/raw-detector-pixels-u16/1",
-            plant = (; settings = NamedTuple()),
-        )
-        @test Instrument.verify_plant(options, InstrumentPlantForTest) === nothing
-        @test Instrument.verify_plant((; instrument = nothing), Module(:NoDefinition)) ===
-            nothing
-        @test_throws ArgumentError Instrument.verify_plant(options, Module(:NoDefinition))
-        selected = (; pupil_registration = (; actuator_pitch = 0.125))
-        selected_document = deepcopy(document)
-        selected_document["scientific_identity"] = Instrument.scientific_identity(
-            InstrumentPlantForTest.instrument_definition(selected)
-        )
-        write(path, JSON.json(selected_document))
-        @test Instrument.verify_plant(
-            merge(options, (; plant = (; settings = selected))), InstrumentPlantForTest
-        ) === nothing
-        @test_throws ArgumentError Instrument.verify_plant(options, InstrumentPlantForTest)
-        write(path, JSON.json(document))
-        for changed in (
-            (; calibration_identity = "sha256:" * repeat("b", 64)),
-            (; command_scale = 1.0f0),
-            (; frame_schema = "pipewireao/detector-frame-f32/1"),
-        )
-            @test_throws ArgumentError Instrument.verify_plant(
-                merge(options, changed), InstrumentPlantForTest
-            )
-        end
-        for changed in ((; command_count = 2), (; frame_shape = (3, 2)))
-            @test_throws DimensionMismatch Instrument.verify_plant(
-                merge(options, changed), InstrumentPlantForTest
-            )
-        end
-        for mutation in (
-            d -> (d["scientific_identity"] = "sha256:" * repeat("b", 64)),
-            d -> (d["id"] = "other-instrument"),
-            d -> (d["deformable_mirrors"]["dm"]["layout"]["command_positions"][1] = [3, 1]),
-            d -> (
-                d["deformable_mirrors"]["dm"]["shape_control"]["bases"][1]["definition"]["positions"][1] = [
-                    -0.25, 0
-                ]
-            ),
-            d -> (
-                d["deformable_mirrors"]["dm"]["shape_control"]["bases"][2]["definition"]["frequencies"][1] = [
-                    2, 0
-                ]
-            ),
-            d -> (d["deformable_mirrors"]["dm"]["pupil_coordinates"][1] = [-0.5, 0]),
-            d -> (d["deformable_mirrors"]["dm"]["pupil"]["outer_radius"] = 1.5),
-            d -> (d["deformable_mirrors"]["dm"]["pupil"]["inner_radius"] = 0.0),
-            d -> delete!(d["deformable_mirrors"]["dm"], "pupil"),
-            d -> (d["deformable_mirrors"]["dm"]["clear_aperture"]["radius"] = 1.3),
-            d -> delete!(d["deformable_mirrors"]["dm"], "clear_aperture"),
-            d -> (
-                d["wavefront_sensors"]["wfs"]["layout"]["subaperture_origins"][1] = [1, 0]
-            ),
-            d -> (
-                d["wavefront_sensors"]["wfs"]["layout"]["expected_schema"] = "pipewireao/detector-frame-f32/1"
-            ),
-            d -> (
-                d["deformable_mirrors"]["extra"] = deepcopy(d["deformable_mirrors"]["dm"])
-            ),
-        )
-            invalid = deepcopy(document)
-            mutation(invalid)
-            write(path, JSON.json(invalid))
-            @test_throws ArgumentError Instrument.verify_plant(
-                options, InstrumentPlantForTest
-            )
-        end
-    end
-end
-
 @testset "optional registered optical pupil publication" begin
     document = operational_instrument()
     @test Instrument.validate(document) === document
@@ -440,34 +342,6 @@ end
     @test Instrument.validate(document) === document
 end
 
-@testset "legacy scientific telescope supplies the published optical pupil" begin
-    mktempdir() do root
-        path = joinpath(root, "instrument.json")
-        document = operational_instrument()
-        source = InstrumentTelescopePlantForTest.instrument_definition()
-        document["scientific_identity"] = Instrument.scientific_identity(source)
-        document["deformable_mirrors"]["dm"]["pupil"] = Dict(
-            "outer_radius" => 1.0, "inner_radius" => 0.2
-        )
-        write(path, JSON.json(document))
-        options = (;
-            instrument = path,
-            calibration_identity = document["calibration_identity"],
-            command_count = 3,
-            frame_shape = (2, 3),
-            command_scale = 1.0f-6,
-            frame_schema = "pipewireao/raw-detector-pixels-u16/1",
-            plant = (; settings = NamedTuple()),
-        )
-        @test Instrument.verify_plant(options, InstrumentTelescopePlantForTest) === nothing
-        document["deformable_mirrors"]["dm"]["pupil"]["inner_radius"] = 0.3
-        write(path, JSON.json(document))
-        @test_throws ArgumentError Instrument.verify_plant(
-            options, InstrumentTelescopePlantForTest
-        )
-    end
-end
-
 @testset "basis publication rejects malformed and unbounded definitions" begin
     document = operational_instrument()
     bases(d) = d["deformable_mirrors"]["dm"]["shape_control"]["bases"]
@@ -560,56 +434,6 @@ end
     @test_throws ArgumentError Instrument.validate(original)
     empty!(shape["bases"])
     @test Instrument.validate(original) === original
-end
-
-@testset "AOS instrument selection remains a cold declaration" begin
-    mktempdir() do package
-        path = joinpath(package, "simulation.conf")
-        instrument = operational_instrument()
-        write(joinpath(package, "instrument.json"), JSON.json(instrument))
-        document = Dict{String,Any}(
-            "version" => 2,
-            "plant" => Dict("package" => "InstrumentPlantForTest", "settings" => Dict()),
-            "command_input" => "pdm_command",
-            "frame_output" => "detector_frame",
-            "command_count" => 3,
-            "frame_shape" => [2, 3],
-            "rate" => 500,
-            "exposure_ns" => 1_896_000,
-            "pacing_rate_hz" => 10,
-            "backend" => "cpu",
-            "device" => 0,
-            "frame_encoding" => "uint16",
-            "frame_schema" => "pipewireao/raw-detector-pixels-u16/1",
-            "command_schema" => "pipewireao/dm-command-opd-um-f32/1",
-            "command_scale" => 1e-6,
-            "calibration_identity" => instrument["calibration_identity"],
-            "instrument" => "instrument.json",
-        )
-        write(path, JSON.json(document))
-        selected = PipeWireAORTC.AOSOwner.configuration(path)
-        @test selected.instrument == joinpath(package, "instrument.json")
-        @test selected.plant.package === :InstrumentPlantForTest
-        @test Instrument.verify_plant(selected, InstrumentPlantForTest) === nothing
-        incompatible = deepcopy(instrument)
-        incompatible["scientific_identity"] = "sha256:" * repeat("b", 64)
-        write(joinpath(package, "instrument.json"), JSON.json(incompatible))
-        @test_throws ArgumentError Instrument.verify_plant(selected, InstrumentPlantForTest)
-        write(joinpath(package, "instrument.json"), JSON.json(instrument))
-        delete!(document, "instrument")
-        write(path, JSON.json(document))
-        @test PipeWireAORTC.AOSOwner.configuration(path).instrument === nothing
-        document["instrument"] = "instrument.json"
-        delete!(document, "calibration_identity")
-        write(path, JSON.json(document))
-        @test_throws ArgumentError PipeWireAORTC.AOSOwner.configuration(path)
-        document["calibration_identity"] = instrument["calibration_identity"]
-        document["instrument"] = joinpath(package, "instrument.json")
-        write(path, JSON.json(document))
-        @test_throws PipeWireAORTC.DeploymentConfiguration.DeploymentError PipeWireAORTC.AOSOwner.configuration(
-            path
-        )
-    end
 end
 
 @testset "instrument properties belong to the public session endpoint" begin
@@ -780,52 +604,5 @@ end
         @test_throws ArgumentError Instrument.mirror_properties(options)
         write(mirror_path, UInt8[0xff])
         @test_throws ArgumentError Instrument.mirror_properties(options)
-    end
-end
-
-@testset "mirror input is relocated with its application" begin
-    mktempdir() do application
-        filename = "mirror.json"
-        write(joinpath(application, filename), "{}")
-        declared = Dict(
-            "package" => "TestPlant", "settings" => Dict("mirror_description" => filename)
-        )
-        plant = PipeWireAORTC.AOSOwner.plant_declaration(declared; directory = application)
-        @test plant.settings.mirror_description == joinpath(application, filename)
-        @test declared["settings"]["mirror_description"] == filename
-        @test PipeWireAORTC.AOSOwner.plant_declaration(declared).settings.mirror_description ==
-            filename
-        for path in ("../outside.json", joinpath(application, filename), "missing.json")
-            invalid = deepcopy(declared)
-            invalid["settings"]["mirror_description"] = path
-            @test_throws Exception PipeWireAORTC.AOSOwner.plant_declaration(
-                invalid; directory = application
-            )
-        end
-    end
-end
-
-@testset "measured influence-function input is relocated with its application" begin
-    mktempdir() do application
-        filename = "influence-functions.fits"
-        write(joinpath(application, filename), "fits")
-        declared = Dict(
-            "package" => "TestPlant",
-            "settings" => Dict(
-                "influence_functions" =>
-                    Dict("path" => filename, "wavelength_nm" => 650.0),
-            ),
-        )
-        plant = PipeWireAORTC.AOSOwner.plant_declaration(declared; directory = application)
-        @test plant.settings.influence_functions.path == joinpath(application, filename)
-        @test plant.settings.influence_functions.wavelength_nm == 650.0
-        @test declared["settings"]["influence_functions"]["path"] == filename
-        for path in ("../outside.fits", joinpath(application, filename), "missing.fits")
-            invalid = deepcopy(declared)
-            invalid["settings"]["influence_functions"]["path"] = path
-            @test_throws Exception PipeWireAORTC.AOSOwner.plant_declaration(
-                invalid; directory = application
-            )
-        end
     end
 end

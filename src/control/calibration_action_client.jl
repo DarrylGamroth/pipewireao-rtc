@@ -4,7 +4,6 @@ import Clocks
 
 import ..ControlClient
 import ..CalibrationActionCodec
-import ..AcquisitionLifecycleCodec
 
 export Binding, Connection, connect, request!, complete!, action, document
 
@@ -12,7 +11,6 @@ public can_restore
 
 const Client = ControlClient
 const Codec = CalibrationActionCodec
-const Lifecycle = AcquisitionLifecycleCodec
 
 struct Binding
     remote::String
@@ -66,30 +64,14 @@ function connect(
     ),
     check = Client.NO_CHECK,
 )
-    deadline = Client._deadline_ns(deadline)
     0 < run <= typemax(UInt64) && 0 < timeout_ns <= typemax(Int64) ||
         throw(ArgumentError("invalid calibration run or timeout"))
     1 <= command_count <= 4096 || throw(ArgumentError("invalid command contract"))
-    client = Client.connect(
-        Codec.PROFILE,
-        binding.remote,
-        binding.node,
-        binding.owner_pid,
-        binding.instance;
-        deadline,
-        check,
-        clock,
-    )
-    try
-        Client.poll(client, deadline, check) do _
-            capability = client.observation.capability
-            capability === nothing && return false
-            capability.lifecycle in (Lifecycle.Preparing, Lifecycle.Prepared) &&
-                return false
-            capability.lifecycle === Lifecycle.Connected ||
-                error("calibration action owner is unavailable")
-            return true
-        end
+    return Client.connect_verified(
+        Codec.PROFILE, binding.remote, binding.node, binding.owner_pid, binding.instance;
+        deadline, check, clock,
+    ) do client, limit
+        Client.wait_ready(client, limit, check)
         return Connection(
             client,
             binding,
@@ -100,13 +82,6 @@ function connect(
             Dict{String,Any}[],
             false,
         )
-    catch primary
-        try
-            close(client)
-        catch cleanup
-            throw(CompositeException([primary, cleanup]))
-        end
-        rethrow()
     end
 end
 

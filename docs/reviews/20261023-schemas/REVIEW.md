@@ -1,5 +1,7 @@
 # Typed scientific schema migration review — 2026-10-23
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261023-schemas/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Independent source review of the coordinated, uncommitted migration on branch
 `codex/schema-contracts`. The following dedicated worktrees were reviewed against
 their base commits; pre-existing migration edits were preserved.
@@ -13,13 +15,6 @@ their base commits; pre-existing migration edits were preserved.
 | HIL adapter | `schema-contracts-hil` | `38047637398c64eb6fd5198dc166ba194ccc3a82` |
 
 ## Scope and evidence
-
-Reviewed the shared catalog/generator, scientific Port declarations, RTC source
-reference resolution and runtime packaging, instrument authoring, GUI consumers,
-and HIL observation declarations. Checks focused on exact identifiers and element
-types, external schemas, consumer drift, physical meaning, generic instrument
-support, and cold preparation versus frame execution. Frozen historical receipts
-and externally owned HEART schemas remain outside the namespace rewrite.
 
 The reviewer independently ran, successfully, from the JFG worktree:
 
@@ -170,7 +165,3 @@ software/CPU behavior; they do not qualify hardware, cadence or deadlines.
 | `/schemas/<key>/id` | Existing cold configuration reference mechanism | Resolve before native publication; no new wire parser |
 | `wind_speed_m_s`, `altitude_m` | Physical wind speed in m/s and altitude in m | Author with units; map to adopted AOS constructor fields at the boundary |
 | `ground`, `layer_1km`, etc. | Local stochastic atmosphere identities | Remove instrument prefix while satisfying AOS identifier syntax; realization may change |
-
-Externally owned HEART contracts, frozen evidence, historical Git/SQLite data,
-and existing `api.calculon.*` plugin factory names are separate boundaries. The
-factory API was not silently renamed by the scientific-schema migration.

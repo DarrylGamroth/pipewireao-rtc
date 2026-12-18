@@ -61,12 +61,12 @@ end
             value, Int64
         )
     end
-    for version in (true, Int32(1), 1.0, "1", nothing)
+    for version in (true, 1, Int32(2), 2.0, "2", nothing)
         @test_throws ArgumentError("invalid parameter source configuration") Parameters._declaration_config(
             Dict("version" => version, "sources" => [])
         )
     end
-    @test Parameters._declaration_config(Dict("version" => Int64(1), "sources" => [])) ===
+    @test Parameters._declaration_config(Dict("version" => Int64(2), "sources" => [])) ===
         nothing
     for shape in ([true], [1.0], [-1], (1,))
         @test_throws ArgumentError("invalid parameter shape") Parameters._declaration_shape(

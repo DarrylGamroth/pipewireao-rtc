@@ -1,5 +1,7 @@
 # Classic completed row-work lower bounds
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_ROW_WORK.md) preserves the full context and the original scope of each measurement.
+
 Tool provenance: the Python scripts and retired Julia launcher referenced here
 were removed from the current checkout on 2026-10-08. Commands describe the
 [recorded source revision](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6b893b7e98e474580f53ff913751963b62f8db2a/benchmark/CLASSIC_ROW_WORK.md);
@@ -56,14 +58,6 @@ completed SH subapertures ≥ max P(r) over definitely completed calls
 completed x/y gradient values ≥ 2 × max P(r)
 completed MVM matrix columns ≥ 2 × max P(r)
 ```
-
-Each counted matrix column has updated all 221 controlled output coordinates.
-Column 2i is x and column 2i+1 is y for zero-based subaperture i. One completed
-x/y pair therefore means two columns, not two subapertures. The algorithm's
-221 controlled coordinates differ from HEART's 277 padded output rows.
-Counts are cumulative prefixes: summing P over calls would double-count work.
-A zero lower bound means no completed science work is established by these
-observations; it does not establish that no such work occurred.
 
 The complete prefix table and source walkthrough are in
 [the independent C trace review](CLASSIC_FGN_TRACE_REVIEW.md).
@@ -216,17 +210,6 @@ capacity or physical application accuracy. JFG allocation measurements retain
 their recorded callback-body scope; the C trace measures no allocations.
 
 ## Saved JFG result with the reviewed source fixes at 250 Hz
-
-Input directory:
-`~/.cache/rtc-classic-jfg-admission-fixed63-250hz-20260930`.
-This successful diagnostic uses the reviewed early source notification and
-64-buffer preference from HEART commits `9f3c321` and `10388618`, with the same
-calibrations and split JFG science. Source pacing is 250 Hz with 2,000 µs readout,
-11-row packets, workers 0 and shared matrix layout. All 63 frames and 2,016
-callbacks are included, with no first-frame or warmup exclusion. Complete
-ordered WFS/DM delivery, arithmetic consistency, command limits, retained
-controller feedback and all four normal exits pass, as recorded in
-[the admission remediation evidence](CLASSIC_ROW_ADMISSION.md#reviewed-remediation-and-saved-successful-check).
 
 The authored split graph hash remains
 `e5d8ae5f9dec86089f704b120b84343334dd5ae079465e79570c50821ea55425`.

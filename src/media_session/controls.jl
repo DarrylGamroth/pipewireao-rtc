@@ -16,7 +16,6 @@ policy_scalar(pod, tag, ::Type{T}) where {T} = begin
 end
 policy_long(pod) = policy_scalar(pod, PolicySPA.POD_LONG, Int64)
 policy_int(pod) = policy_scalar(pod, PolicySPA.POD_INT, Int32)
-policy_id(pod) = policy_scalar(pod, PolicySPA.POD_ID, PolicySPA.Id).value
 policy_bool(pod) = policy_scalar(pod, PolicySPA.POD_BOOL, Bool)
 function policy_text(pod; limit = 8192, empty = true)
     PipeWireAO.pod_type(pod) == PolicySPA.POD_STRING ||
@@ -27,11 +26,6 @@ function policy_text(pod; limit = 8192, empty = true)
     !occursin('\0', value) &&
     (empty || !isempty(value)) || throw(ArgumentError("invalid native String"))
     return value
-end
-function policy_fields(pod, count)
-    fields = PipeWireAO.pod_value(PolicySPA.Struct, pod).values
-    length(fields) == count || throw(ArgumentError("wrong native Struct arity"))
-    return fields
 end
 function named_values(pod)
     result = Dict{String,PolicyPod}()
@@ -861,6 +855,8 @@ function node_operation!(runtime, job, handle::UInt64, kind::Symbol, argument = 
         )
     end
     initial = control_records!(runtime, job, handle)
+    status = kind === :run ? initial.run : initial.reset
+    status === nothing && throw(ArgumentError("missing $kind-control status"))
     first_token = next_control_token!(runtime, initial.maximum)
     token = Ref(first_token)
     deadline = control_deadline(runtime, job)

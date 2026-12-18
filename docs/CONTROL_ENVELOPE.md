@@ -5,6 +5,15 @@ new cold lifecycle and calibration endpoints; it does not replace the prepared
 scientific source codecs. Owner-specific payloads and effect boundaries remain
 separate exact schemas. The header alone confers no command authority.
 
+## Session profile
+
+MediaSession advertises `pipewireao.rtc.session/1`. The
+[session codec](../src/control/session_codec.jl) handles private Warmup and
+Admit requests (15 and 16). It delegates the original commands (1–14) and
+NDArray parameter updates (17) to the [shared codec](../src/control/runner_codec.jl).
+Use [session discovery](SESSION_DISCOVERY.md) to select the owner and verify
+its live identity before issuing [commands](../README.md#native-session-control).
+
 ## Wire representation
 
 Use one standard `SPA_PARAM_Props` / `SPA_TYPE_OBJECT_Props` object with exactly
@@ -107,9 +116,7 @@ byte reinterpretation in Rust. Unsigned comparisons happen after decoding. Value
 where the schema requires a positive identity. Model time, budget, instance and
 token retain their specified signed ranges.
 
-The initial cross-language fixture uses a diagnostic profile and diagnostic
-operation IDs only. Its APPLY operation is not a production lifecycle command.
-A production owner must advertise its own reviewed profile and reject unknown
-operations. Codec tests, a native private-core fixture, owner integration,
+Each owner must advertise its own profile and reject unknown operations.
+[Codec tests](../test/test_runner_codec.jl), a native private-core fixture, owner integration,
 installed scientific/allocation checks and real-time qualification are separate
 levels of evidence.

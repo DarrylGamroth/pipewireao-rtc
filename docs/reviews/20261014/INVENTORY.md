@@ -1,5 +1,7 @@
 # Source inventory: headless RTC review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261014/INVENTORY.md) preserves the full context and the original scope of each measurement.
+
 Inventory prepared 2026-10-14 for static review. This is a source and dependency map, not an architecture assessment or qualification. No tests, services, benchmarks, or network operations were run. Paths and counts below reflect the checkouts as observed; dirty files are explicitly called out.
 
 ## Repositories and provenance
@@ -10,8 +12,6 @@ Inventory prepared 2026-10-14 for static review. This is a source and dependency
 | `/home/dgamroth/workspaces/codex/pipewire/REVOLTRTC.jl` (sibling HIL checkout) | `main`, `9c3e51ce6d943719ffa9aec180f18b34cfb26a1b` | Modified `assets/deployment/hil/simulator_owner.jl`, `test_owner_loop.jl`, `test_source_control.jl`; deleted `assets/deployment/hil/source_control.jl`. Do not treat these sibling edits as RTC source. |
 | `/home/dgamroth/workspaces/codex/pipewire/JuliaFilterGraph.jl` (scientific packages) | `main`, `97ead7c36ba0ee69e548164ca7a719658ff6968c` | Dirty: modified deployment, docs, FilterGraphAlgorithms, FilterGraphPipeWire, JuliaFilterGraph and SpidersAlgorithms files; untracked `__pycache__`, `gmon.out`, FilterGraphPipeWire extension/test files and SpidersAlgorithms source/test files. |
 | `/home/dgamroth/workspaces/codex/pipewire/pipewireao-gui` (GUI client) | `main`, `566b521a49c5f12faddb4c48d884c7c67fa1d7a2` | Modified `docs/workstation-review.md`; source tree clean at observation. |
-
-Expanded dirty-path records captured at the same observation: JFG modified `deployment/run_island.jl`, `deployment/test/runtests.jl`, `docs/controller-data-plane.md`, `julia/FilterGraphAlgorithms/src/{FilterGraphAlgorithms.jl,declaration.jl}`, `julia/FilterGraphAlgorithms/test/process_result.jl`, `julia/FilterGraphPipeWire/{Project.toml,src/FilterGraphPipeWire.jl,src/graph_node.jl,test/feedback_bridge.jl,test/runtests.jl}`, `julia/JuliaFilterGraph/src/latest_hold.jl`, and `julia/SpidersAlgorithms/{Project.toml,README.md,src/SpidersAlgorithms.jl,test/Project.toml,test/runtests.jl}`; untracked `benchmark/__pycache__/`, `benchmark/heart/__pycache__/`, `gmon.out`, `julia/FilterGraphPipeWire/ext/`, `julia/FilterGraphPipeWire/test/borrowed_alias.jl`, `julia/SpidersAlgorithms/src/scc_correction.jl`, and `julia/SpidersAlgorithms/test/scc_correction.jl`. Hsm modified `SEMANTICS.md`, `src/Hsm.jl`, `src/macros.jl`, `test/runtests.jl`, `test/test_hsmdef_edge_cases.jl`, and `test/test_macro_expansion.jl`; it has untracked `test/test_region_{activation,dispatch,graph,history,initial,layout,lifecycle,queries,storage}.jl`. RTC, REVOLT, and GUI modified paths are listed in their row above.
 
 The RTC checkout has no `src/native_source_control.jl` in the recorded commit (the observed file is untracked); the current module file includes it. Its README also has an uncommitted change. No diff was captured, so review claims about either dirty file must distinguish current checkout from HEAD. The REVOLT HIL tree has four local changes as listed; deleted source-control HIL path is absent in its working tree.
 

@@ -3,6 +3,7 @@ module RunnerCodec
 
 using PipeWireAO
 using ..ControlCodec
+import ..ControlCodec: _struct, _fields, _arity, _scalar, _id, _long, _bool
 
 export RunnerCommand,
     RunnerScalar,
@@ -19,6 +20,8 @@ export RunnerCommand,
     encode_request,
     decode_completion,
     decode_rejection
+
+public RecoveryClose
 
 const SPA = PipeWireAO.SPA
 const Envelope = ControlCodec
@@ -76,6 +79,37 @@ function _check_scalar_kind(kind, value::String)
     kind === :string || throw(ArgumentError("invalid runner scalar kind/value"))
     _string_check(value; empty = true)
     return nothing
+end
+
+"""
+    RecoveryClose(owner_instance, request_token, recovery_generation, release_generation, controllers)
+
+Bind a recovery close to the graph owner, request token, scientific recovery
+generation and adopted release property generation. Supply every controller
+as a name => generation pair in graph order, including unselected controllers.
+The precondition belongs to the session request, never to the graph's Props.
+"""
+struct RecoveryClose{N}
+    owner_instance::Int64
+    request_token::Int64
+    recovery_generation::Int64
+    release_generation::Int64
+    controllers::NTuple{N,Pair{String,Int64}}
+
+    function RecoveryClose(
+        owner::Int64, request::Int64, recovery::Int64, release::Int64,
+        controllers::NTuple{N,Pair{String,Int64}},
+    ) where {N}
+        min(owner, request, recovery, release) > 0 ||
+            throw(ArgumentError("invalid recovery close identity or generation"))
+        1 <= N <= 16 && allunique(first, controllers) ||
+            throw(ArgumentError("invalid recovery close controller scope"))
+        for (name, generation) in controllers
+            occursin(r"\A[A-Za-z0-9_.-]+\z", name) && generation >= 0 ||
+                throw(ArgumentError("invalid recovery close controller or generation"))
+        end
+        return new{N}(owner, request, recovery, release, controllers)
+    end
 end
 
 """Exact PipeWire output node and port incarnations for one ndarray payload."""
@@ -183,27 +217,6 @@ Return the native operation identifier for a runner command.
 """
 operation_id(command::RunnerCommand) = _op(command)
 _pod(x) = Pod(x)
-_struct(fields::AbstractVector{Pod}) = SPA.Struct(fields)
-_struct(fields::Pod...) = SPA.Struct(Pod[fields...])
-_fields(value::SPA.Struct) = value.values
-function _fields(pod::Pod)
-    PipeWireAO.pod_type(pod) == SPA.POD_STRUCT ||
-        throw(ArgumentError("expected runner Struct"))
-    return PipeWireAO.pod_value(SPA.Struct, pod).values
-end
-function _arity(fields, count)
-    length(fields) == count || throw(ArgumentError("wrong runner field arity"))
-    return fields
-end
-function _scalar(pod::Pod, type::UInt32, ::Type{T}) where {T}
-    PipeWireAO.pod_type(pod) == type || throw(ArgumentError("wrong runner scalar POD type"))
-    sizeof(pod) == 8 + (type == SPA.POD_BOOL ? 4 : sizeof(T)) ||
-        throw(ArgumentError("wrong runner scalar POD width"))
-    return PipeWireAO.pod_value(T, pod)
-end
-_id(pod) = _scalar(pod, SPA.POD_ID, SPA.Id).value
-_long(pod) = _scalar(pod, SPA.POD_LONG, Int64)
-_bool(pod) = _scalar(pod, SPA.POD_BOOL, Bool)
 function _string(pod)
     PipeWireAO.pod_type(pod) == SPA.POD_STRING ||
         throw(ArgumentError("expected String POD"))
@@ -405,6 +418,51 @@ end
 _check_properties(properties) =
     throw(ArgumentError("properties must be a typed String=>RunnerScalar dictionary"))
 _check_properties(properties::AbstractDict{String,<:RunnerScalar}) = nothing
+# Operation 13 has an exact two-field form for ordinary writes. A recovery
+# close appends one mandatory Struct. Older two-field decoders reject it.
+function _close_size(close::RecoveryClose)
+    total = 4 * _pod_size(sizeof(Int64))
+    for (name, _) in close.controllers
+        row = _pod_size(_string_size(name) + _pod_size(sizeof(Int64)))
+        total = _checked_add(total, row, 16 * 1024)
+    end
+    return _pod_size(total)
+end
+
+function _close_pod(close::RecoveryClose)
+    rows = map(close.controllers) do (name, generation)
+        _pod(_struct(_pod(name), _pod(generation)))
+    end
+    return _pod(_struct(
+        _pod(close.owner_instance), _pod(close.request_token),
+        _pod(close.recovery_generation), _pod(close.release_generation),
+        rows...,
+    ))
+end
+
+function _decode_close(pod)
+    fields = _fields(pod)
+    1 <= length(fields) - 4 <= 16 || throw(ArgumentError("invalid recovery close size"))
+    controllers = ntuple(length(fields) - 4) do index
+        name, generation = _arity(_fields(fields[4 + index]), 2)
+        _name(name) => _long(generation)
+    end
+    return RecoveryClose(
+        _long(fields[1]), _long(fields[2]), _long(fields[3]), _long(fields[4]), controllers
+    )
+end
+
+function _check_close(graph, properties, close)
+    close isa RecoveryClose && graph ∉ ("@session", "@source") ||
+        throw(ArgumentError("expected a recovery close on a graph"))
+    for (name, value) in properties
+        value.kind === :bool && value.value &&
+        any(pair -> name == first(pair) * ":closed", close.controllers) ||
+            throw(ArgumentError("recovery close requires only scoped close requests"))
+    end
+    return close
+end
+
 function _preflight_request(command::RunnerCommand{O}, base::Int) where {O}
     args = command.args
     total = base
@@ -419,7 +477,7 @@ function _preflight_request(command::RunnerCommand{O}, base::Int) where {O}
             total = _checked_add(total, _string_size(value), 16 * 1024)
         end
     elseif O === :properties_set
-        _arity(args, 2)
+        length(args) in (2, 3) || throw(ArgumentError("invalid property request arity"))
         graph, properties = args
         total = _checked_add(total, _string_size(graph), 16 * 1024)
         _check_properties(properties)
@@ -433,6 +491,10 @@ function _preflight_request(command::RunnerCommand{O}, base::Int) where {O}
             rows = _checked_add(rows, row, 16 * 1024)
         end
         total = _checked_add(total, _pod_size(rows), 16 * 1024)
+        if length(args) == 3
+            close = _check_close(graph, properties, args[3])
+            total = _checked_add(total, _close_size(close), 16 * 1024)
+        end
     elseif O === :parameter_ndarray
         _arity(args, 3)
         graph, inlet, parameter = args
@@ -488,7 +550,7 @@ function _request_fields(::RunnerCommand{O}, args) where {O}
             _pod(_string_check(args[2]; limit = 16 * 1024)),
         )
     elseif O === :properties_set
-        _arity(args, 2)
+        length(args) in (2, 3) || throw(ArgumentError("invalid property request arity"))
         graph, properties = args
         _string_check(graph; limit = 16 * 1024)
         _check_properties(properties)
@@ -506,7 +568,8 @@ function _request_fields(::RunnerCommand{O}, args) where {O}
                 ),
             )
         end
-        return _struct(_pod(String(graph)), _pod(_struct(rows)))
+        fields = (_pod(String(graph)), _pod(_struct(rows)))
+        return length(args) == 2 ? _struct(fields...) : _struct(fields..., _close_pod(args[3]))
     elseif O === :parameter_ndarray
         graph, inlet, parameter = args
         return _struct(
@@ -565,7 +628,7 @@ function decode_request(header::RequestHeader, payload::SPA.Struct)
         _arity(f, 2)
         RunnerCommand(operation, _name(f[1]), _name(f[2]))
     elseif op == 13
-        _arity(f, 2)
+        length(f) in (2, 3) || throw(ArgumentError("invalid property request arity"))
         rows = _fields(f[2])
         1 <= length(rows) <= MAX_PROPERTIES ||
             throw(ArgumentError("invalid property count"))
@@ -576,7 +639,12 @@ function decode_request(header::RequestHeader, payload::SPA.Struct)
             haskey(properties, name) && throw(ArgumentError("duplicate property name"))
             properties[name] = _scalar_value(r[2]; finite = true)
         end
-        RunnerCommand(operation, _name(f[1]), properties)
+        graph = _name(f[1])
+        if length(f) == 2
+            RunnerCommand(operation, graph, properties)
+        else
+            RunnerCommand(operation, graph, properties, _decode_close(f[3]))
+        end
     elseif op == PARAMETER_NDARRAY_OPERATION
         _arity(f, 4)
         format, schema = _parameter_format(f[3])

@@ -15,7 +15,7 @@ The first interval includes the one-shot Julia process that reads the installed 
 
 On the baseline RTC a through-Ready Julia compiler trace recorded 971 ms for the first warmup-status dispatch and 952 ms for admission. Separate effect task specializations for owner discovery and Link creation took 354 and 658 ms. The revised control path shares a ticket and cancellation handle across lifecycle origins, and its package image covers the two measured entry points. Common command preparation, including the example Quit and vector/matrix edit workloads in MediaSession, runs during package image generation. This control-plane work does not execute an optical algorithm. The remaining time includes a separate Julia process for publishing discovery and confirming admission. A fresh process importing PipeWireAORTC alone took 1.05–1.08 s with its package image available.
 
-The reference HEART loopback run used a 4 × 4 WFS and two actuators. Its Ready acknowledgement had occurred by 159–169 ms after the first internal RTC log entry. That clock excludes some process startup and has a different endpoint and workload. CAL2 remains seconds away from that scale. The original 58.29 s CAL2 observation also used a different build and host load. [HEART measurement boundaries](../independent-source-20261123/startup.md#heart-reference)
+
 
 ## What can enable correction
 
@@ -53,7 +53,7 @@ The baseline was the installed CAL2 candidate at RTC `5e7c087`, with Julia 1.13.
 
 The preliminary ticket change reached Ready in 15.85 s but timed out before submitting controller removal during its first Quit. Its shutdown failure excludes it from the accepted comparison. A separate 165.50 s activation rebuilt a package image after its input source changed. The live loader recorded the rejected cache. That run documents the cost of shipping an invalid image. A prototype adding only helper method precompilation produced no repeatable improvement. Timing package builds ran outside the accepted pairs.
 
-The reproduction archive contains the service harness, sampled scheduler counters, compiler trace, native control receipts, source identities, output observers and paired runs. SHA-256 is `286f43fd99a908e81819f80b6d95668b4be7b9ceb3d64ac6f1286b33088295b3`. [CAL2 evidence and commands](cal2-ready-evidence.tar.gz)
+The reproduction archive contains the service harness, sampled scheduler counters, compiler trace, native control receipts, source identities, output observers and paired runs. SHA-256 is `286f43fd99a908e81819f80b6d95668b4be7b9ceb3d64ac6f1286b33088295b3`. [CAL2 evidence and commands](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/open-loop-startup-20261123/cal2-ready-evidence.tar.gz)
 
 ## Software checks
 

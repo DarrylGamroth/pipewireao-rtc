@@ -4,7 +4,6 @@ The original results below refer to the RTC sources through `4d650c42`.
 The controller and tests moved to `adaptive-optics-simulations`. See
 [graph bundle export](../CALIBRATION_METHOD_USAGE.md#export-a-calibrated-graph)
 for the current RTC interface.
-It does not change the external HEART contract.
 
 ## Scope
 

@@ -12,49 +12,7 @@ include(joinpath(@__DIR__, "..", "control_private_core.jl"))
     end
 end
 
-const RTC = PipeWireAORTC.MediaSession
-const Launch = PipeWireAORTC.SessionLaunch
-const Admission = PipeWireAORTC.SessionAdmission
-const ENDPOINT_NAMES = Set(("pipewireao.rtc.session.identity-test", "pipewireao.rtc.controller.identity-test"))
-
-function attachment_fixture(socket, directory, pid, prefix)
-    source = Dict("role" => "simulator", "pid" => getpid(), "control-protocol" => "external-stream")
-    configuration = Dict(
-        "context.properties" => Dict("remote.name" => socket, "support.dbus" => false),
-        "context.modules" => [
-            Dict("name" => "libpipewire-module-protocol-native"),
-            Dict("name" => "libpipewire-module-client-node"),
-        ],
-        "pipewireao.session" => Dict{String,Any}(
-            "instance" => "101",
-            "controller.instance" => "102",
-            "admission.controller-instance" => "103",
-            "node.name" => "pipewireao.rtc.session.identity-test",
-            "controller.node.name" => "pipewireao.rtc.controller.identity-test",
-            "session.uuid" => "e10d4214-9c5f-4a61-b584-69b65b2193f6",
-            "startup.timeout-ms" => 300000,
-            "properties" => Dict{String,String}(),
-            "core.owner" => Dict("pid" => pid, "nodes" => String[]),
-            "owners" => [source],
-            "source" => source,
-            "node.pids" => Dict("simulator" => getpid()),
-            "session" => Dict(
-                "sources" => [Dict("node.name" => "simulator", "ownership" => "external",
-                    "ports" => [Dict("name" => "output", "direction" => "output")])],
-                "links" => [Dict("output" => "simulator:output", "input" => "graph:input")],
-            ),
-        ),
-    )
-    path = joinpath(directory, "identity-rtc.conf")
-    PipeWireAORTC.ScienceExport.write_spa_config(path, configuration)
-    request = Launch.Request(directory, prefix, "rtc-identity-test.service", path, directory)
-    invocation = repeat("1", 32)
-    record = Dict{String,Any}("version" => Launch.LEDGER_VERSION, "direct_attach" => true,
-        "owners" => Dict("core" => Dict("pid" => pid)))
-    deployment = Admission.InstalledAdmission(request, invocation, path, record,
-        (Int(getpid()), UInt64(1), "/fixture"), nothing, nothing)
-    return path, (; config = configuration, deployment)
-end
+include("attachment_fixture.jl")
 
 @testset "Direct attachment verifies its own connection before exposing either endpoint" begin
     prefix = String(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir)

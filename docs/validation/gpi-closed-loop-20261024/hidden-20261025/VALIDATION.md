@@ -1,9 +1,6 @@
 # Hidden-mode source and export verification
 
-Source bases: RTC `e23c30a`, instruments `5ae24c8`; both use the dedicated
-`codex/gpi2-heart-20261025` branch. The science environment uses Julia 1.13.2
-and the registered dependency environment with a validation-only RTC source
-override. No application dependency pins, live service or GUI changed.
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/gpi-closed-loop-20261024/hidden-20261025/VALIDATION.md) preserves the full context and the original scope of each measurement.
 
 The shared calibration selector passes 65/65 checks; the focused RTC exporter
 selector passes every testset. See `calibration-tests-final.log` and

@@ -71,8 +71,8 @@ end
 _require_status(reply::Codec.Rejection) =
     _reply_failure("acquisition lifecycle status was not successful", reply)
 
-function _require_ready(reply::Codec.Completion)
-    reply.lifecycle in (Codec.Prepared, Codec.Connected) ||
+function _require_ready(profile::Profile, reply::Codec.Completion)
+    reply.lifecycle in Codec.request_states(profile) ||
         _reply_failure("acquisition owner changed readiness during discovery", reply)
     return reply
 end
@@ -115,28 +115,13 @@ function connect(
     check = () -> nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 ) where {P<:Profile}
-    deadline = Client._deadline_ns(deadline)
-    client = Client.connect(profile, remote, node, pid, instance; deadline, check, clock)
-    connection = Connection(profile, client, instrument)
-    try
-        Client.poll(client, deadline, check) do _
-            capability = client.observation.capability
-            capability === nothing && return false
-            capability.lifecycle === Codec.Preparing && return false
-            capability.lifecycle in (Codec.Prepared, Codec.Connected) ||
-                error("acquisition owner preparation failed")
-            return true
-        end
-        reply = status(connection; deadline, check)
-        _require_ready(reply)
+    return Client.connect_verified(
+        profile, remote, node, pid, instance; deadline, check, clock
+    ) do client, limit
+        Client.wait_ready(client, limit, check)
+        connection = Connection(profile, client, instrument)
+        _require_ready(profile, status(connection; deadline = limit, check))
         return connection
-    catch primary
-        try
-            close(connection)
-        catch cleanup
-            throw(CompositeException([primary, cleanup]))
-        end
-        rethrow()
     end
 end
 

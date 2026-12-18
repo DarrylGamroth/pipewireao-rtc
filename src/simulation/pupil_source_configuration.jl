@@ -76,12 +76,8 @@ function pupil_source_configuration(path, document)
     )
     layout = physical["deformable_mirrors"][mirror]["layout"]
     command_count = length(layout["command_positions"])
-    command_order = InstrumentDefinition.scientific_identity(
-        InstrumentConfiguration.canonical(
-            Dict(
-                "mirror" => mirror, "units" => mirrors[mirror]["units"], "layout" => layout
-            ),
-        ),
+    command_order = InstrumentConfiguration.command_order_identity(
+        declaration.instrument, mirror, layout
     )
     rate = integer(document["rate"], "rate", 1, 1_000_000_000)
     period_ns = UInt64(div(1_000_000_000 + div(rate, 2), rate))
@@ -89,12 +85,7 @@ function pupil_source_configuration(path, document)
     period_ns || throw(ArgumentError("pupil source cadence differs from its graph"))
     pacing_rate_hz = document["pacing_rate_hz"]
     pacing_period_ns = pacing_period(pacing_rate_hz, rate)
-    backend = Symbol(text(document["backend"], "backend"))
-    backend in (:cpu, :cuda, :amdgpu) ||
-        throw(ArgumentError("unsupported pupil source backend"))
-    device = integer(document["device"], "device", 0, typemax(Int32))
-    (backend === :cpu ? device == 0 : backend !== :amdgpu || device >= 1) ||
-        throw(ArgumentError("invalid pupil source device ordinal"))
+    backend, device = backend_device(document)
     instrument = DeploymentConfiguration.relative_asset(
         dirname(config_path), document["instrument"]
     )

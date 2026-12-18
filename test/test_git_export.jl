@@ -45,9 +45,13 @@ const Deployment = PipeWireAORTC.DeploymentConfiguration
             Dict("asset.fits" => nothing), joinpath(install, "deployment.conf")
         )
         withenv("PATH" => root) do
+            path = joinpath(install, "deployment.conf")
             @test Deployment.validate_deployment_artifacts(
-                Dict("asset.fits" => repeat("0", 64)), joinpath(install, "deployment.conf")
+                Dict("asset.fits" => nothing), path
             ) === nothing
+            @test_throws "inventory values must be null" Deployment.validate_deployment_artifacts(
+                Dict("asset.fits" => repeat("0", 64)), path
+            )
         end
         tampered = mkdir(joinpath(root, "tampered"))
         cp(asset, joinpath(tampered, "asset.fits"))

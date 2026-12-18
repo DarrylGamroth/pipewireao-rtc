@@ -1,5 +1,7 @@
 # Native initial calibration — 2026-10-27
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/calibration-owner-20261027/README.md) preserves the full context and the original scope of each measurement.
+
 The shared initial-session endpoint now derives its exact WFS frontend and PDM
 conditioner from a built regular graph, accepts the existing native action
 profile, adopts transported absolute commands, and collects correlated owned
@@ -653,15 +655,6 @@ Algorithm rejection as the explanation for that run. It places the observed
 boundary after accepted Julia graph processing, without proving native output
 queueing or consumption. Cleanup and unchanged hashes passed. Evidence prefix:
 `reference-campaign-rejection-d7e4568-20261027`.
-
-Source review also excludes an unqualified property-only fix: FIFO cannot
-recover graph cycles lost before helper admission. Native `node.reliable`
-changes output tee semantics to first-eligible-mix transfer; it is not reliable
-broadcast for the current raw/WFS same-port fanout. The qualified HEART row
-transport contract is likewise not a generic full-frame stream contract.
-Independent review recommends establishing exact delivery/lease behavior with
-numbered UInt16 fanout and held-consumer tests before promoting a transport
-change. No reliability property or scientific graph topology has been changed.
 
 The explicitly ACTIVE `reference-campaign-progress-pulse-d7e4568-20261027`
 experiment completed three campaigns. Trial 2 lamp training stalled at exposure

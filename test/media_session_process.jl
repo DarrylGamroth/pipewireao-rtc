@@ -1,4 +1,4 @@
-# Optional source-cohort selector; see docs/SESSION_POLICY_MIGRATION.md.
+# Run with julia --startup-file=no --project=. test/media_session_process.jl
 module MediaSessionProcessTests
 using PipeWireAORTC, PipeWireAO, Test
 const C = PipeWireAORTC.ControlClient

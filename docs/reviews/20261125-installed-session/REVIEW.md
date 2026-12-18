@@ -165,7 +165,7 @@ that separate graph service sent SIGTERM. PipeWire reported wrong-context
 filter destruction and the process aborted during proxy cleanup with heap
 corruption. The trace establishes the disposal failure. The service-stop reproduction and repair follow below. All
 disposable services were retired.
-[Run configurations, lifecycle receipts and graph backtrace](classic-cpu-installed-admission-66df07e.tar.gz)
+[Run configurations, lifecycle receipts and graph backtrace](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261125-installed-session/classic-cpu-installed-admission-66df07e.tar.gz)
 
 ## Retained graph service shutdown
 

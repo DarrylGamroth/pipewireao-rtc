@@ -90,19 +90,13 @@ stream before it can estimate the residual. The test sequence supplies no
 history to that first real pair. In particular, the time to the first usable
 pair depends on the camera and its chop sequence.
 
-HEART's executor sends `RUN` to the configured blocks on `READY`. The
-READY contract allows pixel calibration, slope calculation and mode
-reconstruction while it keeps integrators inactive and sends no mirror
-commands. It allows cameras to start streaming later. A subsequent `LOOP`
-command can send `CORRECT` to the selected paths. See `include/hrtApi_READY_gen.h`
-and `source/rtcExec/src/hrtApiExec_LOOP.c` in HEART revision `1e50da7fd`. SPIDERS has a
-similar distinction in its integrator. On a data event both `Paused` and
+The SPIDERS integrator distinguishes measurement from integration.
+On a data event both `Paused` and
 `Playing` project the live measurement into modes. Only `Playing` adds
 the measured error to the integral. A paused integrator can still publish
 its held command. CACAO likewise allows a process to listen to an existing
 image stream and react to each update.
-[HEART launch and state evidence](startup.md#heart-reference)
-· [SPIDERS integrator](https://github.com/New-Earth-Lab/integratorservice/blob/b1cf30b4b4eefd265524ff375c9c8f652e792106/src/state-machine.jl#L229-L256)
+[SPIDERS integrator](https://github.com/New-Earth-Lab/integratorservice/blob/b1cf30b4b4eefd265524ff375c9c8f652e792106/src/state-machine.jl#L229-L256)
 · [CACAO processes and streams](https://cacao-org.github.io/cacao/)
 
 For CAL2, a proposed observing sequence uses the existing distinction between

@@ -14,6 +14,7 @@ import PipeWireAORTC:
     SourceControl,
     ParameterSource,
     DeploymentConfiguration
+import PipeWireAORTC.CorrectionRecovery as CR
 import PipeWireAORTC.MediaSession as Session
 import PipeWireAORTC.MediaSession:
     AbstractOrigin, ReadyOrigin, RunningOrigin, ParameterRefusal
@@ -23,6 +24,9 @@ const SPA = PipeWireAO.SPA
 const CC = ControlCodec
 const BC = OwnerBootstrapCodec
 const AC = AcquisitionLifecycleCodec
+const Runner = RunnerCodec
+const Envelope = ControlCodec
+include("helpers/correction_recovery_transport.jl")
 
 const IDENTITY = CC.ControllerIdentity(UInt32(7), UInt64(11), Int64(13))
 struct Group
@@ -278,6 +282,19 @@ end
     runtime.token = typemax(Int64)
     @test_throws ArgumentError next_control_token!(runtime)
 end
+@testset "Graph controls require the native status before writing" begin
+    stopped = PipeWireAO.run_control_status(10, 0, :stopped)
+    reset = PipeWireAO.reset_control_status(10, 0)
+    for (kind, argument, available) in ((:reset, nothing, stopped), (:run, true, reset))
+        runtime = Runtime([[available]])
+        limited = (ticket = (deadline = now(runtime) + Int64(2_000_000),),)
+        @test_throws "missing $kind-control status" node_operation!(
+            runtime, limited, UInt64(1), kind, argument
+        )
+        @test isempty(runtime.submitted)
+    end
+end
+
 @testset "Only a stopped graph may retry a refused reset during drain" begin
     handle = UInt64(1)
     properties = Dict("pipewireao.reset-control.retry-on-drain" => "true")
@@ -758,8 +775,8 @@ end
         values[name*":requested-generation"] = Pod(Int64(0))
         values[name*":active-generation"] = Pod(Int64(0))
     end
-    check(updates; origin = RunningOrigin()) =
-        check_correction!(runtime, origin, "graph", values, updates, Dict())
+    check(updates, expected = nothing; origin = RunningOrigin()) =
+        check_correction!(runtime, origin, "graph", values, updates, Dict(), expected)
     close_scc = Dict("correction:closed" => Pod(true))
     close_llowfs = Dict("llowfs-correction:closed" => Pod(true))
     @test check(close_scc) === nothing
@@ -777,29 +794,134 @@ end
     @test check(release) === nothing
 
     values[p*"state"] = Pod("released")
+    values[p*"request-token"] = Pod(Int64(7))
+    values[p*"requested-generation"] = Pod(Int64(9))
+    values[p*"active-generation"] = Pod(Int64(9))
     values[p*"closure-inhibited"] = Pod(false)
     values[p*"release-token"] = Pod(Int64(1))
     values[p*"controller-1-close-guarded"] = Pod(true)
     values[p*"controller-2-close-guarded"] = Pod(true)
     values[p*"controller-2-ready"] = Pod(true)
-    @test_throws ArgumentError check(close_scc)
-    @test check(close_llowfs) === nothing
-    @test_throws ArgumentError check(merge(close_scc, close_llowfs))
+    guard = RunnerCodec.RecoveryClose(17, 7, 1, 9, ("correction" => 0, "llowfs-correction" => 0))
+    @test_throws ArgumentError check(close_llowfs)
+    @test_throws ArgumentError check(close_scc, guard)
+    @test check(close_llowfs, guard) === nothing
+    @test_throws ArgumentError check(merge(close_scc, close_llowfs), guard)
+    @test_throws ArgumentError check(
+        close_llowfs, RunnerCodec.RecoveryClose(17, 7, 1, 9, ("llowfs-correction" => 0,))
+    )
+    # The selection does not narrow the generation check.
+    for name in ("correction", "llowfs-correction")
+        values[name*":requested-generation"] = Pod(Int64(1))
+        values[name*":active-generation"] = Pod(Int64(1))
+        @test_throws ArgumentError check(close_llowfs, guard)
+        values[name*":requested-generation"] = Pod(Int64(0))
+        values[name*":active-generation"] = Pod(Int64(0))
+    end
 
     values[p*"controller-2-close-guarded"] = Pod(false)
+    values[p*"controller-2-ready"] = Pod(false)
+    values[p*"controller-1-ready"] = Pod(true)
+    @test check(merge(close_scc, close_llowfs), guard) === nothing
+    @test check(close_llowfs) === nothing
     values["llowfs-correction:closed"] = Pod(true)
     values[CORRECTION_PREFIX*"llowfs-correction:closed.state"] = Pod("Closed")
     values[CORRECTION_PREFIX*"llowfs-correction:closed.requested"] = Pod(true)
     values[p*"reference-reached"] = Pod(false)
-    values[p*"controller-1-ready"] = Pod(true)
-    @test check(close_scc) === nothing
+    values["llowfs-correction:requested-generation"] = Pod(Int64(1))
+    values["llowfs-correction:active-generation"] = Pod(Int64(1))
+    @test_throws ArgumentError check(close_scc, guard)
+    partial = RunnerCodec.RecoveryClose(17, 7, 1, 9, ("correction" => 0, "llowfs-correction" => 1))
+    @test check(close_scc, partial) === nothing
+    @test_throws ArgumentError check(close_llowfs, partial)
     values[p*"controller-1-observation-monotonic-nanoseconds"] = Pod(
         now(runtime) - Int64(100_000_000)
     )
-    @test_throws ArgumentError check(close_scc)
+    @test_throws ArgumentError check(close_scc, partial)
     values[p*"controller-2"] = Pod("correction")
     @test_throws ArgumentError check(close_llowfs)
 end
+@testset "A native recovery close compares the last observed generation before writing" begin
+    transport = ScriptedTransport()
+    deadline = Int64(2_000_000_000)
+    operation = CR.protective_open!(transport, "graph"; deadline)
+    generation = Int64(operation.coordinator.loop_generation)
+    CR.resume!(operation; deadline)
+    command = something(transport.last_close)
+    header = CC.RequestHeader(IDENTITY, transport.instance, Int64(1), UInt32(13), deadline)
+    decoded = Runner.decode_request(CC.decode_request(Runner.encode_request(header, command))...)
+    config = Dict(
+        "node.pids" => Dict("graph" => 19),
+        "owners" => [Dict(
+            "pid" => 19, "bootstrap-node" => "bootstrap",
+            "bootstrap-instance" => string(transport.owner),
+        )],
+    )
+    info = Pod(PipeWireAO.prop_info_param(SPA.PropInfo("correction:closed", Pod(false))))
+    p = RECOVERY_PREFIX
+    control = CORRECTION_PREFIX * "correction:closed"
+    values = Dict(
+        CORRECTION_PREFIX * "version" => Pod(Int32(1)),
+        CORRECTION_PREFIX * "owner-instance" => Pod(transport.owner),
+        "pipewireao.run-control.actual-state" => Pod("running"),
+        control * ".state" => Pod("Open"),
+        control * ".fault" => Pod(""),
+        control * ".requested" => Pod(false),
+        "correction:closed" => Pod(false),
+        p * "version" => Pod(Int32(1)),
+        p * "controller" => Pod("correction"),
+        p * "state" => Pod("released"),
+        p * "closure-inhibited" => Pod(false),
+        p * "close-guarded" => Pod(true),
+        p * "request-token" => Pod(transport.recovery_token),
+        p * "recovery-generation" => Pod(transport.recovery_generation),
+        p * "release-token" => Pod(transport.release_token),
+        p * "requested-generation" => Pod(transport.virtual_requested),
+        p * "active-generation" => Pod(transport.virtual_active),
+        p * "reference-reached" => Pod(true),
+        p * "reference-timeout-ms" => Pod(Int32(100)),
+        p * "observation-sequence" => Pod(transport.source_sequence),
+        p * "observation-monotonic-nanoseconds" => Pod(transport.source_ns),
+    )
+    function admission(current)
+        snapshot = merge(values, Dict(
+            "correction:requested-generation" => Pod(current),
+            "correction:active-generation" => Pod(current),
+        ))
+        after = Dict(
+            "correction:requested-generation" => Pod(current + 1),
+            "correction:active-generation" => Pod(current + 1),
+            "correction:closed" => Pod(true),
+        )
+        props(fields) = Pod(PipeWireAO.props_param(SPA.Props(collect(fields))))
+        return Runtime(
+            [[info], [props(snapshot)], [props(after)]];
+            configuration = config, clock = transport.clock,
+        )
+    end
+
+    # Another writer adopted Open after the client's last read and before admission.
+    changed = admission(generation + 1)
+    @test_throws ArgumentError update_properties!(changed, job(changed), decoded)
+    @test isempty(changed.submitted)
+    unguarded = Runner.RunnerCommand(:properties_set, decoded.args[1:2]...)
+    old = admission(generation)
+    @test_throws ArgumentError update_properties!(old, job(old), unguarded)
+    @test isempty(old.submitted)
+    for field in ("request-token", "recovery-generation", "release-token",
+                  "requested-generation", "active-generation")
+        saved = values[p*field]
+        values[p*field] = Pod(policy_long(saved) + 1)
+        stale = admission(generation)
+        @test_throws ArgumentError update_properties!(stale, job(stale), decoded)
+        @test isempty(stale.submitted)
+        values[p*field] = saved
+    end
+    current = admission(generation)
+    update_properties!(current, job(current), decoded)
+    @test only(keys(named_values(only(current.submitted)))) == "correction:closed"
+end
+
 @testset "typed scalar admission and bitwise adoption" begin
     info = Pod(
         PipeWireAO.prop_info_param(

@@ -38,14 +38,14 @@ git-tree-sha1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                 ],
                 "environment" => Dict{String,String}(),
             ),
-            "artifacts" =>
-                Dict(name => C.sha256_file(joinpath(application, name)) for name in files),
+            "artifacts" => Dict(first(files) => nothing),
         )
         cohort = runtime_cohort(application, spec, prefix)
         @test cohort["launcher"]["path"] == joinpath(application, first(files))
-        @test cohort["launcher"]["sha256"] == spec["artifacts"][first(files)]
+        @test cohort["launcher"]["sha256"] == C.sha256_file(joinpath(application, first(files)))
         @test cohort["project"]["path"] == project
-        @test cohort["project"]["sha256"]["Manifest.toml"] == spec["artifacts"][last(files)]
+        @test cohort["project"]["sha256"]["Manifest.toml"] ==
+              C.sha256_file(joinpath(application, last(files)))
         @test cohort["project"]["selected_rtc_pin"]["version"] == "99.0.0"
         @test cohort["harness"]["rtc_version"] == string(pkgversion(PipeWireAORTC))
         hashes = cohort["harness"]["media_session_source_sha256"]
@@ -64,10 +64,19 @@ git-tree-sha1 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         @test_throws ArgumentError runtime_cohort(application, spec, prefix)
         rm(unexpected)
 
-        for file in files
-            altered = deepcopy(spec)
-            altered["artifacts"][file] = "unsealed"
-            @test_throws ArgumentError runtime_cohort(application, altered, prefix)
+        missing = merge(spec, Dict("artifacts" => Dict()))
+        @test_throws ArgumentError runtime_cohort(application, missing, prefix)
+        installed = joinpath(root, "installed")
+        cp(application, installed)
+        @test runtime_cohort(installed, spec, prefix; expected = cohort)["project"]["path"] ==
+              joinpath(installed, "runtime")
+        for file in ("runtime/Project.toml", "runtime/Manifest.toml")
+            target = joinpath(installed, file)
+            write(target, read(target, String) * "\n")
+            @test_throws "differs from the export" runtime_cohort(
+                installed, spec, prefix; expected = cohort
+            )
+            cp(joinpath(application, file), target; force = true)
         end
         retired = deepcopy(spec)
         retired["session-runtime"]["argv"][1] = "@PREFIX@/bin/wireplumber"

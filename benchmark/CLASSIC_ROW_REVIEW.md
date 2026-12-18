@@ -1,5 +1,7 @@
 # Classic row integration review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_ROW_REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-09-30. Independent source and retained-evidence review. The reviewed
 serial paths support the seven-frame, unsaturated functional result. No confirmed
 unfixed processing defect was found in this increment. Scientific qualification,
@@ -9,9 +11,9 @@ allocation remain separate gates. The existing 10⁻⁶ criterion is unchanged.
 ## Scope and provenance
 
 This review applies to the explicit benchmark increment under the
-[active authority map](../docs/README.md), [row design](CLASSIC_ROW_DESIGN.md),
+[active authority map](../docs/README.md), [row design](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_ROW_DESIGN.md),
 [precision review](CLASSIC_PRECISION_REVIEW.md), and
-[transport review](CLASSIC_TRANSPORT_REVIEW.md). It does not promote the archived
+[transport review](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_TRANSPORT_REVIEW.md). It does not promote the archived
 RTC architecture or establish physical operation.
 
 | Component | Inspected source |
@@ -68,16 +70,6 @@ loaders found the intended 352 × 352 detector, 11-row blocks, 188 subapertures 
 commands. The internal JFG measurement/column/count schema strings match at both
 ends. Rates are based on frame rate with the existing row declaration multiplier;
 no second factor of 32 was introduced.
-
-The FGN resolved configuration retains eleven F32 startup artifact paths, all
-pointing to the same prepared fixture used by JFG. The U32 origin array is
-compared with construction data, and the U8 mask is restricted to Boolean values
-before construction. Fused sensing receives the former SH parameter ports under
-`reconstruction:`. JFG's saved parameter hashes all match the current retained
-fixture files, and its saved source graph hash matches the committed fixture.
-The existing row-major conversion and the matrix shapes preserve the selected
-calibrations. No new AO equation, coefficient, watermark, camera backpressure,
-or HEART source change was found.
 
 The recurrence remains:
 
@@ -259,7 +251,7 @@ the >64 guard as a newly executed negative test.
 
 The serial row changes and CR-01 remedy are supported for the retained short
 functional gate. Original failures remain visible in
-[the row evidence](data/classic_row_development_20260930.json). CR-02's prospective
+[the row evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/classic_row_development_20260930.json). CR-02's prospective
 hashing remedy is source-reviewed; old runs retain their historical provenance
 limits. CR-03 and CR-04 remain explicit qualification boundaries. CR-05 is fixed.
 No additional production change is recommended on a hypothesis from this review.

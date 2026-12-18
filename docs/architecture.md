@@ -133,7 +133,7 @@ WirePlumber process may provide declared site/device policy, but is not an RTC
 dependency and must not own RTC admission, lifecycle or declared application
 links. For the implemented scope and instrument qualification, see the
 [current roadmap](roadmap.md#current-work) and
-[migration record](SESSION_POLICY_MIGRATION.md). Previous WirePlumber results
+[migration record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/SESSION_POLICY_MIGRATION.md). Previous WirePlumber results
 remain evidence for their original provider and scope.
 
 WirePlumber’s standard linking policy coalesces graph changes into a rescan
@@ -217,70 +217,9 @@ lifecycle to the PipeWire core. Detector frames travel directly between
 scientific nodes in either arrangement.
 [Controller admission and instrument profiles](validation/session-orchestration-20261121/README.md)
 
-## Earlier active scope (superseded)
-
-The former implementation began with the Rust Statig runner described below.
-The paragraphs and milestones through this historical scope record the
-original implementation baseline; they are not current provider allocations.
-Current ownership follows
-[RTC-ARCH-026](HEADLESS_RTC_DESIGN.md); the existing implementation and
-its receipts remain evidence for their recorded scope, not qualification of
-that replacement. The following baseline and increments describe the former
-implementation, not current ownership:
-
-- one simulated or recorded complete-frame source;
-- one `fgn-native` execution composite;
-- one simulated, discard, or otherwise non-actuating sink;
-- one small Rust runner with a Statig hierarchical lifecycle and diagnostics;
-- initial scalar properties and ndarray parameters;
-- ordinary read-only PipeWire inspection; and
-- numerical and state-equivalence tests against the maintained direct or fused
-  Algorithm reference.
-
-After that fixture, the active RTCW composition increment adds only:
-
-- a serial chain of two declared `fgn-native` filter-graph instances;
-- one declared source forked to two filter-graph instances, each with its own
-  non-actuating sink;
-- two independent declared source → graph → sink paths in one session;
-- declared execution groups for whole-chain, independent-path, and fork-branch
-  start and stop control;
-- exact PipeWire links from the same standard configuration; and
-- optional scientific inspection through standard PipeWire introspection and
-  suitable bounded non-gating observation surfaces.
-
-The next reference-system increment adds one externally owned AdaptiveOpticsSim
-WFS source, one externally owned simulated command sink, and one or more
-processing graphs between them. The first fixture uses a runner-owned FGN
-graph; the following substitution fixture uses an externally owned
-`FilterGraphs` node with the same public contract. The integration
-package, not AdaptiveOpticsSim, owns PipeWire stream and acquisition-metadata
-mapping.
-These minimal-fixture endpoint counts do not limit an AOS application's sources
-or sinks.
-
-The first maintained fixture is the minimal complete-frame source → graph →
-discard path. The AdaptiveOpticsSim HIL reference follows the RTCW composition
-fixtures. REVOLT Classic, with its 277-actuator command vector and explicit
-SHWFS subaperture origins, follows that reference-system increment.
-
-The following are not part of the active baseline:
-
-- physical cameras or deformable mirrors;
-- permission to enter a correction-authorized state;
-- operational instrument authority, safe-state arbitration, or multi-process
-  fencing;
-- scientific stream recording, full instrument-state audit, or run reconstruction;
-- row-block, region-block, fixed-worker, or multi-batch scheduling;
-- runner-hosted Julia graph execution;
-- remote control, a web gateway, or WebRTC preview;
-- host-wide scheduling changes, NUMA policy, or strict-island qualification; and
-- operational, safety, deadline, tail-latency, or target-host qualification
-  claims.
-
-These exclusions are deliberate. A later project may select one capability
-from the archive, revise it against current interfaces, and add it without
-changing scientist-authored algorithms.
+The [original runner fixtures and exclusions](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/architecture.md#earlier-active-scope-superseded)
+describe the initial development baseline. Current exclusions are listed under
+[deferred capabilities](roadmap.md#deferred-capabilities).
 
 ## Headless artifact catalog
 
@@ -431,7 +370,8 @@ stopping and reloading the development session.
 For a configured sparse ndarray parameter, the runner realizes one ordinary
 PipeWire output stream with the local development-only
 `pipewireao.runtime-parameter` factory identity. The configuration declares
-its exact output contract, graph input, link, and initial payload reference.
+its exact output contract, graph input, Link and optional
+[FITS preload](JULIA_DEPLOYMENT_USAGE.md#fits-parameter-preloads).
 The runner owns only that source and link; it does not inspect the delegated
 `filter.graph` body to discover an internal parameter route. PipeWireAO and
 the graph host remain responsible for worker handoff and frame-boundary
@@ -479,9 +419,7 @@ introduces another graph executor or private transport.
 The deprecated product name is not part of the RTC domain model. Runner-local
 configuration uses `pipewireao.fgn-native`, and implementation types use FGN
 terminology. Scientific schema identifiers now use the shared typed catalog
-described below. Frozen validation records and externally owned HEART contracts
-retain their original identifiers; legacy Rust artifact paths remain historical
-package boundaries.
+described below. Frozen records retain their original identifiers in Git.
 
 ## Scientist boundary
 
@@ -638,8 +576,8 @@ depend on benchmark scripts, temporary evidence directories or git worktrees.
 On 2026-11-06 the user selected PipeWireAORTC as a registered application
 dependency rather than a copied SDK tree. New applications resolve the RTC
 implementation through their exported Project and Manifest. Pkg manages the
-registered dependency closure. The deployment catalog checksums runtime inputs
-outside that environment.
+registered dependency closure. The deployment catalog lists runtime inputs
+outside that environment by package-relative path with a null value.
 Path/source overrides and application development workspaces are rejected.
 The package checkout retains its development test workspace; consuming the
 package as a dependency does not include that workspace in the application's
@@ -647,10 +585,9 @@ dependency closure. Package resources come from the selected installed package.
 
 Instrument repositories own physical identity, simulation definitions, RTC
 configuration, graphs and profiles. Shared export code compiles those declarations
-into a fresh application. Only the small generated RTC shell launcher is
-staged under `rtc/bin`; authored RTC files are preserved. Installation and startup
-use the registered application environment without a copied-source fallback.
-Existing sealed SDKs retain their matching old tools rather than being converted.
+into a fresh application. Installation generates the shell launcher,
+service units and activation record for the selected registered environment.
+Instrument declarations stay in the source repository.
 
 A site may select a shared runtime for its installed services. The site
 records the resolved Julia Project and Manifest as an immutable release.
@@ -750,25 +687,10 @@ instrument influence models and hybrid calibration do not imply scientific
 closed-loop convergence; that needs a separately validated interaction
 calibration and plant oracle.
 
-## HEART simulation bridge
+## Retired deployment decision
 
-This is decision **RTC-ARCH-022**: compose an unchanged external HEART RTC
-with the installed AOS plant through the maintained SPA Standard WFS sink and
-Standard DM source. An explicit `external-rtc` session owns only the PipeWire
-links between external simulation and bridge endpoints. It has no FGN/JFG
-processing graph or scientific substitute for HEART. The private core owns the
-SPA bridge nodes; a supervised application owns HEART's native process and
-control client. Simulation algorithms and GPU execution remain outside native
-callbacks. The initial profile is non-actuating and finite, completion-paced.
-
-HEART retains its ordinary progressive stdWfs receiver. The SPA sink packetizes
-complete simulated ADC frames; optional packet pacing models transport readout,
-not progressive optical detector generation. Received DM arrays require an
-explicit actuator-order and OPD/displacement convention. Wire micrometres are
-converted once by the SPA source; the simulation boundary receives metres.
-HEART calibration offsets come from the simulated plant under RTC-DEV-027.
-Measured matrices remain hybrid calibration. Configuration preparation and
-external lifecycle integration do not authorize changes to HEART source.
+**RTC-ARCH-022** and [RTC-DEV-028](operations.md#rtc-dev-028--retired)
+are retired. Both identifiers remain reserved.
 
 ## Instrument calibration through deployed endpoints
 
@@ -838,9 +760,8 @@ are excluded from this session. This establishes integration hold by topology
 without changing controller coefficients or adding a scientific algorithm.
 
 The complete-frame topology also declares a raw acquisition observer link
-between the external simulated detector source and an external collector. This
-extends RTC-DEV-028's former restriction of direct source-to-sink links to
-`external-rtc`: complete-frame links between two application-owned external
+between the external simulated detector source and an external collector. Under
+RTC-DEV-029, complete-frame links between two application-owned external
 endpoints are admitted alongside the required processing graphs. All existing
 port compatibility, rate, group, passive-link and producer checks still apply.
 Factory-owned direct links and row-block admission retain their restrictions.
@@ -893,7 +814,7 @@ the simulator's correlated adoption before generating exposures. Probe tokens
 advance independently of exposure identities. Publication of a detector buffer
 does not establish WFS completion: the owner must consume all required WFS
 outputs, including validity where provided, before acknowledging that exposure
-and admitting another. HEART uses the SPA stdWfs/stdDM UDP bridge; FGN/JFG use
+and admitting another. FGN and JFG use
 native PipeWire ndarray ports. The RTC lifecycle owner executes neither WFS
 processing nor detector simulation.
 
@@ -901,9 +822,8 @@ processing nor detector simulation.
 
 This is decision **RTC-ARCH-024**: replace local live JSON requests and replies
 with standard PipeWire Node parameters and events on the existing private core.
-This applies to supervisor/operator control, the Rust lifecycle runner,
-calibration and correction owners, the calibration action endpoint, and the
-supervised HEART wrapper. The completed simulator source path retains its
+This applies to operator control, MediaSession, calibration and correction
+owners and the calibration action endpoint. The completed simulator source path retains its
 prepared native SPA run/reset/query contract. Persisted configuration, recipes,
 immutable captures and reports retain their current formats.
 
@@ -921,7 +841,7 @@ callback and publishes its typed completion afterward. Scientists continue to
 write ordinary transport-neutral algorithms and properties.
 
 The migration is dependency ordered under RTC-DEV-030. The
-[design](CONTROL_MIGRATION_DESIGN.md),
+[design](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CONTROL_MIGRATION_DESIGN.md),
 [control inventory](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/LIVE_CONTROL_INVENTORY.md),
 [mechanism proof](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/NATIVE_CONTROL_FILTER_PROOF.md) and
 [independent review](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/NATIVE_CONTROL_MIGRATION_REVIEW.md) distinguish selected
@@ -1427,8 +1347,8 @@ file; all remaining graph, calibration, control and output paths are relative to
 the physical instrument directory. Shared cold preparation invokes existing AOS
 factories/compiler; AOS has no RTC configuration reader. The version 3 PipeWire
 simulator wrapper selects the YAML definition with `plant.definition` and the RTC
-configuration explicitly with `rtc_configuration`. The older version 2 route
-remains for instruments that select a package and `plant.settings.mirror_description`.
+configuration explicitly with `rtc_configuration`. The wrapper requires the instrument
+publication, calibration identity and prescription identity.
 
 The RTC can generate its schema 2 publication with no simulation files present.
 The wrapper's `instrument` and `calibration_identity` values derive from the RTC
@@ -1497,7 +1417,7 @@ queue fragments under `rtc/`, optional analysis under `analysis/`, GUI views
 under `gui/`, and calibration recipe/inputs/artifacts/records under `calibration/`.
 `InstrumentExport.prepare` copies this source into fresh output, applies an
 explicit host deployment profile, renders shared core/client templates, generates
-the publication and records runtime input checksums in the deployment catalog.
+the publication and inventories runtime input paths in the deployment catalog.
 A matching registered Manifest is required for installation. Output without
 a Manifest supports offline preparation. The exporter owns no processes,
 links or live controls.

@@ -14,13 +14,13 @@ samples are in [`data/latest_hold_20260929_raw.tar.zst`](data/latest_hold_202609
 (SHA-256 `10aaf8d4e40b8ef32b5c729174af5a39c614e29c178ed47508a2f01b8482f41e`).
 [`data/latest_hold_20260929.json`](data/latest_hold_20260929.json) gives
 per-run statistics and raw CSV hashes. The host and source revisions are in
-[`data/latest_hold_environment_20260929.json`](data/latest_hold_environment_20260929.json).
+[`data/latest_hold_environment_20260929.json`](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/latest_hold_environment_20260929.json).
 These artifacts record a dirty SPA plugin checkout and the exact installed
 build tree; its revision alone cannot reproduce that plugin binary.
 The environment record preserves the harness source hash captured during the
 run series and records the later cleanup/test source hash separately. The
 RTC-owned node and measured C callback source hashes did not change.
-The [run commands](RUN_COMMANDS_20260929.md) identify the timing and
+The [run commands](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/RUN_COMMANDS_20260929.md) identify the timing and
 pool-replacement launches. The archive also retains the fail-before stale
 Props assertion, all successful source logs, and the ordinary-scheduling
 failure's partial source records.

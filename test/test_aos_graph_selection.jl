@@ -15,6 +15,16 @@ Base.include(@__MODULE__, joinpath(@__DIR__, "aos_graph_documents.jl"))
         config = joinpath(directory, "simulation.conf")
         C.write_json(config, document)
         @test Owner.configuration(config).plant.graph == "production"
+        @test Owner.configuration(config).instrument == realpath(joinpath(directory, "instrument.json"))
+        for key in ("instrument", "calibration_identity", "rtc_configuration", "prescription_identity")
+            incomplete = copy(document)
+            delete!(incomplete, key)
+            @test_throws ArgumentError Owner.configuration(config, incomplete)
+        end
+        absolute = merge(document, Dict("instrument" => joinpath(directory, "instrument.json")))
+        @test_throws PipeWireAORTC.DeploymentConfiguration.DeploymentError Owner.configuration(
+            config, absolute
+        )
         @test !Owner.configuration(config).pupil_output
         document["pupil_output"] = true
         C.write_json(config, document)

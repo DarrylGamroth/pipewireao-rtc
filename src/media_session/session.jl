@@ -7,6 +7,8 @@ struct ShutdownRequested <: AbstractEvent
 end
 ShutdownRequested() = ShutdownRequested(false)
 
+include("access.jl")
+
 mutable struct Admission
     deployment::SessionAdmission.InstalledAdmission
     remote::String
@@ -24,12 +26,14 @@ mutable struct Session{C,R,F,G,S<:Clocks.AbstractNanoClock}
     configuration::Dict{String,Any}
     admission::Union{Nothing,Admission}
     declared_links::Vector{DeploymentConfiguration.LinkDeclaration}
+    groups_plan::Vector{DeploymentConfiguration.ExecutionGroup}
     link_plan::Union{Nothing,SessionConfiguration.LinkPlan}
     loop::MainLoop
     context::Context{MainLoop}
     core::C
     registry::R
     registry_listener::ManagedListener
+    access::Union{Nothing,SessionAccess}
     endpoint::F
     controller_endpoint::G
     const owner::Task
@@ -82,6 +86,7 @@ function Base.getproperty(session::Session, field::Symbol)
 end
 
 link_plan(session::Session) = session.link_plan
+execution_groups(session::Session) = session.groups_plan
 
 include("admission.jl")
 
@@ -572,6 +577,7 @@ function observe_controllers!(session::Session)
     if observations != session.controller_facts
         Ingress.controllers!(session.ingress, observations)
         session.controller_facts = observations
+        session.access === nothing || authorize_controllers!(session, session.access)
     end
     session.admitted_local = Ingress.admitted_controller(session.ingress, local_id)
     if local_controller_identity === nothing
@@ -593,6 +599,10 @@ function update!(session::Session, event::ControllerAdded)
     return nothing
 end
 function update!(session::Session, event::GlobalRemoved)
+    if session.access !== nothing
+        delete!(session.access.clients, event.id)
+        delete!(session.access.writers, event.id)
+    end
     object = find_object(session, event.id)
     if object !== nothing
         count = length(session.ingress.controllers)
@@ -669,7 +679,7 @@ function serve!(session::Session)
         session.loop, Base.SIGTERM, (_, _) -> stage!(session.queue, ShutdownRequested())
     )
     admission = session.admission
-    stop_file = if admission !== nothing && get(admission.deployment.record, "cooperative_stop", false)
+    stop_file = if admission !== nothing
         SessionAdmission.stop_request_path(admission.deployment)
     else
         nothing
@@ -728,10 +738,22 @@ function endpoint_properties(profile, instance, name)
     return properties
 end
 
-session_core(context, remote, queue) =
-    CoreConnection(
+# CoreConnection takes ownership of its descriptor, even on failure.
+function manager_fd(socket::Base.PipeEndpoint)
+    # Linux F_DUPFD_CLOEXEC keeps the manager connection out of child processes.
+    fd = ccall(:fcntl, Cint, (Cint, Cint, Cint...), reinterpret(Cint, Base._fd(socket)), 1030, 3)
+    Base.systemerror("fcntl", fd == -1)
+    close(socket)
+    return fd
+end
+
+function session_core(context, remote, queue, manager = nothing, unit = nothing)
+    properties = Dict("remote.name" => remote)
+    unit === nothing || (properties[DeploymentConfiguration.MANAGER_UNIT_KEY] = unit)
+    return CoreConnection(
         context;
-        properties = Dict("remote.name" => remote),
+        fd = manager === nothing ? nothing : manager_fd(manager),
+        properties,
         on_info = (_, info) -> stage!(queue, CoreUpdated(info)),
         on_done = (_, id, sequence) -> stage!(queue, CoreDone(id, sequence)),
         on_error = (_, id, sequence, error) ->
@@ -739,6 +761,7 @@ session_core(context, remote, queue) =
         on_bound_id = (_, local_id, global_id) ->
             stage!(queue, ClientBound(local_id, global_id)),
     )
+end
 
 session_controller(core, controller_properties) =
     Filter(core, "RTC controller"; properties = controller_properties)
@@ -964,6 +987,7 @@ The creating task must stay on its creating OS thread.
 function Session(
     path::AbstractString; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     attachment = nothing,
+    manager = nothing,
 )
     file = realpath(path)
     override = get(ENV, "PIPEWIREAO_CONFIG_NAME", file)
@@ -991,11 +1015,11 @@ function Session(
     declared_links = if link_plan === nothing
         links = DeploymentConfiguration.validate_session_links(spec)
         isempty(links) && throw(ArgumentError("session requires a declared connection"))
-        DeploymentConfiguration.validate_execution_groups(spec, links)
         links
     else
         link_plan.declarations
     end
+    groups_plan = DeploymentConfiguration.execution_groups(spec, declared_links)
     validate_external_stream(configuration, declared_links)
     source_end_supported = !external_stream(configuration)
     modules = [entry["name"] for entry in config["context.modules"]]
@@ -1005,6 +1029,9 @@ function Session(
     admission = deployment === nothing ? nothing : Admission(
         deployment, config["context.properties"]["remote.name"], false, false,
     )
+    remote = config["context.properties"]["remote.name"]
+    access = session_access(remote, spec, deployment, manager)
+    site_unit = access === nothing ? nothing : access.unit
     queue = EventQueue()
     objects = Dict{UInt32,Object}()
     loop = MainLoop()
@@ -1016,20 +1043,15 @@ function Session(
     controller = nothing
     try
         context = Context(loop; properties = Dict("config.name" => file))
-        core = session_core(context, config["context.properties"]["remote.name"], queue)
-        if attachment !== nothing
-            pid = deployment.record["owners"]["core"]["pid"]
-            deadline = min(
-                attachment.deadline,
-                Base.checked_add(Clocks.time_nanos(clock), Int64(10_000_000_000)),
-            )
-            verify_attachment_core!(loop, core, queue, pid; deadline, clock)
-        end
+        core = session_core(context, remote, queue, manager, site_unit)
         registry = Registry(core)
         controller_name = configuration["controller.node.name"]
         listener = add_listener!(
             registry;
             on_global_added = (_, object) -> begin
+                if access !== nothing && visible_object(object)
+                    stage!(queue, AccessAdded(object.id, _serial(object.properties)))
+                end
                 if object.type == "PipeWire:Interface:Node"
                     name = get(object.properties, "node.name", "")
                     if name == controller_name || startswith(name, ControlClient.CONTROLLER_NODE_PREFIX)
@@ -1043,6 +1065,12 @@ function Session(
                 nothing
             end,
         )
+        if attachment !== nothing || site_unit !== nothing
+            pid = deployment.record["owners"]["core"]["pid"]
+            deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(10_000_000_000))
+            attachment === nothing || (deadline = min(deadline, attachment.deadline))
+            verify_attachment_core!(loop, core, queue, pid; deadline, clock, access, registry)
+        end
         instance = parse(Int64, configuration["instance"])
         controller_instance = parse(Int64, configuration["controller.instance"])
         controller_properties = endpoint_properties(
@@ -1071,12 +1099,14 @@ function Session(
             configuration,
             admission,
             declared_links,
+            groups_plan,
             link_plan,
             loop,
             context,
             core,
             registry,
             listener,
+            access,
             endpoint,
             controller,
             current_task(),
@@ -1224,8 +1254,10 @@ function main(arguments = ARGS)
     return SessionAdmission.with_installed_attachment(Base.Fix1(run_session, config), config)
 end
 
-function run_session(config, attachment)
-    session = Session(config; attachment)
+run_session(config, manager::Base.PipeEndpoint) = run_session(config, nothing; manager)
+
+function run_session(config, attachment; manager = nothing)
+    session = Session(config; attachment, manager)
     result = try
         serve!(session)
     catch primary
@@ -1239,8 +1271,7 @@ function run_session(config, attachment)
     close(session)
     admission = session.admission
     if result == 0 && admission !== nothing && admission.notified
-        cooperative = get(admission.deployment.record, "cooperative_stop", false)
-        cooperative && session.machine.quit_failure !== nothing && return 1
+        session.machine.quit_failure !== nothing && return 1
         SessionAdmission.finish_installed_quit!(
             admission.deployment, admission.systemd_stop; clock = session.source_clock
         )

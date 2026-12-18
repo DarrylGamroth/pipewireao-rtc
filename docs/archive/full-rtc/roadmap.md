@@ -27,7 +27,7 @@ command and audit contracts and does not promote an implementation claim.
 | System | Scientific execution and transport | Lifecycle and process ownership | Main strength | Main cost or lesson |
 | --- | --- | --- | --- | --- |
 | pyRTC | Python components exchange arrays through shared memory. A soft RTC can assemble components in one process; a hard RTC launches hardware components as subprocesses and uses lightweight command sockets. | Components primarily expose `alive` and `running`; scripts and launchers coordinate the system. | Very low barrier for a scientist to assemble, modify, and inspect a loop. | The ease comes from weak system-wide contracts: no authoritative instrument state machine, correction authority, atomic deployment, or hard real-time admission boundary. |
-| HEART | C blocks are grouped into pipes, commonly in one server process. Blocks have command and worker threads and exchange data through circular buffers. | Blocks follow explicit states from construction and readiness through running and correcting. Pipes coordinate block state and correction permission; systemd and scripts manage services. | Clear AO-specific lifecycle vocabulary and mature high-rate execution. | Scientists inherit block, circular-buffer, command, and configuration machinery. Same-process grouping and shared infrastructure increase coupling. |
+
 | CACAO | C processes and `milk` commands communicate through ImageStreamIO shared-memory images and semaphores. | Shell tools, process-control interfaces, status files, locks, process lists, and terminal sessions form much of the operational control plane. | Proven AO stream workflows, calibration staging, and inspectable shared data. | Operational meaning is distributed across shell conventions, files, streams, and process state. Reconstructing exact intent and failure atomicity is difficult. |
 | SCExAO Camstack | A native frame grabber publishes ImageStreamIO data while a Python camera personality owns control, camera modes, technical polling, and ordered dependent transforms or transports. | Each camera is an operational session, commonly comprising a control process, acquisition process, and several tmux-managed local or remote dependents exposed through Pyro and optional Redis state. | Strong per-camera identity, process isolation, configuration personality, and explicit dependent-service ownership. | The useful camera-session unit is spread across tmux, shell commands, Pyro, ImageStreamIO, Redis, and Python inheritance; PipeWireAO can retain the unit without importing those mechanisms. |
 | MagAO-X | Individual `MagAOXApp` processes use INDI for control/status and ImageStreamIO for image data; CACAO supplies the main AO loop. | Each application has a substantial device lifecycle. Python and shell tooling launch process lists, commonly in terminal sessions, while operators supervise recovery. | Broad instrument operations: device control, telemetry, recording, metadata, and observatory integration. | Multiple control and data systems plus per-application boilerplate make the complete system powerful but operationally complex. |
@@ -41,7 +41,7 @@ command and audit contracts and does not promote an implementation claim.
 | System | Configuration and artifacts | Telemetry and recording | Reusable lesson |
 | --- | --- | --- | --- |
 | pyRTC | YAML component configuration and Python construction scripts; matrices and calibration values are loaded by components. | A lightweight telemetry helper captures finite raw samples, and Python tools display data. | Preserve the immediacy of script assembly and quick inspection. Add a resolved manifest and explicit activation semantics. |
-| HEART | YAML configures blocks, circular buffers, and telemetry streams. Runtime configuration and status are visible through shared management structures. | Dedicated telemetry threads decimate and write circular-buffer streams to files or sockets, with loss and corruption reporting. | Lifecycle, stream identity, and loss accounting should be standard, not application-specific. |
+
 | CACAO | Instrument trees contain many text files, stream links, FITS matrices, staged calibration directories, and explicit adoption steps. | ImageStreamIO makes internal arrays visible; downstream processes record or inspect selected streams. | Keep staging and adoption of calibration artifacts, but replace implicit directory conventions with typed manifests and transactions. |
 | SCExAO Camstack | Python camera, frame-grabber, camera-model, and instrument-personality layers bind predefined modes, expected dimensions, hardware endpoints, scheduling, and dependent processes. | ImageStreamIO keywords, Redis projection, Pyro controls, technical polling, and shared-memory viewers expose camera data and state. | Preserve a camera session that binds physical identity, profile, acquisition, transforms, and recovery; express it through an admitted RTC deployment, SPA properties and metadata, PipeWire graph nodes, and service-manager supervision. |
 | MagAO-X | Per-application configuration files and role-specific process lists are combined with CACAO loop configuration and calibration artifacts. | Binary telemetry, log managers, database ingestion, dashboards, XRIF stream recording, and FITS export cover operations well. | Separate low-rate telemetry, image recording, event logs, and export. Preserve acquisition identity across all of them. |
@@ -73,7 +73,7 @@ Some directories are supporting layers rather than independent RTCs:
 
 The important conclusion is not that one existing RTC should be copied. Each
 one has solved a different part of the problem. PipeWireAO should retain
-pyRTC's authoring ease, HEART's lifecycle clarity, CACAO's calibration
+pyRTC's authoring ease, CACAO's calibration
 adoption discipline, Camstack's per-camera operational sessions, MagAO-X's
 operational telemetry, TAO-RT's single-writer device semantics, Raven's
 inspectable graph, and SPIDERS' typed services and replay—without importing
@@ -204,20 +204,20 @@ the inspected Calculon/PipeWireAO work, not the target in the
 | --- | --- | --- | --- |
 | Scientist writes an algorithm without transport code | pyRTC and ordinary Julia/Python functions | Strong in Rust declarations; Julia declarations and standalone-client/compiler probes are partial | Strong and equivalent in Rust and Julia, with provider registration but no central adapter edit |
 | Scientist composes a visible graph | pyRTC scripts and Raven pipelines | Standard config and generated examples exist; no shared script/GUI editor model or admitted Julia composite | Typed script builder and GUI over one standard graph model with selectable `fgn-native` and `julia-runtime` execution profiles |
-| Bounded typed real-time data plane | HEART and specialized C loops | Strong proof-of-concept contracts and tests; target hardware qualification remains | Explicit deployment-specific latency and overload admission |
-| Progressive row-block processing | HEART camera/pixel pipeline | Contract and fixed-worker SHWFS/PWFS paths exist; instrument sources, scheduling, and asynchronous multi-batch operation are not yet qualified | Per-camera declared readout model and measured camera-to-DM benefit |
+| Bounded typed real-time data plane | Specialized C loops | Strong proof-of-concept contracts and tests; target hardware qualification remains | Explicit deployment-specific latency and overload admission |
+| Progressive row-block processing | Camera and pixel pipeline | Contract and fixed-worker SHWFS/PWFS paths exist; instrument sources, scheduling, and asynchronous multi-batch operation are not yet qualified | Per-camera declared readout model and measured camera-to-DM benefit |
 | Camera-session isolation | SCExAO Camstack camera personalities and acquisition processes | Camera SPA factories and exported-node mechanism exist; no production generic host or RTC camera-session reconciliation | One admitted physical camera per default host, explicit dependent transforms, stable generations, bounded recovery, and measured co-location exceptions |
-| Instrument lifecycle | HEART blocks and MagAO-X applications | Missing above individual PipeWire node/module state | One AO-level state machine with guarded requested and observed transitions |
-| Correction authority and safe DM | HEART correction state and device applications | Device reset behavior exists in parts; system authority is missing | RTC lifecycle authorization plus one observed, bounded, device-enforced grant and independent expiry per admitted physical command domain |
+| Instrument lifecycle | MagAO-X applications | Missing above individual PipeWire node/module state | One AO-level state machine with guarded requested and observed transitions |
+| Correction authority and safe DM | Device applications | Device reset behavior exists in parts; system authority is missing | RTC lifecycle authorization plus one observed, bounded, device-enforced grant and independent expiry per admitted physical command domain |
 | Device command completion | TAO-RT serial and completion counters | PipeWire control and property acknowledgements are component-specific | Uniform request, acceptance, active generation, timeout, and failure evidence |
 | Calibration staging and adoption | CACAO calibration workflows | Parameter preparation/adoption exists inside the graph | Typed artifact resolver, qualification, digest, atomic activation, and rollback |
 | Exact deployment provenance | Partial conventions across mature systems | Missing system-level resolved manifest | Immutable admitted manifest plus append-only changes and final run record |
 | Live graph inspection | Raven, ImageStreamIO tools, and INDI clients | Strong registry/property basis; generic ndarray viewing exists | Complete engineering view plus AO-specialized visualizations |
 | Operational GUI control | MagAO-X/INDI operator tools | Direct node/property controls only | RTC application lifecycle, artifact, graph-generation, and fault workflows |
-| Telemetry and metrics | HEART telemetry and MagAO-X binary telemetry | Per-node data and metadata exist without a common RTC contract | Standard counters, acquisition identity, event log, and timing summaries |
+| Telemetry and metrics | MagAO-X binary telemetry | Per-node data and metadata exist without a common RTC contract | Standard counters, acquisition identity, event log, and timing summaries |
 | Continuous recording and run catalog | MagAO-X XRIF/Lookyloo and SPIDERS archive | No general recorder/catalog | Bounded non-gating recorders, loss accounting, catalog, and format adapters |
 | Replay and regression | SPIDERS archive/replay and offline pyRTC workflows | Component and numerical tests, but no run-level replay | Reconstruct a deployment from a run and compare every selected boundary |
-| Process supervision | HEART systemd and mature operational scripts | Daemon/modules can be launched, but no generated RTC service deployment | systemd owns processes; the RTC application owns logical readiness and correction |
+| Process supervision | Mature operational scripts | Daemon/modules can be launched, but no generated RTC service deployment | systemd owns processes; the RTC application owns logical readiness and correction |
 | Simulation portability | pyRTC and Calculon's transport neutrality | Calculon algorithms remain independently testable | Same scientific graph model can be executed by PipeWireAO or AdaptiveOpticsSim |
 
 ## What is missing
@@ -565,7 +565,7 @@ tests:
 | Workspace | Revision or status |
 | --- | --- |
 | `RTC_planning/pyRTC` | `1c0a55e81433` |
-| `RTC_planning/heart` | `4831cce49bd5` |
+
 | `RTC_planning/cacao` | `ecfb694cb319` |
 | `RTC_planning/camstack` | parent `RTC_planning` workspace at `0196c1b67591`; inspected camera session, control/acquisition split, dependent-process, shared-memory, Pyro, Redis, and tmux behavior |
 | `RTC_planning/MagAOX` | `66a6087f7c4d` |

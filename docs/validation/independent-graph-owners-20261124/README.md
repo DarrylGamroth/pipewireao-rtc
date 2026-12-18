@@ -54,8 +54,7 @@ and data Nodes and all session Link serials changed.
 This restart saved **4.667 s (35%)** in one matched pair. The earlier cold
 activations on the same candidate took 16.799 and 17.333 s under different
 source/host conditions. The fixture used ordinary workstation scheduling.
-These measurements establish neither a worst-case bound nor a comparison
-with instrument-matched HEART hardware.
+These measurements do not establish a worst-case bound.
 
 For the warm 8.833 s run, the fixture confirmed a new camera sample while
 held and sent explicit Start. After the Start acknowledgement, LLOWFS

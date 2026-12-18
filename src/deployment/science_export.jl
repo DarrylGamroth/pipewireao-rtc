@@ -3,66 +3,6 @@ module ScienceExport
 using JSON
 using PipeWireAO
 using ..Common
-import ..Schemas
-
-const RAW_SCHEMA = Schemas.identifier("raw_detector_pixels")
-const ROW_SCHEMA = Schemas.identifier("raw_pixel_row_block")
-const COMMAND_SCHEMA = Schemas.identifier("demanded_pdm_command")
-const TYPE_BYTES = Dict(
-    "F32_LE" => 4, "F64_LE" => 8, "U16_LE" => 2, "U32_LE" => 4, "U8" => 1, "Bool" => 1
-)
-const JULIA_TYPES = Dict(
-    "F32_LE" => "Float32",
-    "U16_LE" => "UInt16",
-    "U32_LE" => "UInt32",
-    "U8" => "UInt8",
-    "Bool" => "Bool",
-)
-
-struct Parameter
-    name::String
-    endpoint::String
-    element_type::String
-    shape::Vector{Int}
-    file::String
-    schema::String
-    function Parameter(name, endpoint, element_type, shape, file, schema)
-        new(
-            String(name),
-            String(endpoint),
-            String(element_type),
-            Int[shape...],
-            String(file),
-            String(schema),
-        )
-    end
-end
-Parameter(name, endpoint, element_type, shape, file) = Parameter(
-    String(name),
-    String(endpoint),
-    String(element_type),
-    Int[shape...],
-    String(file),
-    "",
-)
-Parameter(item::AbstractDict) = Parameter(
-    item["name"],
-    item["endpoint"],
-    item["element_type"],
-    item["shape"],
-    item["file"],
-    get(item, "schema", ""),
-)
-parameter_dict(p::Parameter) = Dict{String,Any}(
-    "name" => p.name,
-    "endpoint" => p.endpoint,
-    "element_type" => p.element_type,
-    "shape" => p.shape,
-    "file" => p.file,
-    "schema" => p.schema,
-)
-
-write_json(path::AbstractString, value) = Common.write_json(path, value)
 
 # Keep the bare-string subset conservative. Native SPA parsers also recognize
 # non-JSON numbers such as NaN and Inf, so those strings must remain quoted.
@@ -172,80 +112,6 @@ function write_spa_config(
     return path
 end
 
-_payload_dimension(dimension) =
-    throw(ArgumentError("payload dimensions must be positive integers"))
-_payload_dimension(::Bool) =
-    throw(ArgumentError("payload dimensions must be positive integers"))
-_payload_dimension(dimension::Integer) =
-    dimension > 0 || throw(ArgumentError("payload dimensions must be positive integers"))
-_port_rate(rate) = rate
-_port_rate(rate::Integer) = "$rate/1"
-
-function payload_bytes(shape, width::Integer)
-    width > 0 || throw(ArgumentError("element width must be positive"))
-    count = BigInt(width)
-    isempty(shape) && throw(ArgumentError("payload shape must not be empty"))
-    for dimension in shape
-        _payload_dimension(dimension)
-        count *= dimension
-        count <= typemax(Int) ||
-            throw(ArgumentError("payload shape exceeds addressable size"))
-    end
-    return Int(count)
-end
-
-function validate_parameter(directory::AbstractString, p::Parameter)
-    width = get(TYPE_BYTES, p.element_type, nothing)
-    width === nothing &&
-        throw(ArgumentError("unsupported parameter type: $(p.element_type)"))
-    all(x -> x > 0, p.shape) ||
-        throw(ArgumentError("parameter shape must be positive: $(p.name)"))
-    path = joinpath(directory, p.file)
-    expected = payload_bytes(p.shape, width)
-    isfile(path) && !islink(path) && filesize(path) == expected || throw(
-        ArgumentError(
-            "$(p.name) requires $expected bytes for $(p.element_type)$(p.shape): $path"
-        ),
-    )
-    bytes = read(path)
-    if p.element_type == "Bool"
-        all(x -> x <= 0x01, bytes) ||
-            throw(ArgumentError("$(p.name) Bool payload requires zero/one bytes"))
-    elseif p.element_type == "F32_LE"
-        all(isfinite, reinterpret(Float32, bytes)) ||
-            throw(ArgumentError("nonfinite parameter payload: $path"))
-    elseif p.element_type == "F64_LE"
-        all(isfinite, reinterpret(Float64, bytes)) ||
-            throw(ArgumentError("nonfinite parameter payload: $path"))
-    end
-    return path
-end
-
-function port(
-    name,
-    direction,
-    shape,
-    schema,
-    element_type = nothing;
-    parameter = false,
-    rate = nothing,
-)
-    contract = get(Schemas.BY_ID, schema, nothing)
-    element_type === nothing &&
-        (element_type = contract === nothing ? "F32_LE" : contract["wire_type"])
-    Schemas.validate(Dict("schema" => schema, "element-type" => element_type))
-    value = Dict{String,Any}(
-        "name" => name,
-        "direction" => direction,
-        "element-type" => element_type,
-        "shape" => collect(shape),
-        "schema" => schema,
-    )
-    parameter && (value["parameter"] = true)
-    rate === nothing || (value["rate"] = _port_rate(rate))
-    return value
-end
-
 const RTC_JULIA_FLAGS = ("--startup-file=no", "--threads=1,0")
 const RTC_ENTRYPOINT =
     "Base.exit_on_sigint(false); using PipeWireAORTC; exit(PipeWireAORTC.MediaSession.main(ARGS))"
@@ -253,6 +119,32 @@ const RTC_ENTRYPOINT =
 const RTC_CACHE_DIRECTORY = "rtc-package-cache"
 const RTC_CACHE_SETUP = "pushfirst!(DEPOT_PATH, joinpath(dirname(Base.active_project()), " *
                         repr(RTC_CACHE_DIRECTORY) * ")); "
+
+# Retain the exact dependency builds selected by Julia in the first depot.
+# The shared depot can evict them between installation and service startup.
+const STAGE_LOADED_CACHES = raw"""
+    for (id, origin) in Base.pkgorigins
+        cache = origin.cachepath
+        isnothing(cache) && continue
+        target = mkpath(Base.compilecache_dir(id))
+        dirname(cache) == target && continue
+        native = Base.ocachefile_from_cachefile(cache)
+        for path in (cache, native)
+            # Some dependencies have a serialized cache only.
+            path == native && !isfile(native) && continue
+            destination = joinpath(target, basename(path))
+            Base.samefile(path, destination) && continue
+            try
+                hardlink(path, destination)
+            catch err
+                # Separate file systems or read-only system-owned caches.
+                err isa Base.IOError && err.code in (Base.UV_EXDEV, Base.UV_EPERM,
+                    Base.UV_EACCES, Base.UV_ENOTSUP, Base.UV_EMLINK) || rethrow()
+                cp(path, destination)
+            end
+        end
+    end
+    """
 
 "Build the Julia arguments shared by installation, launch and process verification."
 function rtc_command(julia::AbstractString, project::AbstractString; sysimage = nothing,

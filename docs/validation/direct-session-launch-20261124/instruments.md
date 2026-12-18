@@ -121,12 +121,12 @@ The fixture scripts rebuild staged applications from the retained exports and
 record each RTC source tree and its applicable companion tree. The scheduler,
 source controller and readout taps use live native messages. Graph launch
 omits numerical warmup. The scripts record functional results on the private
-cores. [Instrument fixture sources and selected checks](instrument-fixtures.tar.gz)
+cores. [Instrument fixture sources and selected checks](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/direct-session-launch-20261124/instrument-fixtures.tar.gz)
 
 GPI2 authoring commit `bb74679` in the instrument repository applies the
-opening and priming declarations to both the integrator and HEART modes.
+opening and priming declarations to the integrator.
 The native parser verified the open configuration and public reconstruction
-pixels output in both modes.
+pixels output for that mode.
 
 Instrument validation branch `codex/spiders-live-open-startup` at
 `7aa90d43b3d00ecac9793d718568dc6c9dcf46db` documents the required companion

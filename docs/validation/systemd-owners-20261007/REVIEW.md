@@ -1,18 +1,12 @@
 # Independent systemd owner design review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/systemd-owners-20261007/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-10-07. Baseline: `dde0bf44eb074ee1583e9fe5adbd2da411c1ecd6`.
 Branch: `work/systemd-owners-20261007`.
 Worktree: `/tmp/rtc-systemd-owners-20261007`.
 The review began with only the proposed design untracked. Concurrent implementation
 and probe files created by the primary agent were not modified by this reviewer.
-
-Scope: [proposed owner allocation](../../SYSTEMD_OWNER_DESIGN.md), existing
-`deployment/julia/src/deploy.jl`, generated service template, RTC-DEV-019–026/030
-and AAR-03. Selected parity is Copper full-frame CPU FGN/JFG with CUDA AOS.
-Scientific architecture, HEART and desktop services remain outside this review.
-The initial pass was source and design analysis. The implementation follow-up below
-includes independent private dummy-service probes. No science, timing or hardware
-qualification was performed by the reviewer.
 
 ## Final disposition
 
@@ -215,7 +209,6 @@ or high-frequency systemctl polling is recommended. A persistent manager event
 subscription may be useful later, but is not necessary to establish the selected
 process-identity health check and cold start/stop scope.
 
-
 ## Implementation follow-up
 
 Reviewed `systemd_owners.jl`, its callers in deployment/session-manager/native
@@ -286,7 +279,6 @@ failures, record requested owner stops and assert no consumer stop follows;
 then confirm the same consumer cleanup runs once core/source revocation succeeds.
 The crash helper already propagates core cleanup failure before consumer stops.
 
-
 SOR-07 closure: the final implementation returns with an explicit cleanup fault
 before RTC waits, native quit, owner unload or final reverse teardown unless
 source/core revocation is confirmed. In the no-source path, native quit now runs
@@ -314,7 +306,6 @@ At the end of the focused module review, no confirmed blocker remained. The
 subsequent scientific integration gate exposed SOR-08 below. Scientific parity,
 resource/timing qualification and the explicit unverified cases in the disposition
 table remain separate obligations.
-
 
 ### SOR-08 — Exit fallback overwrites a completed failed cleanup report
 
@@ -348,7 +339,6 @@ fault before rerunning the live core-loss gate. The failure concerns control-pla
 reporting and cleanup bookkeeping; no numerical delivery or scientific algorithm
 defect was established by this evidence.
 
-
 SOR-08 remediation review: `main` now registers a completion flag with its exit
 callback and sets it in the `finally` surrounding `run`. A completed normal
 cleanup therefore suppresses the emergency path even when its diagnostic runtime
@@ -379,7 +369,6 @@ The qualification restart path now passes the live coordinator PID to
 waits for a matching locator before connection; readiness and UUID still come
 from native queries. This addresses the observed old-locator/deleted-remote
 failure without promoting saved files to readiness authority.
-
 
 SOR-08 installed verification: independently read the successful Copper FGN
 core-loss retry receipt, compared its terminal fields with the still-present
@@ -423,7 +412,6 @@ both truthful failed state and existence of its retained diagnostic directory.
 This defect affects evidence retention, not the confirmed process/cgroup closure
 or admission revocation of the core-loss retry.
 
-
 SOR-09 source verification: the runtime creation now explicitly uses
 `cleanup=false`; existing success-path removal remains in `_finalize_record!`.
 Reviewed the new test: it invokes actual `_run_locked` in a fresh Julia process,
@@ -443,15 +431,7 @@ frozen SDK and support their recorded failed-state/cgroup claims; they do not
 establish this later directory-preservation fix. Refreshed core-loss/restart
 qualification is still pending at this review update.
 
-
 ## Committed implementation and initial installed fault matrix
-
-Implementation reviewed at `c088103b30fadc629cfb4d0d072da08dc56723ae`.
-No production changes followed that commit at this inspection. The diff remains
-within deployment process supervision, its installation/control adapters, focused
-tests, qualification tooling and related documentation. Direct supervision is
-still the default. Scientific graph/calibration algorithms, HEART and desktop
-services are not changed by the implementation diff.
 
 Independently inspected all 11 archived fault receipts and re-queried their exact
 owner units and cgroups. Receipt set:
@@ -496,7 +476,6 @@ Final refreshed SDK core-loss/restart receipts and complete-run parity remain
 pending at this review update. The explicit same-user replacement boundary and
 unverified manager-outage/late-D-Bus hypotheses remain as recorded above.
 
-
 SOR-09 installed closure: independently checked the refreshed
 [FGN core-loss receipt](final-installed/fgn-core/receipt.json), SHA-256
 `7278f42ce5f7027edec0f14b98cb59c544604f2715b84f0cf1d3ede2a7dc09bb`.
@@ -514,7 +493,6 @@ This closes the Julia automatic-directory-deletion defect with installed
 fail-before/pass-after evidence. It does not establish completion of the final
 JFG core-loss or either engine's refreshed restart/complete-run series, which
 remain pending at this update.
-
 
 ## Final installed verification
 

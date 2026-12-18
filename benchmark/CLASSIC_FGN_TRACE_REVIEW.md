@@ -1,5 +1,7 @@
 # Independent FGN process trace review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_FGN_TRACE_REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-09-30. Reviewed source only and retained verification records; the
 reviewer made no production edits and ran no live controller or build.
 
@@ -107,13 +109,6 @@ Origins SHA-256:
 | Row offset r | 0 | 11 | 33 | 55 | 77 | 99 | 121 | 143 | 165 | 187 | 209 | 231 | 253 | 275 | 297 | 319 | 341 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | P(r), completed subapertures | 0 | 4 | 12 | 22 | 34 | 48 | 62 | 78 | 94 | 110 | 126 | 140 | 154 | 166 | 176 | 184 | 188 |
-
-Intermediate 11-row offsets repeat the preceding P value. Under the reviewed
-synchronous paths below, by callback return P(r) SH measurements and 2P(r)
-reconstruction columns are complete. Each column updates 221 controlled outputs;
-these are not 277 padded HEART rows. The per-frame count before terminal receive
-is max P(r) over qualifying completed callbacks, not a sum of cumulative counts.
-It is a derived completed-work lower bound, not direct inner-kernel tracing.
 
 ### FGN: fused Rust row composition
 

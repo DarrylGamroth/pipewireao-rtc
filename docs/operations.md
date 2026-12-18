@@ -437,6 +437,14 @@ result, and observed actual state. The runner MUST enter or remain in the
 requested lifecycle or execution-group state only after every targeted graph
 reports a successful token-matched completion and the matching actual state.
 
+Before sending a graph run or reset request, MediaSession MUST read the
+corresponding native status from that Node. If the status is absent it MUST
+reject the operation without writing to that Node. A graph that implements
+both operations advertises both statuses, including before its first request.
+For a native NDArray filter chain enable `pipewireao.run-control` and
+`pipewireao.reset-control` independently. A missing completion after a
+submitted request still has an unknown outcome at the deadline.
+
 The owner MUST reject a malformed, unsupported-version, zero-token, stale, or
 conflicting request without changing activation state. Because
 `SPA_PARAM_Props` represents current state, an owner MAY republish an identical
@@ -675,7 +683,7 @@ algorithm worker pool, copy ndarray payloads for scheduling, change host power
 or RT-runtime policy, or claim an operational deadline guarantee.
 
 Verification intent (informative): use one recorded Copper FITS cube and one
-pixel source for HEART, FGN, and JFG; reject an unavailable CPU, failed RT or
+pixel source for FGN and JFG; reject an unavailable CPU, failed RT or
 memory-lock request, and an unplaced new thread before ingress; inspect the
 effective per-thread policy; then compare at least three independently
 qualified complete-frame and progressive replays at the same offered load.
@@ -1012,40 +1020,9 @@ owners, successful installed exchange and unchanged plant/matrix/controller
 configuration. Keep invalid reference measurements and unresolved scientific
 acceptance visible.
 
-## RTC-DEV-028 — External HEART simulation deployment
+## RTC-DEV-028 — Retired
 
-The selected non-actuating HEART HIL deployment MUST use the maintained SPA
-Standard WFS sink and Standard DM source on a private PipeWire core, an
-unchanged supervised HEART executable, and the installed AOS plant. A session
-with `execution = external-rtc` MUST have no processing graphs, execution
-groups, property/parameter submissions or observations. Its endpoints MUST be
-application-controlled external nodes with exact port contracts. This mode MAY
-contain direct source-to-sink links without processing graphs. RTC-DEV-029 also
-admits explicitly declared complete-frame acquisition observer links between
-external endpoints; existing processing graph requirements otherwise remain.
-
-Export MUST validate and record native executable, plugin, plant, calibration
-and configuration identities. Simulated dark/reference/static offsets MUST be
-supplied to HEART through its existing configuration interface. Measured
-reconstructors, controller laws and projections MUST be identified separately
-from simulation-generated offsets. The ndarray/UDP bridge MUST preserve frame
-correlation and explicit actuator ordering. Unit conversion and the mirror
-OPD/displacement convention MUST be verified before a live qualification claim.
-
-Admission MUST keep the simulator paused until HEART, bridge endpoints and
-required threads are ready. Pause MUST finish the outstanding exchange before
-stopping publication. A stopped reset MUST reset both simulator and HEART
-controller/sequence state before a new frame is published. Child exit, command
-rejection and bounded exchange/control timeout MUST fault the deployment.
-Shutdown MUST reap owned children and preserve unrelated processes and objects.
-The deployment MUST exclude CPUs 0/1 and record actual HEART worker placement.
-
-Verification intent: focused parser and lifecycle rejection tests; installed
-finite exchanges through both UDP legs for Classic and Copper; matched IDs,
-finite bounded commands, simulated calibration provenance, pause/reset/restart,
-unexpected child death and cleanup. CPU qualification MUST precede any added
-GPU or paced-readout claim. Finite exchanges MUST NOT establish convergence,
-maximum frame rate, physical actuation or algorithmic equivalence.
+This identifier remains reserved.
 
 ## RTC-DEV-029 — Operational interaction calibration
 
@@ -1133,7 +1110,7 @@ cannot invalidate restoration.
 AdaptiveOpticsCalibration MUST form the interaction matrix and selected
 reconstructor from accepted measured responses. Export MUST record probe and
 response identities, units/order, settings, numerical policy, model/endpoint
-identity and artifact hashes. Shared artifacts for HEART, FGN and JFG MUST
+identity and artifact hashes. Shared artifacts for FGN and JFG MUST
 require compatible measurement/command conventions and declared response
 agreement. Invalid measurements and unobservable directions MUST remain visible.
 
@@ -1142,8 +1119,7 @@ ordinary DM transport, measure with each deployed WFS frontend, compare
 independent interaction calibrations and reconstructed outputs, and demonstrate
 closed-loop correction with simulation-derived artifacts. Exercise rejected
 probe/frame association and interrupted calibration without replacing active
-artifacts. Backend/rate checks remain distinct from calibration correctness;
-HEART interfaces require observed support without source modifications.
+artifacts. Backend/rate checks remain distinct from calibration correctness.
 
 ### Calibration completion channel
 
@@ -1233,6 +1209,12 @@ endpoints MAY allocate; the measured scientific source MUST retain its prepared
 control storage and inclusive allocation boundary. No new scientific scheduler
 or graph-authoring contract is introduced.
 
+MediaSession MUST be the sole external writer for session-controlled graphs.
+The private core MUST withhold graph writes from other clients, including
+admitted controllers. A controller MAY submit commands to the session
+endpoint. A deployment without an exclusive manager connection MUST refuse
+managed graphs. See [managed graph permissions](HEADLESS_RTC_DESIGN.md#managed-graph-permissions).
+
 The headless RTC's session endpoint MUST use bounded native typed Props
 requests and completions. A narrow PipeWireAO C transport shim MAY expose the required
 PipeWire operations to the session policy, but MUST NOT own session state or implement
@@ -1298,67 +1280,11 @@ CPU transport tests or host real-time qualification.
 
 ## RTC-DEV-031 — Cold simulator configuration replacement
 
-Status: retired with the RTC simulator launcher. The clauses below record the
-former managed replacement contract. The artifact catalog remains available
-through the local management endpoint.
-
-The local [management endpoint](MANAGEMENT_ENDPOINT.md) is an RTC-owned client
-access boundary for the tooling below. It does not replace native live controls
-or add a session authority. Its companion, shared worker and durable receipt
-lifetime are independent of GUI connections. Per-user catalog queries and
-management receipt lookup remain usable without a running session; simulator
-effects retain the exact managed incarnation fences and scientific preparation
-requirements below.
-
-For a registered managed development application, the headless RTC tooling MUST
-describe startup settings using the selected plant package's declared defaults
-and schema in the application's pinned environment. The GUI MUST render those
-declarations generically in Simulator Settings without instrument-specific
-handlers. Read-only structural fields MUST NOT be changed through this
-atmosphere-editing operation. Physical and cross-field validation MUST remain
-with the scientific plant.
-
-Before any old-session effect, the deployment client MUST verify all original
-sealed application assets, prepare a fresh candidate changing only declared
-simulator settings, reseal its changed configuration asset and successfully
-prepare/warm the actual selected backend. Candidate rejection MUST leave the old
-session untouched. The replacement MUST fence the exact old session UUID,
-manager invocation, owner PID/start time, endpoint incarnation and configuration
-SHA-256 immediately before shutdown. Concurrent callers MUST serialize on that
-managed incarnation.
-
-Accepted work MUST have a durable bounded operation record and a finite
-systemd-owned one-shot lifetime independent of the GUI/helper connection.
-Before a possible Quit effect the client MUST retain a durable attempt fence.
-Unknown results MUST remain unknown and MUST NOT authorize an automatic retry,
-rollback or replacement start. Only accepted native Quit to Offline plus
-confirmed cleanup permits fresh installation/startup through the existing
-the headless RTC admission path. Confirmed startup cleanup and uncertain cleanup
-MUST remain distinguishable.
-
-The replacement MUST preserve the previous saved application and identify the
-exact newly admitted session locator in its completion receipt. The GUI MUST
-use ordinary fresh native verification when explicitly attaching that locator;
-it MUST NOT select another discovered RTC after an unrelated connection loss.
-The GUI MUST disclose that cold replacement resets controller/simulator state
-and reloads saved startup configuration, rather than promising preservation of
-unsaved runtime edits. Management receipts MUST NOT substitute for live status.
-
-Requests MUST be bounded to 64 KiB and replies to 1 MiB. The local deployment
-tool MUST admit at most 256 retained job records and 256 entries in one settings
-array, and MUST reject capacity exhaustion rather than discard recovery data.
-The selected one-shot runtime bound is 2,400 seconds, including cold preparation,
-native shutdown, startup and cleanup. Progress polling MUST be read-only and
-bounded to at most once per second per observing panel. This increment claims
-local Linux management only; browser/remote execution is not selected.
-
-Verification intent (informative): check schema/defaults from two unrelated
-plant declarations, read-only and stale-draft rejection, malformed/bounded
-requests, scientific rejection before shutdown, competing clients, persisted
-Quit uncertainty without retry, GUI exit during an accepted job, and exact
-replacement locator attachment. Demonstrate changed atmosphere values in an
-actual managed simulator on the selected CUDA host. Keep software/lifecycle,
-numerical and wall-time qualification distinct.
+Retired with the RTC simulator launcher. The
+[former replacement contract](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/operations.md#rtc-dev-031--cold-simulator-configuration-replacement)
+applies to that managed launcher. Simulator owners now manage their own startup
+settings. The RTC retains the [artifact catalog and management receipts](MANAGEMENT_ENDPOINT.md)
+and supports [binding to an independent source](HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source).
 
 ## RTC-DEV-032 — Protective correction recovery
 
@@ -1403,6 +1329,14 @@ updates that could invalidate a recovery reference MUST be refused while its
 inhibition is retained. Releasing inhibition MUST leave correction open.
 Reclosing MUST require explicit intent and fresh readiness; recovery completion,
 history restoration and supervisor rearm MUST NOT close correction automatically.
+
+For a guarded first close, MediaSession MUST compare the client's owner,
+request token, scientific recovery generation, adopted release generation
+and ordered controller generations with fresh graph properties under the
+same serialized admission as the write. Requested and active generations
+MUST both match for every controller, including those outside a selected
+subset. Missing or conflicting evidence MUST prevent submission. The client
+MUST NOT retry an unconditional close.
 
 Verification intent (informative): refuse early, stale, foreign, repeated and
 failed-frame release; verify conditioned reference arrival and explicit release

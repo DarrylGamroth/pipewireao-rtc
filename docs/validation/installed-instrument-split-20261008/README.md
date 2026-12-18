@@ -1,5 +1,7 @@
 # Installed instrument-package split — 2026-10-08
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/installed-instrument-split-20261008/README.md) preserves the full context and the original scope of each measurement.
+
 The independent sibling `REVOLTRTC.jl` completed four fresh owned Copper
 complete-frame sessions against the shared `c0685d8` runtime and installed
 PipeWireAO/WirePlumberAO. CPU FGN/JFG executed the science graphs; AOS used CUDA.
@@ -48,25 +50,3 @@ and completed cleanup. No ADC saturation was observed; the specific active-ROI
 failure remains unidentified. This is failure-recovery evidence, not successful
 acquisition or matrix acceptance. JFG calibration owners exited on broken pipe
 during shutdown; process cleanup does not prove graceful graph completion.
-
-The unchanged Classic HEART bridge's installed-prefix qualification remains open.
-A scratch sustained-mode
-request was rejected before bootstrap publication; correcting that preparation
-allowed the source to prepare/connect held, but the new invocation
-`f90176da82c64aa8a5c98707c8cc21f1` still timed out before admission. No frames or
-commands completed. Exact-owned cleanup and unit-file removal passed. The
-diagnostic replay identifies discovery's Client-only resolver excluding the
-core-hosted HEART SPA nodes, despite all four ports being present. An explicit
-core-hosting identity patch passes fresh staged replay
-`393fa0b0b1bc49d6b305deea0dc67391`: admission, start/stop, reset with native child
-generation 1→2 and a new PID, restart and bounded cleanup. This prototype staged
-three source changes and cold diagnostics; installed-prefix promotion remains
-open. All failures and the successful replay are preserved with the
-instrument in `docs/validation/installed-classic-split-20261008/README.md` and its
-independent startup review.
-
-Phase 5 remains open for successful Classic acquisition, unchanged-HEART paths
-and broader profile qualification. Matrix adoption without interruption, scientific precision,
-allocation/GC, exact-delivery throughput, latency, physical actuation and graceful
-ordinary-owner completion are separate unqualified gates. Current status belongs
-to [the roadmap](../../roadmap.md#current-work).

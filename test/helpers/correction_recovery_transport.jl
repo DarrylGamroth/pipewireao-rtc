@@ -26,6 +26,7 @@ mutable struct ScriptedTransport <: CR.AbstractRecoveryTransport
     competing_close_attempts::Int
     competing_close_accepted::Int
     resurrected_correction::Bool
+    last_close::Union{Nothing,Runner.RunnerCommand{:properties_set}}
 end
 ScriptedTransport(; mode = :normal) = ScriptedTransport(
     0,
@@ -52,6 +53,7 @@ ScriptedTransport(; mode = :normal) = ScriptedTransport(
     0,
     0,
     false,
+    nothing,
 )
 CR.transport_instance(t::ScriptedTransport) = t.instance
 CR.transport_initial_token(::ScriptedTransport) = Int64(0)
@@ -103,7 +105,7 @@ function respond!(t, command::Runner.RunnerCommand{:properties_set})
     graph, properties = command.args
     name, value = only(properties)
     push!(t.writes, name => value)
-    if t.mode === :native_error
+    if t.mode === :native_error || (t.mode === :refuse_close && name == "correction:closed")
         header = Envelope.ReplyHeader(
             Envelope.ControllerIdentity(UInt32(1), UInt64(2), Int64(3)),
             t.instance,
@@ -120,6 +122,7 @@ function respond!(t, command::Runner.RunnerCommand{:properties_set})
     end
     node, requested, active = if name == "correction:closed"
         t.target_closed = value.value::Bool
+        t.target_closed && (t.last_close = command)
         t.requested += 1
         t.phase_polls = 0
         ("correction", t.requested, t.active)
@@ -187,6 +190,10 @@ function respond!(t, command::Runner.RunnerCommand{:properties})
         t.virtual_active = t.virtual_requested
         t.recovery_state = t.mode === :release_refused ? :release_refused : :released
         t.inhibited = t.mode === :release_refused
+        if t.mode === :foreign_open_on_release
+            t.requested += 1
+            t.active = t.requested
+        end
     elseif t.recovery_state === :idle && t.requested != t.active && t.phase_polls >= 2
         t.active = t.requested
         t.closed = t.target_closed

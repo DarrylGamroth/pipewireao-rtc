@@ -1,5 +1,7 @@
 # Laboratory placement launcher
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/LAB_PLACEMENT.md) preserves the full context and the original scope of each measurement.
+
 `lab_placement.py` is a companion process-envelope tool for RTC-ARCH-019 and
 RTC-DEV-019. The Copper baseline uses its `verify` interface when
 `run_copper_baseline.py --verify-placement` is selected. Each runner checks
@@ -64,33 +66,12 @@ path and SHA-256 are recorded with the run. A new machine or CPU layout needs
 its own reviewed profile; changing `--rtc-cpus` alone cannot silently relax
 this one.
 
-The current Ryzen profiles reserve logical CPUs 0 and 1 for the operating
-system. They use the process envelope `2,4,6,8,10,14`, with source CPU 12,
-observer CPU 14, daemon loop CPU 2, JFG island loop CPU 4, Julia pins `4,6`,
-and Standard-DM adapter loop CPU 8. HEART uses WFS/proc/reconstructor/TFC/
-CLWC/DM workers on `2,4,6,8,8,10`; TFC and CLWC share CPU 8. Auxiliary HEART
-work uses CPU 14.
-
-The Ryzen profile requires a named FIFO83 `rtc-data-loop` pinned to CPU 2 in
-the FGN daemon, the named HEART stage workers on their declared cores, and
-the JFG `data-loop.0` plus its pinned Julia and control threads. Earlier
-broad-envelope replays observed no FIFO thread in the FGN daemon, so those
-replays do not meet this profile. The profile also checks the observer and
-adapter data-loop names; current profiles pin the observer to CPU 14 and
-adapter loop to CPU 8.
-Thread names establish which configured threads received a placement; they
-do not by themselves trace individual algorithm calls. For this Copper
-configuration, FGN invokes its Algorithm synchronously on the graph owner
-loop, and the JFG PipeWire callback invokes `process!` directly. The selected
-JFG configuration has zero progressive CPU workers; no separate Julia MVM
-shard task is asserted by this profile.
-
 Historical placement note: the captures and numeric results below were
 recorded with the original layout, including CPU 0 for the daemon loop and
 CPUs 0 and 2 for the Julia pins. The current profiles use the revised CPU0-free
 layout; earlier records do not qualify it.
 
-The [named-thread evidence](data/copper_named_thread_evidence_20260929.json)
+The [named-thread evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/copper_named_thread_evidence_20260929.json)
 reapplies the stronger name, policy, and affinity checks to 128 retained
 pre-ingress and post-replay records from eight earlier 1,024-frame RTC runs.
 Those runs were gated by the preceding count-only profile; the offline check
@@ -111,15 +92,15 @@ explicit PipeWireAO client-loop CPU and FIFO priority from its named
 eventfd idle and `mem.mlock-all=false`; the JFG report records its path and
 hash. Two gated 16-frame three-way replays verified the resulting CPU 0 /
 FIFO83 loop before ingress and after replay. The
-[client-loop record](data/copper_client_loop_evidence_20260929.json) retains
+[client-loop record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/copper_client_loop_evidence_20260929.json) retains
 the manifests and thread evidence. Other clients still use the installed
 generic client configuration in those island-only runs. The later opt-in
-[all-loop Copper profile](profiles/ryzen-6800h-copper-all-loops.json) also
+[all-loop Copper profile](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/profiles/ryzen-6800h-copper-all-loops.json) also
 configures the FGN and JFG daemons, observers, and adapters explicitly; its
-[evidence](data/copper_all_loop_evidence_20260929.json) includes two 16-frame
+[evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/copper_all_loop_evidence_20260929.json) includes two 16-frame
 gated replays and pre/post named thread checks. Three 1,024-frame repetitions
 per ingress mode also qualified with the local PipeWireAO.jl GC-safe binding;
-the [phase record](data/copper_all_loop_local_binding_phases_20260929.json)
+the [phase record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/copper_all_loop_local_binding_phases_20260929.json)
 retains their packet-level timing and provenance. These runs still lack
 controlled host isolation and do not close RTC-DEV-019.
 

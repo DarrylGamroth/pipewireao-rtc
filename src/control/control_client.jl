@@ -39,14 +39,30 @@ rather than selecting concrete profile types in the shared client or endpoint.
 abstract type AbstractProfile end
 function profile_name end
 function capability_names end
+# Materialize the ordered wire keys once per namespace, outside observation callbacks.
+function capability_keys(namespace)
+    return map(suffix -> namespace * "." * suffix,
+               ("version", "instance", "owner-pid", "lifecycle", "last-token", "controllers"))
+end
 function lifecycle_type end
+
+"""Decide whether a bound capability permits a profile's first request.
+
+Profiles using wait_ready return false while preparing, true at admission,
+and throw if the observed owner cannot become ready. Called under the loop
+lock, this predicate must never wait, send requests or change the owner.
+"""
+function ready_for_requests end
 function completion_type end
 function rejection_type end
 function decode_completion end
 function decode_rejection end
 function operation_id end
 function encode_request end
-function decode_request end
+function decode_request(profile::AbstractProfile, input::Union{Pod,AbstractVector{UInt8}})
+    header, payload = Envelope.decode_request(input)
+    return header, decode_request(profile, header, payload)
+end
 "Return the bounded command type accepted by an owned endpoint transport."
 function command_type end
 function encode_completion end
@@ -218,14 +234,6 @@ function fail!(
     return nothing
 end
 
-function scalar(pod::Pod, type::UInt32, ::Type{T}) where {T}
-    pod_type(pod) == type && sizeof(pod) == 8 + sizeof(T) ||
-        throw(ArgumentError("wrong capability scalar type or width"))
-    return pod_value(T, pod)
-end
-scalar_id(pod) = scalar(pod, SPA.POD_ID, SPA.Id).value
-scalar_long(pod) = scalar(pod, SPA.POD_LONG, Int64)
-
 function capability(pod::Pod, observation::Observation)
     names = capability_names(observation.profile)
     sizeof(pod) <= reply_bound(observation.profile) ||
@@ -238,14 +246,14 @@ function capability(pod::Pod, observation::Observation)
         haskey(values, name) && throw(ArgumentError("duplicate capability field"))
         values[name] = value
     end
-    scalar(values[names[1]], SPA.POD_INT, Int32) == 1 ||
+    Envelope._int(values[names[1]]) == 1 ||
         throw(ArgumentError("unsupported capability version"))
-    scalar_long(values[names[2]]) == observation.instance ||
+    Envelope._long(values[names[2]]) == observation.instance ||
         throw(ArgumentError("capability instance changed"))
-    scalar_id(values[names[3]]) == observation.owner_pid ||
+    Envelope._id(values[names[3]]) == observation.owner_pid ||
         throw(ArgumentError("capability owner PID changed"))
-    state = lifecycle_type(observation.profile)(scalar_id(values[names[4]]))
-    token = scalar_long(values[names[5]])
+    state = lifecycle_type(observation.profile)(Envelope._id(values[names[4]]))
+    token = Envelope._long(values[names[5]])
     token >= 0 || throw(ArgumentError("negative accepted token"))
     rows = pod_value(SPA.Struct, values[names[6]]).values
     length(rows) <= 32 || throw(ArgumentError("too many controller identities"))
@@ -254,9 +262,9 @@ function capability(pod::Pod, observation::Observation)
         fields = pod_value(SPA.Struct, row).values
         length(fields) == 3 || throw(ArgumentError("wrong controller identity arity"))
         identity = Envelope.ControllerIdentity(
-            scalar_id(fields[1]),
-            reinterpret(UInt64, scalar_long(fields[2])),
-            scalar_long(fields[3]),
+            Envelope._id(fields[1]),
+            reinterpret(UInt64, Envelope._long(fields[2])),
+            Envelope._long(fields[3]),
         )
         any(previous -> previous.global_id == identity.global_id, controllers) &&
             throw(ArgumentError("duplicate controller global ID"))
@@ -879,6 +887,31 @@ function connect(
             throw(CompositeException([contextual, cleanup_error]))
         end
         throw(contextual)
+    end
+end
+
+# The caller owns the client only after verification succeeds. Retain the
+# original absolute deadline and the two errors if rollback also fails.
+function connect_verified(verify, profile, remote, node, pid, instance; deadline, check, clock)
+    deadline = _deadline_ns(deadline)
+    client = connect(profile, remote, node, pid, instance; deadline, check, clock)
+    try
+        return verify(client, deadline)
+    catch primary
+        try
+            close(client)
+        catch cleanup
+            throw(CompositeException([primary, cleanup]))
+        end
+        rethrow()
+    end
+end
+
+function wait_ready(client::Client, deadline::Int64, check)
+    observation = client.observation
+    return poll(client, deadline, check) do _
+        capability = observation.capability
+        capability !== nothing && ready_for_requests(observation.profile, capability.lifecycle)
     end
 end
 

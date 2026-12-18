@@ -1,9 +1,6 @@
 # Independent source and arithmetic assessment
 
-A separate Sol 6.1 reviewer traced HEART revision `973b20a` without changing
-HEART, calibration files or live processes. It independently inspected the
-offline script and JSON results after the first 98-check run. The primary then
-added two command-map multiplicity checks and reran the selector: 100/100 pass.
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/gpi-closed-loop-20261024/mirror-calibration-20261026/REVIEW.md) preserves the full context and the original scope of each measurement.
 
 The assessment confirmed the woofer linear inverse and negative slope, tweeter
 polynomial endpoints and equal-voltage zero-range override, TT linear conversion,
@@ -20,16 +17,6 @@ positive-label count without claiming optical validation.
 The conditional stage relation a = (D/2)θ is correct for normalized-pupil OPD
 and sky angle. Applying it to a mechanical angle without an optical mapping
 would be incorrect. The report preserves that angular distinction.
-
-In a follow-up documentation search, the same reviewer found the explicit
-HEART units authority: core `doc/hrtUnits.dox`, revision `02c85a6`, defines
-DM commands as microns of wavefront. The primary independently read that source
-and corrected the earlier unresolved framework-unit disposition. The remaining
-calibration uncertainty concerns whether the legacy/deployed coefficient data
-obey that contract, not what the documented framework command units mean.
-No explicit mechanical-versus-sky TT definition was found in the inspected
-core projection paths or GPI mode-selection files. MagAO-X's displacement-based
-device boundary is a comparison, not evidence to change HEART's convention.
 
 No narrowly inspected source declares the shipped calibration values fabricated,
 but uniform coefficients do not prove measurement or deployment provenance.

@@ -330,7 +330,7 @@ end
         spec = Dict{String,Any}(
             "name" => "instrument", "source-owner" => "detector",
             "runtime" => Dict("kind" => "registered", "project" => "."),
-            "owners" => [Dict("role" => "detector"), controller],
+            "owners" => [Dict("role" => "detector", "control-protocol" => "external-stream"), controller],
             "placement" => Dict(
                 "controller" => placement, "session" => placement,
                 "parameters" => merge(placement, Dict("cpus" => [7], "leader-cpu" => 7)),

@@ -26,23 +26,24 @@ inferred from the harness checkout or from a matching package version. A sealed
 Manifest records the selected dependency pin, not an observation of loaded code.
 """
 function runtime_cohort(
-    application, spec, prefix; process = nothing, verify_process = D.verify_session_process
+    application, spec, prefix; expected = nothing, process = nothing,
+    verify_process = D.verify_session_process,
 )
     root = realpath(application)
     relative = relpath(D.session_executable(spec, root, prefix), root)
     launcher = D.relative_asset(root, relative)
     PipeWireAORTC.ScienceExport.validate_rtc(joinpath(root, "rtc"))
     launcher_hash = C.sha256_file(launcher)
-    get(spec["artifacts"], relative, nothing) == launcher_hash ||
-        throw(ArgumentError("RTC launcher differs from the sealed package"))
+    haskey(spec["artifacts"], relative) && spec["artifacts"][relative] === nothing ||
+        throw(ArgumentError("RTC launcher missing from the deployment inventory"))
     project = D.application_environment(spec, root)
-    project_hashes = Dict{String,String}()
-    for name in ("Project.toml", "Manifest.toml")
-        path = D.relative_asset(root, relpath(joinpath(project, name), root))
-        digest = C.sha256_file(path)
-        get(spec["artifacts"], relpath(path, root), nothing) == digest ||
-            throw(ArgumentError("selected runtime $name differs from the sealed package"))
-        project_hashes[name] = digest
+    project_hashes = Dict(
+        name => C.sha256_file(joinpath(project, name)) for name in ("Project.toml", "Manifest.toml")
+    )
+    if expected !== nothing
+        launcher_hash == expected["launcher"]["sha256"] &&
+            project_hashes == expected["project"]["sha256"] ||
+            throw(ArgumentError("installed RTC launcher or environment differs from the export"))
     end
     manifest = TOML.parsefile(joinpath(project, "Manifest.toml"))
     rtc = only(manifest["deps"]["PipeWireAORTC"])
@@ -798,9 +799,10 @@ function run_case(selected; progress = _no_session_progress)
         ready = W.session_status(handle)
         ledger = W.final_record(first_stage)
         receipt["rtc_runtime"] = runtime_cohort(
-            selected.package,
+            joinpath(first_stage, "installed"),
             spec,
             selected.prefix;
+            expected = receipt["rtc_runtime"],
             process = (pid = handle.main_pid, binding = ledger["session_process"]),
         )
         receipt["first_ledger"] = ledger
@@ -945,9 +947,10 @@ function run_case(selected; progress = _no_session_progress)
         fresh = session_phase(handle, "Ready")
         second = W.final_record(second_stage)
         receipt["fresh_rtc_runtime"] = runtime_cohort(
-            selected.package,
+            joinpath(second_stage, "installed"),
             spec,
             selected.prefix;
+            expected = receipt["rtc_runtime"],
             process = (pid = handle.main_pid, binding = second["session_process"]),
         )
         checked(

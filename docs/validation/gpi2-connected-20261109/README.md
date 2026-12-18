@@ -129,53 +129,6 @@ captured graph. They cover the tested command-only profile and finite
 windows. Full instrument telemetry, device timing, target hardware and
 long-duration qualification remain separate.
 
-## Workstation HEART GPI2 comparison
-
-The comparison builds the GPI2 `gpiTemplate` executable from `a59a403`
-with the pinned HEART source `50de9affa` and the workstation's existing
-DAO library and tooling at `65f05a5`. It compiles without hardware drivers.
-The application, three simulated command devices and UDP replay run in an
-isolated loopback network and shared-memory namespace. The standard WFS
-profile uses the pinned receiver's zero-checksum convention. The
-workstation launcher reuses the existing test shim for the kernel's
-unsupported busy-poll setting. INIT, RUN, CORRECT and SHUTDOWN returned
-success in the final two runs.
-
-The final workstation profile uses dedicated WFS, pixel-processing,
-reconstruction and command cores, a single matrix partition and normal
-pages. The four-partition attempts failed to sustain frame delivery,
-including a 100 Hz control. The single-partition profile completed all 500
-measured frames at 100 Hz, providing a working low-load check. At 2 kHz
-every one of the 8,000 measured UDP frame sends completed, but the receiver
-produced only 586 complete three-command sets during the replay and its
-drain. The capture reported zero dropped or invalid packets. Duplicate
-complete command packets are counted separately and cannot create a
-second successful response for a frame. Logs show input circular-buffer
-jumps and overwritten buckets at target load.
-
-| Workstation HEART result | 100 Hz control | 2 kHz target |
-| --- | ---: | ---: |
-| Offered frames | 500 | 8,000 |
-| Complete three-command sets | 500 | 586 |
-| Slots without an on-time command | 0 at 10 ms | 8,000 at 500 µs |
-| Release to all commands, p50 | 4.599 ms | 6.542 ms |
-| Release to all commands, p99 | 5.966 ms | 11.140 ms |
-| Release to all commands, maximum | 7.381 ms | 56.800 ms |
-
-The HEART test uses the same retained UInt16 detector corpus. It uses
-the GPI2 quickstart's geometry and 1,810 × 11,300 synthetic reconstructor
-instead of the Julia controller's calibrated 1,509 × 11,104 reconstructor.
-The receiver timestamps complete loopback UDP command packets. The Julia
-comparison timestamps the consumer's PipeWire buffer receipt. The results
-characterize these two workstation configurations. An algorithm or runtime
-comparison needs matched calibration, command semantics and transport
-boundaries.
-
-The first HEART bring-up was blocked by the unavailable busy-poll socket
-option. The next attempt exposed the receiver's required zero checksum.
-Those attempts are excluded from the latency table. The successful
-configuration does not require changing the vendor sources.
-
 ## Evidence
 
 The [archive](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/validation/gpi2-connected-20261109/evidence.tar.gz) retains the full release ledgers, three receipt
@@ -189,5 +142,4 @@ The summaries can be reproduced without a live core:
 sha256sum -c SHA256SUMS
 python3 reproduction/analyze.py runs/native-rt
 python3 reproduction/analyze.py runs/longer-bare-rt
-python3 heart/analyze-heart.py heart/single-target/arrivals.csv
 ```

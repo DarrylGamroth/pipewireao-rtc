@@ -1,19 +1,14 @@
 # Julia calibration acquisition — 2026-10-08
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/julia-acquisition-20261008/README.md) preserves the full context and the original scope of each measurement.
+
 Baseline: `6a040187bcc5b19697329241d6e8fe5135ddafc1`, initially clean.
 Implementation branch: `codex/julia-acquisition-20261008`.
 Exact inputs, commands, dependency identities and retained log hashes are in
-[the receipt](receipt.json); findings and independent remediation checks are in
+[the receipt](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/julia-acquisition-20261008/receipt.json); findings and independent remediation checks are in
 [the Astra review](REVIEW.md).
 
 ## Implemented
-
-Fresh calibration exports now seal a Julia `bin/rtc-calibrate` entrypoint instead
-of requiring an external Rust executable. Campaign and HEART adapter callers
-use that entrypoint. The reusable driver executes prepared absolute figures
-through native v1 Hold → Adopt → Settle → Collect → Restore → Release actions.
-AOC still supplies probes and scientific estimation; WirePlumber owns session
-admission and systemd owns process lifetime.
 
 The driver checks clipping, figure identity, causal exposure evidence, correlated
 completions, cancellation and finite recovery. Unknown transport outcomes stop
@@ -63,13 +58,6 @@ runtime assertions passed. Clean installed-package precompilation is not
 established by this harness.
 
 ## Limits and remaining work
-
-These are software/native interoperability results. Synthetic measurement
-dimensions do not establish actual Classic/Copper graph calibration, scientific
-matrix acceptance, HEART live calibration, a fresh full systemd installation,
-frame allocation budgets, cadence, tail latency or hardware-loop qualification.
-The direct Julia/Rust report comparison covers successful acquisition; failure
-paths are covered by synthetic regressions, retained Rust tests and source review.
 
 This completes the acquisition replacement increment. GUI client detachment,
 shared package relocation and independent instrument projects remain in

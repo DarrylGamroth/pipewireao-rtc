@@ -25,7 +25,7 @@ isolation or timing claim.
   shutdown completion was observed. No action or scientific gate passed.
 
 See [deployment log](classic-collect-v1-deployment.log) and the unchanged
-[qualification result](classic-collect-v1-qualification.json).
+[qualification result](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/native-calibration-20261006/actual-four-functional/classic-collect-v1-qualification.json).
 
 The underlying source exception is **not identified**. A separately confirmed
 SDK hook removal defect is not established as this failure's cause; the

@@ -3,6 +3,7 @@ module GraphStartup
 using ..DeploymentConfiguration: bootstrap_instance_key, uses_external_stream
 import ..Common as C
 import ..DeploymentConfiguration as D
+using ..ScienceExport: STAGE_LOADED_CACHES
 import ..SiteRuntime
 
 const ENTRY = "using PipeWireAORTC; PipeWireAORTC.GraphOwner.main(ARGS)"
@@ -119,8 +120,7 @@ function stage!(package, owners; replace_generated = false)
 end
 
 # The package-directory workload has a shared top-level name. Keep its
-# native cache local to the installation while reusing the application's
-# ordinary dependency depots.
+# image and its dependency caches together in the installed role's depot.
 cache_depot(workload) = joinpath(workload, "depot")
 
 function workload_directory(package, owner)
@@ -145,7 +145,7 @@ function precompile!(julia, package, environment, owners; settings = Dict{String
         code = "pushfirst!(LOAD_PATH, popfirst!(ARGS)); using ExportedGraphWarmup"
         # A cached image may bypass compilation. Qualify the installed owner's
         # final arguments explicitly, independently of the compile workload.
-        code *= "; ExportedGraphWarmup.qualify(ARGS)"
+        code *= "; ExportedGraphWarmup.qualify(ARGS)\n" * STAGE_LOADED_CACHES
         command_args = [julia, flags..., "--startup-file=no", "--project=" * environment,
                         "-e", code, "--", root]
         append!(command_args, args)
@@ -168,6 +168,11 @@ function configure_owner!(argv, package, owner)
         push!(DEPOT_PATH, $(repr(cache_depot(path))))
         try
             Base.require(Main, :ExportedGraphWarmup)
+            if get(ENV, "PIPEWIREAORTC_GRAPH_STARTUP_TIMING", "") == "1"
+                let cache = Base.pkgorigins[Base.PkgId("ExportedGraphWarmup")].cachepath
+                    println(stderr, "Graph startup cache ", $(repr(owner["role"])), " ", something(cache, "source fallback"))
+                end
+            end
         finally
             pop!(DEPOT_PATH)
             popfirst!(LOAD_PATH)

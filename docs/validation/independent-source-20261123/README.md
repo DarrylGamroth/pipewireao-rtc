@@ -56,7 +56,7 @@ same socket paired with a different process PID. The final installed fixture
 included this early Core identity check. The matching private-core selector
 passed three checks. After integrating the upstream shutdown diagnostics at
 RTC commit `2728607`, the full Julia 1.13.4 RTC suite passed all 10,724
-checks across 516 test sets. The [installed evidence archive](installed-restart.tar.zst)
+checks across 516 test sets. The [installed evidence archive](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/independent-source-20261123/installed-restart.tar.zst)
 contains complete unit definitions, immutable candidate patches, lifecycle
 receipts, traces, failed attempts and a checksum inventory.
 
@@ -103,7 +103,7 @@ The following intervals partition the first row, using monotonic systemd
 and journal timestamps. Launching the service includes the installed
 preparation and publication helpers. Graph owners and the coordinator can
 work concurrently within an interval. Follow-up measurements separate CPU
-execution from time waiting to be scheduled. [Startup comparison with HEART](startup.md)
+execution from time waiting to be scheduled. [Startup timing](startup.md)
 
 | Interval | First RTC | Replacement RTC |
 | --- | ---: | ---: |
@@ -140,4 +140,4 @@ trace lacks a dequeue receipt at the feeder and receipts for HIL ingress and
 publication of that pupil. Delivery after the second shutdown remains
 unresolved. The first attempt at this test also exposed a missing metadata
 declaration in the SCC probe, corrected before the two timings above.
-[Reproducer, journal, traces, package identities and partial outcome](cal2-restart.tar.gz)
+[Reproducer, journal, traces, package identities and partial outcome](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/independent-source-20261123/cal2-restart.tar.gz)

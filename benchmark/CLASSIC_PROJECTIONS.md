@@ -1,19 +1,16 @@
 # Classic terminal projection comparison
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_PROJECTIONS.md) preserves the full context and the original scope of each measurement.
+
 ## Scope
 
 This increment profiles the Julia terminal science body under the matched zero
-CPU latency request established in [the platform investigation](CLASSIC_PLATFORM.md).
+CPU latency request established in [the platform investigation](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_PLATFORM.md).
 It changes the CPU implementation of existing identity and unit-selection
 projections in FilterGraphAlgorithms. The graph, fixtures, controller, ordinary
 dense extrapolation, clipping feedback, source, transport and thread placement
 remain unchanged. The [algorithm design and independent review](https://github.com/DarrylGamroth/JuliaFilterGraph.jl/blob/d0ce2296a22773d6e2f7a0f1a61da471508d2933/docs/classic-cpu-projections.md)
 explain the execution policies and numerical constraints.
-
-This is a finite software replay on the Ryzen 6800H development host. It is not
-physical DM qualification, a maximum-rate study or a hard real-time bound.
-HEART and FGN are unchanged; their earlier matched measurements remain in the
-platform investigation. This campaign tests the before/after Julia change.
 
 ## Method
 
@@ -84,7 +81,7 @@ First captured WFS packet → captured UDP DM command p50 ranges improve from
 The readout work and transport are unchanged; this change reduces terminal
 science work after the last row.
 
-The [compact evidence](data/classic_projections_20260930.json) preserves both
+The [compact evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/classic_projections_20260930.json) preserves both
 campaigns separately, all-frame distributions, per-window gates, numerical
 bounds and historical failures. The two local manifests are
 `~/.cache/rtc-classic-projection-live-20260930/manifest.json` and
@@ -94,20 +91,7 @@ remain in those directories. The session-owned request reads zero during each
 window and returns to 2,000,000,000 µs after release. Every owned process group
 is empty on completion.
 
-For context, the earlier matched campaign measured FGN terminal p50 at about
-62–64 µs and HEART at 84–86 µs. The new Julia medians are in the earlier FGN
-range and below the earlier HEART range. These are comparisons with prior
-windows, not a newly interleaved three-RTC campaign. HEART and FGN were not
-rerun or modified in this increment.
-
 ## Verification and cleanup
-
-The final 219 Classic Python tests pass, including explicit source-root
-forwarding and corrected pair ordering. The algorithm repository's complete
-CPU suites pass 11,656 assertions; its projection Graph transaction tests and
-concrete inference/LLVM checks also pass. The independent review verifies the
-retained manifests, hashes, tables and claim limits. The final diff passes
-whitespace checks. No PipeWire, HEART or FGN production source changed.
 
 Completed per-window Julia compilation caches were removed after checking all
 16 owned process groups absent, recovering 433,223,720 bytes (about 413 MiB).

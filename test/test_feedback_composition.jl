@@ -345,6 +345,27 @@ const PREFIX = PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir
             fixture.document["rate"]
         @test C.read_yaml(joinpath(output, "offsets.yaml"))["branches"]["scc"]["silence_ns"] ==
             300_000_000_000
+        @testset "graph feedback enforces the calibrated command mapping" begin
+            for key in ("command_order", "calibration_identity")
+                wrong = merge(contract, Dict(key => "sha256:" * "0"^64))
+                C.write_yaml(joinpath(authoring, "receiver.yaml"), wrong)
+                destination = joinpath(temporary, "wrong-" * key)
+                @test_throws "physical receiver identity" E.prepare_feedback(
+                    base, component, destination, recipepath; prefix = PREFIX
+                )
+                @test !ispath(destination)
+            end
+            C.write_yaml(joinpath(authoring, "receiver.yaml"), contract)
+            changed = joinpath(temporary, "changed-zero")
+            cp(component, changed)
+            Calibration.write_fits(
+                joinpath(changed, "generated/calibration/zero.fits"), ones(Float32, 2)
+            )
+            E.seal!(changed)
+            @test_throws ArgumentError E.prepare_feedback(
+                base, changed, joinpath(temporary, "changed-input"), recipepath; prefix = PREFIX
+            )
+        end
         # The optical consumer and producer use an explicitly matched profile,
         # but a Host expectation does not qualify the accelerator detector RNG.
         gpu_base = joinpath(temporary, "gpu-base")

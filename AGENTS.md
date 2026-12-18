@@ -53,8 +53,8 @@
   owns simulator execution and startup settings. Use its public repository for
   HIL development and its registered releases for instrument environments.
   RTC retains cold export, calibration assets and native source-control and
-  bootstrap contracts for independent providers. HEART remains an external
-  owner. For an already-publishing input, use the
+  bootstrap contracts for independent providers. For an already-publishing
+  input, use the
   [independent service binding](docs/HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source).
   Verify live endpoints and placement on each RTC activation. The provider owns
   its process, publication and model clock across RTC restarts. Follow the
@@ -81,10 +81,17 @@
   Reuse public interfaces and codecs. Use upstream PipeWire terms with Julia
   naming, retain exact wire and historical report fields, and name test inputs
   by their domain role.
-- Use documented abstract interfaces, concrete representations and dispatch for
-  domain behavior. Use traits for independent capabilities. Normalize native
-  records at ingress, keep correlated facts together and preserve the partial
-  ordering of coupled-controller generations.
+- Document the operations and invariants of each abstract interface beside
+  its definition. Dispatch on concrete domain types. Use type parameters to
+  keep related values consistent, as in `FeedbackPlan{R}` and
+  `FeedbackApplication{R}`. Use traits for independent capabilities such
+  as the request states admitted by a control profile.
+- Normalize declarations and native records at ingress. Keep correlated
+  facts together and define each shared check in its owning module. For
+  indexed calibration, pass the result digest to `CalibrationBundles.read_snapshot`.
+  For live controls, reuse admission rules and obtain fresh evidence at
+  each decision. Preserve the partial ordering of coupled-controller
+  generations.
 - Use Hsm.jl for Julia control state machines. Public operations dispatch domain
   events and state handlers decide phase-dependent behavior. Keep scientific
   commands outside entry and exit handlers, preserve one-shot effects, and use

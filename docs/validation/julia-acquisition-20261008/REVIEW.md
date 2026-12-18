@@ -1,5 +1,7 @@
 # Independent Julia acquisition migration review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/julia-acquisition-20261008/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-10-08. Review baseline: `6a040187bcc5b19697329241d6e8fe5135ddafc1`.
 Branch: `codex/julia-acquisition-20261008`.
 Worktree: `/home/dgamroth/workspaces/codex/pipewire/pipewireao-rtc-julia-acquisition`.
@@ -22,12 +24,6 @@ parse. The primary agent applied fixes and the independent discriminators pass.
 Active qualification
 examples now use the new command. No unresolved source-review blocker remains
 within this review's scope; the primary task owns the broader test/install gates.
-
-This review does not require a full scientific calibration, hardware run or
-latency campaign to accept a generic cold client implementation. Actual owner
-interoperability, package installation and source-level correctness are separate
-from Classic/Copper/HEART scientific acceptance. HEART source, frame callbacks,
-WirePlumber session policy and systemd process ownership are outside the change.
 
 ## Findings
 

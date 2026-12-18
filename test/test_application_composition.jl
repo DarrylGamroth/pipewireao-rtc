@@ -8,8 +8,6 @@ const PREFIX = PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir
 Base.include(@__MODULE__, joinpath(@__DIR__, "composition_documents.jl"))
 
 @testset "installed prepare requires exact node owners before launch" begin
-    CLI = PipeWireAORTC.SessionCLI
-    Launch = PipeWireAORTC.SessionLaunch
     mktempdir() do directory
         package = composition_fixture(
             joinpath(directory, "application"), "prepare-test", "simulator", "pupil"
@@ -26,27 +24,24 @@ Base.include(@__MODULE__, joinpath(@__DIR__, "composition_documents.jl"))
         # systemd. The installed node-owner check must take precedence.
         spec["cpu-latency-us"] = 1
         runtime = mkdir(joinpath(directory, "runtime"); mode = 0o700)
-        args = [
-            "prepare",
-            "--package", package,
-            "--prefix", String(PREFIX),
-            "--unit", "pipewireao-session@prepare-test.service",
-            "--launcher", joinpath(package, "launcher"),
-            "--runtime-root", runtime,
-        ]
         function prepare()
             C.write_json(path, spec)
             E.seal!(package)
-            return CLI.main(args)
+            return D.session_profile(package, PREFIX)
         end
 
+        @test_throws r"packaged Julia RTC launcher" prepare()
+        spec["session-runtime"] = Dict(
+            "argv" => ["@PACKAGE@/rtc/bin/pipewireao-rtc", "-c", "@RUNTIME@/rtc/rtc.conf"],
+            "environment" => Dict(),
+        )
+        spec["placement"]["session"] = deepcopy(spec["placement"]["rtc"])
+        spec["client"]["session"] = "client.conf"
         @test_throws r"CPU DMA latency" prepare()
         spec["node-owners"] = Dict("pupil" => "unknown")
         @test_throws D.DeploymentError prepare()
         delete!(spec, "node-owners")
-        @test_throws r"one-shot session requires exact node-owners" prepare()
-        renderer(args...; kwargs...) = error("unexpected rendering")
-        @test_throws r"CPU DMA latency" Launch.main(args; render! = renderer)
+        @test_throws r"requires exact node-owners" prepare()
         @test isempty(readdir(runtime))
     end
 end

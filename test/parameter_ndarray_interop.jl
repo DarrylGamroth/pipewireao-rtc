@@ -72,7 +72,7 @@ with_control_private_core(; modules, temporary_prefix = "rtc-parameter-interop-"
             UInt32(identify["output_port_id"]), parse_serial(identify["output_port_serial"]),
         )
         declaration = joinpath(directory, "parameter-source.json")
-        C.write_json(declaration, Dict("version" => 1, "sources" => [Dict(
+        C.write_json(declaration, Dict("version" => 2, "sources" => [Dict(
             "node_name" => "test-declared-parameter", "graph" => "graph", "inlet" => "reference",
             "element_type" => "F32_LE", "shape" => [8192], "layout" => "row-major", "schema" => schema,
         )]))

@@ -266,6 +266,14 @@ function resolve_basis(declaration, basis, description, source)
     return merge(_instrument_seal(basis), (; definition = resolved))
 end
 
+# Bind the actual actuator order and units used by the receiver and its source.
+function command_order_identity(instrument, mirror, layout)
+    units = instrument.document["deformable_mirrors"][mirror]["units"]
+    return InstrumentDefinition.scientific_identity(
+        canonical(Dict("mirror" => mirror, "units" => units, "layout" => layout))
+    )
+end
+
 "Resolve immutable physical geometry without a simulator or RTC control definition."
 function physical_definition(declaration)
     document = declaration.document

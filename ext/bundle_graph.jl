@@ -1,5 +1,5 @@
 function Calibration.prepare_bundle_graph(calibration::AbstractString; validate = nothing)
-    return prepare_bundle_graph(Calibration._read_bundle(calibration); validate)
+    return prepare_bundle_graph(CalibrationBundles.read_snapshot(calibration); validate)
 end
 
 function prepare_bundle_graph(
@@ -79,8 +79,7 @@ function PipeWireAORTC.InstrumentExport.bundle_graph_export(
         throw(ArgumentError("calibration export would overwrite calibration inputs"))
     isempty(Owner.bindings(path, D.decode(path, prefix))) ||
         throw(ArgumentError("calibration export requires empty binding slots"))
-    digest = Calibration._bundle_hash(declaration["result_sha256"], "calibration result")
-    verified = Calibration._read_bundle(root; result_sha256 = digest)
+    verified = CalibrationBundles.read_snapshot(root, declaration["result_sha256"])
     bundle = verified.bundle
     policy = IC.bounded_yaml(D.relative_asset(application, declaration["policy"]))
     E.exact_graph_value(bundle.report["recipe"], policy) ||

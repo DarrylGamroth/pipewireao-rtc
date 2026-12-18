@@ -44,7 +44,7 @@ existing RTC lifecycle, with 156 other dependency identities and 71 application
 files preserved. HIL receives a metadata-only overlay on the exact admitted
 transport tree; RTC receives only the RMS declaration change. The immutable
 registered snapshots have no path/repository Manifest overrides. See
-[admission](admission.json) and [GPU inspection](gpu-audit.json).
+[admission](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/named-channels-20261025/admission.json) and [GPU inspection](gpu-audit.json).
 
 The [separate GUI export](gui-export.json) resolves authoring references through
 existing owner APIs without changing the active application. Its parsed result

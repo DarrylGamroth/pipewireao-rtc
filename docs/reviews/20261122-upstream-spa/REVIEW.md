@@ -1,5 +1,7 @@
 # Upstream PipeWire, AO plugin boundaries and runtime logging
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261122-upstream-spa/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 ## Upstream integration
 
 The native integration branch `integrate/upstream-20261122` replays the
@@ -35,7 +37,6 @@ separately, according to device access, failure isolation and restart needs.
 
 | Responsibility | Interface | Existing example and decision |
 | --- | --- | --- |
-| Acquire or submit buffers for one device, file or external protocol | SPA Node or Device factory, exported through `spa_handle_factory_enum` | eGrabber exposes camera discovery, device and source factories. ALPAO's sink owns SDK submission and electronics-specific dither. The HEART UDP and ImageStreamIO bridges already present their external protocols as SPA endpoints. Keep hardware and wire details here. |
 | Create and manage PipeWire objects that share a lifetime in one Context | PipeWire module, loaded through `pipewire__module_init` | The queue module creates two streams with separate buffer pools and owns the policy when its bounded queue fills. The NDArray filter-chain module exposes one multi-port filter and hosts an FGN graph. Both need access to PipeWire objects. |
 | Compute on arrays, parameters or frame metadata within one graph | Transport-neutral Algorithm with an FGN or FilterGraphPipeWire adapter | Native FGN libraries export `spa_filter_graph_ndarray_plugin_get_interface`. The host loads descriptors, prepares the graph and calls it from the filter process callback. Keep scientific operators independently array-testable. ALPAO's vendor-independent command normalization already uses this boundary. |
 | Admit instrument owners, create declared Links and handle lifecycle | MediaSession client | The RTC has the instrument declaration and the evidence for admitting a particular owner. Keep exact Link endpoints, incarnation checks and loss handling together there. Use systemd for process lifetime. |
@@ -49,12 +50,6 @@ host. [FGN host export](../../../src/deployment/session_launch.jl)
 · [SPA plugins](https://docs.pipewire.org/page_spa_plugins.html)
 · [PipeWire modules](https://docs.pipewire.org/page_modules.html)
 · [Graph scheduling](https://docs.pipewire.org/page_scheduling.html)
-
-[Camera factories](https://github.com/DarrylGamroth/pipewireao-spa-plugin-egrabber/blob/d72d94d901b34310c3ce7b3128615e77a3fe3882/spa/plugins/egrabber/plugin.cpp)
-· [ALPAO ownership](https://github.com/DarrylGamroth/pipewireao-spa-plugin-alpao/blob/b27f585204db2628fc3c1a9fd05c49a872b8408d/README.md)
-· [HEART endpoints](https://github.com/DarrylGamroth/pipewireao-spa-plugin-heart/blob/2544a6c097898d99effe0f83bcf42005f291797e/README.md)
-· [ImageStreamIO endpoints](https://github.com/DarrylGamroth/pipewireao-spa-plugin-imagestreamio/blob/3e667a0081df4d28387b722acaad5742f186384e/spa/plugins/imagestreamio/plugin.c)
-· [Queue semantics](https://github.com/DarrylGamroth/pipewireao-spa-plugins-core/blob/01df204f30f463308add6a2bc3f7ad649bd66382/docs/queue.md)
 
 ## Consequences for the instruments
 

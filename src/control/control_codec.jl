@@ -165,14 +165,28 @@ function _owned_exact_pod(bytes::AbstractVector{UInt8}, limit::Int)
     return PipeWireAO.Pod(bytes)
 end
 
-function _scalar(::Type{T}, pod::PipeWireAO.Pod, type::UInt32) where {T}
-    PipeWireAO.pod_type(pod) == type || throw(ArgumentError("wrong SPA scalar type"))
-    sizeof(pod) == 8 + sizeof(T) || throw(ArgumentError("wrong SPA scalar width"))
-    return PipeWireAO.pod_value(T, pod)
+# Profile codecs share one representation for nested structs and scalar widths.
+_struct(fields::AbstractVector{Pod}) = SPA.Struct(fields)
+_struct(fields::Pod...) = SPA.Struct(Pod[fields...])
+_fields(value::SPA.Struct) = value.values
+function _fields(pod::Pod)
+    pod_type(pod) == SPA.POD_STRUCT || throw(ArgumentError("expected SPA Struct"))
+    return pod_value(SPA.Struct, pod).values
 end
-_int(pod) = _scalar(Int32, pod, SPA.POD_INT)
-_long(pod) = _scalar(Int64, pod, SPA.POD_LONG)
-_id(pod) = _scalar(SPA.Id, pod, SPA.POD_ID).value
+function _arity(fields, count)
+    length(fields) == count || throw(ArgumentError("wrong SPA field arity"))
+    return fields
+end
+function _scalar(pod::Pod, type::UInt32, ::Type{T}) where {T}
+    pod_type(pod) == type || throw(ArgumentError("wrong SPA scalar type"))
+    width = T === Bool ? sizeof(Int32) : sizeof(T)
+    sizeof(pod) == 8 + width || throw(ArgumentError("wrong SPA scalar width"))
+    return pod_value(T, pod)
+end
+_int(pod) = _scalar(pod, SPA.POD_INT, Int32)
+_long(pod) = _scalar(pod, SPA.POD_LONG, Int64)
+_id(pod) = _scalar(pod, SPA.POD_ID, SPA.Id).value
+_bool(pod) = _scalar(pod, SPA.POD_BOOL, Bool)
 function _string(pod)
     value = PipeWireAO.pod_value(String, pod)
     isvalid(value) || throw(ArgumentError("SPA string is not valid UTF-8"))
@@ -186,8 +200,7 @@ function _check_payload(pod::PipeWireAO.Pod, depth::Int)
         sizeof(pod) == 8 || throw(ArgumentError("invalid None POD"))
         PipeWireAO.pod_value(Nothing, pod)
     elseif type == SPA.POD_BOOL
-        sizeof(pod) == 8 + sizeof(Int32) || throw(ArgumentError("wrong SPA Bool width"))
-        PipeWireAO.pod_value(Bool, pod)
+        _bool(pod)
     elseif type == SPA.POD_ID
         _id(pod)
     elseif type == SPA.POD_INT
@@ -195,9 +208,9 @@ function _check_payload(pod::PipeWireAO.Pod, depth::Int)
     elseif type == SPA.POD_LONG
         _long(pod)
     elseif type == SPA.POD_FLOAT
-        _scalar(Float32, pod, SPA.POD_FLOAT)
+        _scalar(pod, SPA.POD_FLOAT, Float32)
     elseif type == SPA.POD_DOUBLE
-        _scalar(Float64, pod, SPA.POD_DOUBLE)
+        _scalar(pod, SPA.POD_DOUBLE, Float64)
     elseif type == SPA.POD_STRING
         _string(pod)
     elseif type == SPA.POD_BYTES
