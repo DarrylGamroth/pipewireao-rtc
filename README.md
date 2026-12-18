@@ -31,8 +31,10 @@ extrapolator format.
 
 Managed simulations require AdaptiveOpticsSimPipeWireHIL 0.6.2 or later
 in the 0.6 series. Applications using HIL 0.6.1 should stay on RTC 0.9.
-See the [integration checks](docs/validation/julia-rtc-simplification-20261216.md#integration-with-main-18-december-2026)
-before upgrading an installed application.
+AdaptiveOpticsSim 0.4.6 requires the earlier graph packages. Standalone
+graph owners can use FilterGraphAlgorithms 0.14, FilterGraphs 0.12 and
+FilterGraphPipeWire 0.6. For recovery through wide CPU projections, wait
+for a fix in FilterGraphPipeWire. See the [compatibility checks](docs/validation/julia-rtc-simplification-20261216.md#release-compatibility-for-010).
 
 ## Development workspace
 

@@ -261,9 +261,11 @@ end
                 subaperture_size = [ 2 2 ] subaperture_count = 1
                 initial_subaperture_origins = [ [ 0 0 ] ] coordinate_scale = 1
                 pixel_threshold = 0 flux_threshold = 0 reference_slopes = null active = [ true ] } }
-            { type = ndarray name = $(camera)-reconstructor label = shwfs-reconstructor-f32
-              config = { reconstructed_count = 2 subaperture_count = 1
-                initial_reconstructor = [ 1 0 0 1 ] reconstructed_schema = test/residual/1 } }
+            { type = ndarray name = $(camera)-reconstructor label = dense-vector-reconstructor-f32
+              config = { input_count = 1 output_count = 2
+                input_schema = pipewireao/shack-hartmann-flux-f32/1
+                reconstructor_schema = test/flux-projection/1
+                initial_reconstructor = [ 1 -1 ] output_schema = test/residual/1 } }
             { type = ndarray name = $camera label = leaky-integrator-f32
               config = { extent = 2 initial_state = 0
                 input_schema = test/residual/1 output_schema = test/command/1 }
@@ -272,8 +274,8 @@ end
         end)
         links = join(map(cameras) do camera
             """
-            { output = "$(camera)-sensor:slopes" input = "$(camera)-reconstructor:slopes" }
-            { output = "$(camera)-reconstructor:reconstructed" input = "$camera:input" }
+            { output = "$(camera)-sensor:flux" input = "$(camera)-reconstructor:ordered-input" }
+            { output = "$(camera)-reconstructor:output" input = "$camera:input" }
             """
         end)
         write(io, """
@@ -283,17 +285,17 @@ end
                   config = { extent = 2 left_scale = 1 right_scale = 1 schema = test/residual/1 } }
             ]
             links = [ $links
-                { output = "left-reconstructor:reconstructed" input = "mixed:left" }
-                { output = "right-reconstructor:reconstructed" input = "mixed:right" }
+                { output = "left-reconstructor:output" input = "mixed:left" }
+                { output = "right-reconstructor:output" input = "mixed:right" }
             ]
             inputs = [
                 { name = left endpoint = "left-sensor:image" }
                 { name = right endpoint = "right-sensor:image" }
             ]
             outputs = [
-                { name = left_residual endpoint = "left-reconstructor:reconstructed" }
+                { name = left_residual endpoint = "left-reconstructor:output" }
                 { name = left_validity endpoint = "left-sensor:validity" }
-                { name = right_residual endpoint = "right-reconstructor:reconstructed" }
+                { name = right_residual endpoint = "right-reconstructor:output" }
                 { name = right_validity endpoint = "right-sensor:validity" }
                 { name = mixed_residual endpoint = "mixed:output" }
             ]

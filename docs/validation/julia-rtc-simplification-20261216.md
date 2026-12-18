@@ -910,3 +910,29 @@ release. The software checks used Julia 1.13.5 on CPU.
   extrapolator fixture into the instrument tests and permits both RTC
   versions in the five instrument projects and optical test environment.
   No instrument reader is required in the RTC.
+
+The first candidate `2c14f005` passed 16,403 core checks in 681 test sets.
+The private registered installation passed 313 installation and relocation
+checks and 204 direct-session checks. The HIL extension candidate `17d4c44`
+passed 154 managed tests. The instrument branch at `48f8a6e` passed 304
+calibration bundle checks, including 15 archive and allocation checks.
+The older standalone calibration script still expects retired configuration
+paths. Use `test/calibration_bundles.jl` for the historical comparisons.
+
+Registry update `a49ee36` arrived before tagging. The RTC now also accepts
+FilterGraphAlgorithms 0.14.0, FilterGraphs 0.12.0 and FilterGraphPipeWire
+0.6.0. Both graph sets passed all 121 [graph owner checks](../../test/graph/README.md).
+The priming fixture uses the sensor's flux vector to check camera ownership
+through a dense projection with both sets. The core runtime is unchanged.
+
+- At instrument revision `83c846f`, Classic, Copper and GPI2 use dense
+  projections with wavefront sensor layouts. All three graphs prepared
+  with the new releases. The preceding packages rejected the port shapes
+  on all three and accepted the earlier graphs from `a14fec3`.
+- AdaptiveOpticsSim 0.4.6 still requires the preceding graph packages in
+  a shared environment. The RTC science tests retain those versions.
+  Package resolution alone does not establish graph compatibility.
+- FilterGraphPipeWire 0.6.0 still rejected all four wide projection origins.
+  Applying the recovery dispatch from `6ce808e` to JuliaFilterGraph
+  `9f0a617` passed the four checks and prepared all three graphs on CPU.
+  This was a local source check. It does not qualify recovery on 0.6.0.
