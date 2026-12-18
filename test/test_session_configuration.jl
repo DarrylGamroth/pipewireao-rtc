@@ -753,6 +753,27 @@ end
         @test publication["graphs"][1]["inputs"][1]["name"] == "x"
         @test publication["graphs"][2]["outputs"][1]["name"] == "result"
         @test isempty(S.graph_publication(spec, Dict(), bindings, ownership))
+        argv = owner["argv"]
+        append!(argv, ["--feedback", "x", "result"])
+        updated = S.graph_publication(spec, session, bindings, ownership)
+        published = S.JSON.parse(updated[S.GRAPH_PROPERTY])
+        @test published["schema_version"] == 2
+        julia_graph, native_graph = published["graphs"]
+        @test native_graph == publication["graphs"][2]
+        @test isempty(julia_graph["inputs"]) && isempty(julia_graph["outputs"])
+        @test julia_graph["links"] == publication["graphs"][1]["links"]
+        @test only(julia_graph["feedback"]) == Dict(
+            "output" => "out:y", "input" => "in:x", "delay_frames" => 1,
+        )
+        @test updated[S.GRAPH_PROPERTY * ".sha256"] ==
+            bytes2hex(S.SHA.sha256(updated[S.GRAPH_PROPERTY]))
+        @test !occursin("private", updated[S.GRAPH_PROPERTY])
+        for invalid in (["x"], ["x", "missing"], ["x", "result", "--feedback", "x", "result"])
+            resize!(argv, 5)
+            append!(argv, invalid)
+            @test_throws ArgumentError S.graph_publication(spec, session, bindings, ownership)
+        end
+        resize!(argv, 4)
         body["links"][1]["input"] = "missing:port"
         @test_throws ArgumentError S.describe_graph(document("jfg"), "Julia")
         body["links"] = fill(Dict("output" => "in:y", "input" => "out:x"), 2500)

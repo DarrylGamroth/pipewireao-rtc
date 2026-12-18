@@ -43,10 +43,30 @@ function describe_graph(document, backend)
     return (; name, backend, nodes, links, inputs, outputs)
 end
 
-function owner_graph_path(owner, package)
-    haskey(owner, "argv") || return nothing
-    args = PipeWireAORTC.GraphStartup.owner_arguments(owner)
-    isnothing(args) && return nothing
+# The host binds one private pair by boundary name, including any aliases.
+# Resolve it against the same graph selected by the owner invocation.
+function bind_graph_feedback(graph, args)
+    positions = findall(==("--feedback"), args)
+    isempty(positions) && return graph
+    length(positions) == 1 && only(positions) + 2 <= length(args) ||
+        throw(ArgumentError("expected one feedback input and output"))
+    index = only(positions)
+    function resolve(ports, name)
+        matches = findall(port -> port.name == name, ports)
+        length(matches) == 1 || throw(ArgumentError("unresolved feedback port"))
+        return only(matches)
+    end
+    i = resolve(graph.inputs, args[index + 1])
+    j = resolve(graph.outputs, args[index + 2])
+    input = graph.inputs[i].endpoint
+    output = graph.outputs[j].endpoint
+    feedback = [(; output, input, delay_frames = 1)]
+    inputs = [port for (k, port) in pairs(graph.inputs) if k != i]
+    outputs = [port for (k, port) in pairs(graph.outputs) if k != j]
+    return (; graph..., inputs, outputs, feedback)
+end
+
+function owner_graph_path(args, package)
     for (index, arg) in pairs(args)
         parts = split(arg, '='; limit = 2)
         first(parts) == "--graph" || continue
@@ -69,12 +89,15 @@ function graph_publication(spec, session, bindings, ownership)
     for owner in spec["owners"]
         role = owner["role"]
         any(name -> get(ownership, name, nothing) == role, names) || continue
-        path = owner_graph_path(owner, package)
+        haskey(owner, "argv") || continue
+        args = PipeWireAORTC.GraphStartup.owner_arguments(owner)
+        isnothing(args) && continue
+        path = owner_graph_path(args, package)
         isnothing(path) && continue
         document = D.decode(path, prefix)
         name = get(document, "node.name", nothing)
         name in names && ownership[name] == role || continue
-        push!(graphs, describe_graph(document, "Julia"))
+        push!(graphs, bind_graph_feedback(describe_graph(document, "Julia"), args))
     end
     if any(name -> get(ownership, name, nothing) == "fgn", names)
         path = D.relative_asset(bindings["RUNTIME"], "fgn/client-host.conf")
@@ -91,7 +114,8 @@ function graph_publication(spec, session, bindings, ownership)
     sort!(graphs; by = graph -> graph.name)
     allunique(graph.name for graph in graphs) ||
         throw(ArgumentError("duplicate graph metadata"))
-    json = JSON.json((; schema_version = 1, graphs))
+    schema_version = any(graph -> hasproperty(graph, :feedback), graphs) ? 2 : 1
+    json = JSON.json((; schema_version, graphs))
     ncodeunits(json) <= GRAPH_LIMIT || throw(ArgumentError("graph metadata exceeds 64 KiB"))
     digest = bytes2hex(SHA.sha256(json))
     return Dict(GRAPH_PROPERTY => json, GRAPH_PROPERTY * ".sha256" => digest)
