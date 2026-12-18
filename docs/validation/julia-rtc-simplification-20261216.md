@@ -16,9 +16,9 @@ this comparison. Physical Julia source under `src` and `ext` fell from 59,177 to
 
 - Source roles no longer select private processing or launch order. Reject an
   unsupported protocol before converting a managed source to an independent
-  stream. The retired archive reader has no alias. Before a release, migrate the
-  six calls in the instrument repository's `test/calibration.jl` at `63de441`.
-  The old environment remains necessary to replay those cases.
+  stream. The retired archive reader has no alias. The instrument repository's
+  `test/calibration.jl` at `63de441` still called it six times. See the
+  [0.10 compatibility checks](#release-compatibility-for-010).
 - `DeploymentConfiguration.execution_groups` resolves membership, processing
   nodes, grants and passive boundaries. Each session resolves the declared plan
   before discovery and checks live node identities on admission. Omission selects
@@ -889,3 +889,24 @@ with `EPERM`. Host reruns used the original deadlines.
 
 These checks cover CPU software and temporary user services. They do
 not qualify physical devices, accelerator execution or target-host timing.
+
+## Release compatibility for 0.10
+
+The `rtc-release-20261218` worktree on `codex/release-rtc-0.10.0` started
+at `03570c32`. The 13 changes in the original checkout stayed outside the
+release. The software checks used Julia 1.13.5 on CPU.
+
+- At registry revision `bc8e991`, AdaptiveOpticsSimPipeWireHIL 0.6.1 accepts
+  only RTC 0.9. A local 0.6.2 candidate based on `de0fd4c` widens that
+  range to 0.9 and 0.10. With this candidate, the science environment
+  resolved registered AdaptiveOpticsCalibration 0.18.2, AdaptiveOpticsSim
+  0.4.6, Proper 0.4.7 and FilterGraphPipeWire 0.5.23.
+- The wide feedback projection test in `test/recovery_feedback.jl` rejected
+  all four origins on registered FilterGraphPipeWire 0.5.23. All four
+  passed on candidate `577f61b` with FilterGraphAlgorithms 0.13.14. Use
+  the fixed graph package for recovery through wide CPU projections.
+- The instrument migration in `instrument-rtc-20261218` on
+  `codex/rtc-010-compatibility` starts at `83c846f`. It moves the archived
+  extrapolator fixture into the instrument tests and permits both RTC
+  versions in the five instrument projects and optical test environment.
+  No instrument reader is required in the RTC.

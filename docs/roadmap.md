@@ -49,8 +49,9 @@ Update client and session together for guarded closes.
 reserve native graph writes for MediaSession. Independent cores can now
 [pin one systemd session unit](../runtime/README.md#independent-core-permissions).
 See the [restart and refusal checks](validation/julia-rtc-simplification-20261216.md#independent-core-permissions).
-Migrate the remaining instrument calibration tests before releasing the
-archive reader removal.
+The 0.10 release removes the archived extrapolator reader. The six
+historical comparisons belong in the instrument test suite. Follow the
+[upgrade steps](../README.md#upgrading-from-09-to-010) before redeployment.
 
 ### Optical preparation
 
@@ -73,8 +74,9 @@ Target deployment qualification remains open.
 The session now publishes [filter graph topology](architecture.md#filter-graph-topology)
 for clients that expand Julia and FGN nodes in the PipeWire graph.
 
-PipeWireAORTC 0.9 requires a numeric [acquisition ID](ACQUISITION_LIFECYCLE_CONTROL.md).
-Use AdaptiveOpticsSimPipeWireHIL 0.6.1 for managed simulations.
+PipeWireAORTC requires a numeric [acquisition ID](ACQUISITION_LIFECYCLE_CONTROL.md).
+Managed simulations on RTC 0.10 require AdaptiveOpticsSimPipeWireHIL
+0.6.2 or later in the 0.6 series. HIL 0.6.1 requires RTC 0.9.
 Clients select a session by ID, verify its identity and request conditional
 Start. Simulator owners resolve revocations under the loop lock.
 The [API migration record](validation/session-api-20261213.md) lists caller changes

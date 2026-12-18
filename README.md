@@ -21,6 +21,19 @@ supplies calibration algorithms. The GUI and command-line tools are clients.
 - [Find the relevant design, operating contract or test](docs/README.md)
 - [Current work and qualification](docs/roadmap.md#current-work)
 
+## Upgrading from 0.9 to 0.10
+
+Regenerate application exports and update the session and its clients
+together. Recovery Close now checks the expected controller generations.
+Send managed graph writes through MediaSession. Keep historical calibration
+readers with the instrument fixtures. The RTC no longer reads the archived
+extrapolator format.
+
+Managed simulations require AdaptiveOpticsSimPipeWireHIL 0.6.2 or later
+in the 0.6 series. Applications using HIL 0.6.1 should stay on RTC 0.9.
+See the [integration checks](docs/validation/julia-rtc-simplification-20261216.md#integration-with-main-18-december-2026)
+before upgrading an installed application.
+
 ## Development workspace
 
 Open [rtc.code-workspace](rtc.code-workspace) to edit the shared RTC package,
