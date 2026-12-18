@@ -1,0 +1,28 @@
+[Unit]
+Description=Reserve the PipeWireAO RTC CPU partition
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=pipewireaortc-isolation
+RuntimeDirectoryMode=0700
+Slice=pipewireaortc.slice
+WorkingDirectory=/sys/fs/cgroup/pipewireaortc.slice
+# Only the system manager can change the partition state. Never claim an
+# inherited mask, housekeeping CPUs, or a partition already owned elsewhere.
+ExecStart=/bin/sh -ec '\
+    test -r ../cpuset.cpus.isolated; \
+    mask=$$(cat cpuset.cpus); \
+    case "$$mask" in ""|0|0[-,]*|1|1[-,]*) echo "Set AllowedCPUs excluding CPUs 0 and 1" >&2; exit 1;; esac; \
+    test "$$(cat cpuset.cpus.partition)" = member; \
+    test "$$(cat cpuset.cpus.effective)" = "$$mask"; \
+    : > "$$RUNTIME_DIRECTORY/claim"; \
+    echo isolated > cpuset.cpus.partition; \
+    test "$$(cat cpuset.cpus.partition)" = isolated; \
+    test "$$(cat cpuset.cpus.effective)" = "$$mask"'
+# Also runs after an interrupted or failed start. Leave a pre-existing partition alone.
+ExecStopPost=/bin/sh -ec '\
+    test -f "$$RUNTIME_DIRECTORY/claim" || exit 0; \
+    echo member > cpuset.cpus.partition; \
+    test "$$(cat cpuset.cpus.partition)" = member'

@@ -162,6 +162,18 @@ end
             pid = getpid(child)
             snapshot = LoopPlacement.snapshot(pid, contract)
             @test snapshot["pid"] == pid
+            @test !haskey(snapshot, "isolation")
+            missing = merge(contract, Dict(
+                "cpus" => [cpu, cpu + 1], "cuda-worker-cpu" => cpu + 1
+            ))
+            @test_throws "observed 0" LoopPlacement.snapshot(pid, missing)
+            mask = "/sys/fs/cgroup/cpuset.cpus.isolated"
+            if isfile(mask) && isempty(strip(read(mask, String)))
+                isolated = merge(contract, Dict("isolated-cpus" => [cpu]))
+                @test_throws LoopPlacement.PlacementError LoopPlacement.snapshot(
+                    pid, isolated
+                )
+            end
             thread = only(snapshot["threads"])
             @test (thread["tid"], thread["cpus"], thread["policy"], thread["priority"]) ==
                 (pid, [cpu], 0, 0)
@@ -199,5 +211,51 @@ end
         @test_throws LoopPlacement.PlacementError LoopPlacement.pin_supervisor(1)
     finally
         close(child)
+    end
+end
+
+@testset "Admission checks the owner's isolated partition and whole cores" begin
+    mktempdir() do root
+        group = "/realtime.slice/graph.service"
+        slice = joinpath(root, "realtime.slice")
+        service = joinpath(slice, "graph.service")
+        mkpath(service)
+        write(joinpath(root, "cpuset.cpus.isolated"), "2-5,8-9\n")
+        write(joinpath(slice, "cpuset.cpus.effective"), "2-5\n")
+        partition = joinpath(slice, "cpuset.cpus.partition")
+        write(partition, "isolated\n")
+        write(joinpath(service, "cpuset.cpus.partition"), "member\n")
+        effective = joinpath(service, "cpuset.cpus.effective")
+        write(effective, "2,4\n")
+        for cpu in 2:5
+            topology = joinpath(root, "cpu$cpu", "topology")
+            mkpath(topology)
+            siblings = cpu < 4 ? "2-3" : "4-5"
+            write(joinpath(topology, "thread_siblings_list"), siblings)
+        end
+        check() = LoopPlacement.isolated_partition(
+            group, Set([2, 4]), [2, 3, 4, 5]; cgroups = root, cpus = root
+        )
+        @test check() == "/realtime.slice"
+        write(effective, "2")
+        @test_throws "envelope" check()
+        write(effective, "2,4")
+        write(partition, "isolated invalid (no cpu)")
+        @test_throws "invalid" check()
+        write(partition, "member")
+        @test_throws "no isolated partition" check()
+        write(partition, "isolated")
+        write(joinpath(slice, "cpuset.cpus.effective"), "2-4")
+        @test_throws "partition CPUs" check()
+        write(joinpath(slice, "cpuset.cpus.effective"), "2-5")
+        # A user manager can inherit its reservation with no delegated controller.
+        rm(effective)
+        rm(joinpath(service, "cpuset.cpus.partition"))
+        @test check() == "/realtime.slice"
+        write(joinpath(root, "cpuset.cpus.isolated"), "8-9")
+        @test_throws "kernel isolated CPU mask" check()
+        write(joinpath(root, "cpuset.cpus.isolated"), "2-5")
+        write(joinpath(root, "cpu5", "topology", "thread_siblings_list"), "5-6")
+        @test_throws "SMT" check()
     end
 end

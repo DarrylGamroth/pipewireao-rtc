@@ -6,6 +6,9 @@
 | How does a coupled controller select and verify its calibration? | [Instrument validation and RTC bundle admission](validation/modal-control-20261214.md#graph-ownership) |
 | How do slope rejection, filtered cleanup and saturation interact? | [Modal calibration and CPU graph checks](validation/modal-control-20261214.md) |
 | Which RTC dependencies and accelerator backends were checked on 14 December? | [Package resolutions, device replay and installation](validation/dependency-refresh-20261214.md) |
+| What does the optical configuration workload precompile? | [Instrument startup and graph preparation](validation/optical-configuration-20261215.md) |
+| How did the installed CUDA graph owners handle sustained replay and missed inputs? | [Worker placement and delivery](validation/cuda-workers-20261215.md) |
+| How does admission distinguish pinning from a whole-core reservation? | [CPU isolation and systemd cleanup](validation/cpu-isolation-20261215.md) |
 | Which public calls select the admitted RTC and handle source revocation? | [RTC 0.8 and HIL migration](validation/session-api-20261213.md) |
 | How does an admitted client reserve calibration writes and change simulator conditions? | [Live calibration controls and private-core checks](validation/live-calibration-20261213.md) |
 | Can an opt-in observation output feed GPI2 vibration spectra? | [Export, power, private CPU timing and live spectra](validation/observation-spectra-20261213/README.md) |

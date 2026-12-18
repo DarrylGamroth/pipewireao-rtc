@@ -1194,6 +1194,13 @@ Optional `scheduling.defaults` supplies common values for those three fields,
 with explicit process fields taking precedence. The existing placement validator
 checks each effective contract before template expansion.
 
+An optional process field `isolated-cpus` declares the entire Linux cgroup v2
+CPU partition containing this process. The partition must contain the CPU
+envelope and complete online sibling sets. The system manager owns the
+[reservation](CPU_ISOLATION.md) and the existing RTC-DEV-019 placement
+snapshot verifies it before Ready. Omitting the field preserves the ordinary
+affinity and scheduling checks.
+
 Each process declares native `data-loops` by their existing PipeWire loop names
 and optional framework `workers` by role. All assigned CPUs must belong to that
 process's CPU envelope. The builder writes each process's affinity and priority

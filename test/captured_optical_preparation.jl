@@ -20,7 +20,29 @@ elseif backend == "cpu"
 else
     error("unsupported test backend")
 end
+@testset "optical configuration extensions" begin
+    @test !isnothing(Base.get_extension(PipeWireAORTC, :PipeWireAORTCOpticsExt))
+    gpu_extension = Base.get_extension(PipeWireAORTC, :PipeWireAORTCOpticsAMDGPUExt)
+    @test !isnothing(gpu_extension) == (backend == "amdgpu")
+end
 const IC = PipeWireAORTC.InstrumentConfiguration
+@testset "mutable optical documents preserve the decoded values" begin
+    step = Dict{String,Union{String,Float64}}("op" => "propagate", "distance_m" => -0.0)
+    config = Dict("steps" => [step], "resolution" => 128, "wavelength_um" => 0.7)
+    graph = Dict("nodes" => [Dict("config" => config)], "links" => Dict{String,String}[])
+    optics = Base.get_extension(PipeWireAORTC, :PipeWireAORTCOpticsExt)
+    document = optics.mutable_optical_document(graph)
+    @test isequal(document, IC.json_value(graph))
+    copied = only(document["nodes"])["config"]
+    copied["output_sampling_m"] = 1.0e-6
+    only(copied["steps"])["distance_m"] = 0.2
+    push!(document["links"], Dict("source" => "relay.output"))
+    @test !haskey(config, "output_sampling_m")
+    @test isequal(step["distance_m"], -0.0)
+    @test isempty(graph["links"])
+    @test_throws ArgumentError optics.mutable_optical_document(Dict("steps" => [Inf]))
+end
+
 const Extension = Base.get_extension(PipeWireAORTC, :PipeWireAORTCAOSExt)
 Base.include(@__MODULE__, joinpath(@__DIR__, "external_optical_documents.jl"))
 

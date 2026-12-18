@@ -3,7 +3,10 @@
 const SCHEDULING_DEFAULTS = Dict{String,Any}(
     "rt-priority" => 0, "locked-bytes" => 0, "threads" => []
 )
-const PLACEMENT_FIELDS = ("cpus", "leader-cpu", "rt-priority", "locked-bytes", "threads")
+const PLACEMENT_FIELDS = (
+    "cpus", "leader-cpu", "rt-priority", "locked-bytes", "threads",
+    "isolated-cpus", "cuda-worker-cpu",
+)
 
 function host_scheduling(host)
     result = Dict{String,Any}(key => deepcopy(value) for (key, value) in host)
@@ -43,7 +46,10 @@ function host_scheduling(host)
             end
         end
         processes[role] = process
-        placement[role] = Dict(key => deepcopy(process[key]) for key in PLACEMENT_FIELDS)
+        placement[role] = Dict(
+            key => deepcopy(process[key]) for
+            key in PLACEMENT_FIELDS if haskey(process, key)
+        )
     end
     D.validate_placements(placement, Set(keys(placement)))
     result["scheduling"] = Dict("processes" => processes)

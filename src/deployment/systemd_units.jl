@@ -122,6 +122,14 @@ function owner_service_unit(
         "owner runtime requires HSA_OVERRIDE_CPU_AFFINITY_DEBUG=0 to preserve inherited CPU affinity",
     )
     environment["HSA_OVERRIDE_CPU_AFFINITY_DEBUG"] = "0"
+    worker_key = "FILTERGRAPH_CUDA_WORKER_CPU"
+    haskey(environment, worker_key) && fail("declare cuda-worker-cpu in host scheduling")
+    if haskey(placement, "cuda-worker-cpu")
+        worker = placement["cuda-worker-cpu"]
+        typeof(worker) === Int && worker in cpus && worker != cpu && !ordinary ||
+            fail("invalid CUDA worker placement for $role")
+        environment[worker_key] = string(worker)
+    end
     dependencies = _after_units(after)
 
     lines = String["[Unit]", "Description=PipeWireAO owner $role"]
@@ -157,6 +165,8 @@ function owner_service_unit(
     for key in sort!(collect(keys(environment)))
         push!(lines, "Environment=" * unit_argument(key * "=" * environment[key]))
     end
+    # A manager environment must never opt an undeclared process into polling.
+    haskey(environment, worker_key) || push!(lines, "UnsetEnvironment=" * worker_key)
     ordinary && append!(lines, ["RestrictRealtime=yes", "Nice=10"])
     (stop_signal in ("SIGINT", "SIGTERM") || (ordinary && stop_signal == "SIGHUP")) ||
         fail("invalid owner stop signal")

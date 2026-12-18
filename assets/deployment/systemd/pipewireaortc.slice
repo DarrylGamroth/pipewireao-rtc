@@ -1,0 +1,6 @@
+[Unit]
+Description=Dedicated PipeWireAO RTC processes
+StopWhenUnneeded=yes
+
+[Slice]
+# The administrator must set AllowedCPUs= in a site drop-in.
