@@ -187,7 +187,8 @@ end
     g, clock = gate()
     ticket = only(
         select_actions(
-            I.DispatchRequest, admit!(g, request(1); received = Int64(8_000_000_000))
+            I.DispatchRequest,
+            admit!(g, request(1, :session_start); received = Int64(8_000_000_000)),
         ),
     ).ticket
     @test ticket.deadline == Int64(13_000_000_000)
@@ -201,25 +202,55 @@ end
     I.take_actions!(g)
     @test g.completion == previous
     g, _ = gate()
-    only(select_actions(I.DispatchRequest, admit!(g, request(1))))
+    only(select_actions(I.DispatchRequest, admit!(g, request(1, :start_group, "science"))))
     I.controllers!(g, I.Controller[])
     @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == 1
     @test completion(g).result == -5
 end
-@testset "abandoned Status does not revoke the session" begin
-    for cause in (:expiry, :controller_loss)
+@testset "Abandoned observations preserve other controllers" begin
+    other = I.Controller(S.Identity(21, 22, 23, 24), "other")
+    peer = C.ControllerIdentity(UInt32(21), UInt64(22), Int64(23))
+    observations = (
+        (:status,), (:groups,), (:properties, "graph"),
+        (:property_generation, "graph", "node"),
+        (:parameter_generation, "graph", "node"),
+    )
+    @testset "$command, $cause" for command in observations,
+        cause in (:expiry, :controller_loss, :replacement)
         g, clock = gate()
-        ticket = only(select_actions(I.DispatchRequest, admit!(g, request(1, :status)))).ticket
+        I.state!(g, R.Running)
+        I.controllers!(g, [FACTS, other])
+        I.take_actions!(g)
+        actions = admit!(g, request(1, command...))
+        ticket = only(select_actions(I.DispatchRequest, actions)).ticket
         if cause === :expiry
             Clocks.update!(clock, ticket.deadline)
             I.tick!(g)
-        else
+        elseif cause === :controller_loss
             I.controller_removed!(g, FACTS.identity.global_id, FACTS.identity.serial)
+        else
+            replacement = I.Controller(S.Identity(11, 32, 33, 34), FACTS.name)
+            I.controllers!(g, [replacement, other])
         end
         @test isempty(select_actions(I.AuthorityFailed, I.take_actions!(g)))
         @test g.pending === nothing
-        @test completion(g).result == -5
-        @test !occursin("outcome unknown", R.decode_completion(g.completion).error.message)
+        failed = R.decode_completion(g.completion)
+        @test failed.header.controller == CONTROLLER && failed.header.token == 1
+        @test failed.header.operation == ticket.header.operation && failed.header.result == -5
+        @test !occursin("outcome unknown", failed.error.message)
+
+        previous = g.completion
+        next_request = request(2, :groups; controller = peer)
+        actions = admit!(g, next_request; received = Clocks.time_nanos(clock))
+        current = only(select_actions(I.DispatchRequest, actions)).ticket
+        for failure in (false, true)
+            I.complete!(g, ticket, reply(ticket; failure))
+            @test isempty(I.take_actions!(g))
+            @test g.pending === current && g.completion == previous
+        end
+        I.complete!(g, current, reply(current))
+        @test completion(g).controller == peer && completion(g).token == 2
+        @test completion(g).result == 0
     end
 end
 
@@ -534,7 +565,7 @@ end
         I.take_actions!(g)
         I.controllers!(g, [FACTS])
         I.take_actions!(g)
-        actions = admit!(g, request(1; budget = Int64(1)); received = origin)
+        actions = admit!(g, request(1, :session_start; budget = Int64(1)); received = origin)
         ticket = only(select_actions(I.DispatchRequest, actions)).ticket
         @test ticket.deadline === origin + Int64(1)
         I.tick!(g)

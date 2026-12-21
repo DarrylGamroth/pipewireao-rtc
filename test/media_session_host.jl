@@ -338,6 +338,58 @@ end
 
 idle_drain_bytes(session) = @allocated S.drain!(session)
 
+@testset "A disconnected observer leaves the running session available" begin
+    with_control_private_core() do socket, directory, daemon
+        chmod(dirname(socket), 0o700)
+        session = host_session(socket, directory, daemon)
+        operator = observer = nothing
+        release = Base.Event()
+        try
+            prepare_host!(session)
+            session.groups["science"] = S.Group(String[], String[], false)
+            operator = await_host(session, @async connect_host(socket))
+            observer = await_host(session, @async connect_host(socket))
+            started = await_host(session, @async host_request(operator, :session_start))
+            @test started.lifecycle == R.Running
+
+            # Hold the query at dispatch and close its native connection without
+            # waiting for a reply. The surviving client owns a separate controller.
+            session.active_task = @async wait(release)
+            command = R.RunnerCommand(:groups)
+            header = C.RequestHeader(
+                observer.identity, Int64(101), started.header.token + 1,
+                R.operation_id(command), 60 * SECOND,
+            )
+            pod = R.encode_request(header, command)
+            with_thread_loop_lock(observer.loop) do _
+                set_param!(observer.node, PipeWireAO.SPA.PARAM_PROPS, pod)
+            end
+            wait_host(() -> session.ingress.pending !== nothing, session)
+            query = session.machine.effect
+            @test query.effect isa S.QueryGroups
+            close(observer)
+            wait_host(() -> session.ingress.pending === nothing, session)
+            failed = R.decode_completion(session.ingress.completion)
+            @test failed.header.controller == header.controller
+            @test failed.header.token == header.token && failed.header.result == -5
+            @test session.machine.effect === query
+            @test session.machine.lifecycle == R.Running && session.machine.failure === nothing
+
+            notify(release)
+            wait_host(() -> isempty(session.requests), session)
+            @test R.decode_completion(session.ingress.completion).header == failed.header
+            groups = await_host(session, @async host_request(operator, :groups))
+            @test groups.lifecycle == R.Running && groups.result.outcome == R.Observed
+            @test groups.result.details.groups["science"] == R.GroupRunning
+        finally
+            notify(release)
+            for resource in (observer, operator, session)
+                resource === nothing || close(resource)
+            end
+        end
+    end
+end
+
 @testset "Native Stop and controller capacity preserve external detector publication" begin
     with_control_private_core() do socket, directory, daemon
         chmod(dirname(socket), 0o700)
