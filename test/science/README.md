@@ -1,7 +1,7 @@
 # CPU science checks
 
 This project runs RTC's optional science extensions with registered CPU-only
-dependencies. Use Julia 1.13.4 and a Linux host supported by the PipeWireAO
+dependencies. Use Julia 1.13 and a Linux host supported by the PipeWireAO
 artifact. The HIL package uses a system C compiler to build its command
 receiver. The project selects the current RTC checkout. Instantiation writes
 the resolved dependency trees to a local manifest.
@@ -26,9 +26,11 @@ JULIA_PKG_USE_CLI_GIT=true JULIA_LOAD_PATH='@:@stdlib' julia --startup-file=no -
 
 Use separate processes for cold preparation and the private-core test groups.
 The selectors bind their temporary daemons to the registered PipeWireAO
-artifact used by the Julia client.
+artifact used by the Julia client. Use a short temporary directory so the
+private socket paths fit the Unix domain socket limit.
 
 ```sh
+export TMPDIR=/var/tmp
 export JULIA_LOAD_PATH='@:@stdlib'
 export OPENBLAS_NUM_THREADS=1
 julia --startup-file=no --project=test/science --threads=4,0 test/science/runtests.jl cold

@@ -156,12 +156,7 @@ function external_pupil_configuration(path, document)
             ArgumentError("each optical sensor requires a positive exposure duration")
         )
     end
-    backend = Symbol(text(document["backend"], "backend"))
-    backend in (:cpu, :cuda, :amdgpu) ||
-        throw(ArgumentError("external-pupil backend must be cpu, cuda or amdgpu"))
-    device = integer(document["device"], "device", 0, typemax(Int32))
-    (backend === :cpu ? device == 0 : backend !== :amdgpu || device >= 1) ||
-        throw(ArgumentError("invalid external-pupil device ordinal"))
+    backend, device = backend_device(document)
     instrument = DeploymentConfiguration.relative_asset(
         dirname(config_path), document["instrument"]
     )

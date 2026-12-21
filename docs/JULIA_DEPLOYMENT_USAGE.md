@@ -1,22 +1,11 @@
 # Julia deployment and calibration entrypoints
 
-Operational calibration preparation and acquisition clients use Julia ≥ 1.13.
-The headless RTC owns application session policy; systemd owns process supervision. The numerical estimators and probe bases remain
-in AdaptiveOpticsCalibration. Detector acquisition and graph algorithms retain
-their existing owners. The migration does not change illumination, noise,
-matrices, gains or scientific acceptance.
-
-The Julia DeploymentRunner and supervisor launchers are retired. Use the
-one-shot RTC session tools described in the [repository quickstart](../README.md#launch-an-exported-session-package).
-The native session client controls admission and graph operations; local owner
-interfaces retain calibration acquisition actions. New applications declare
-PipeWireAORTC as a registered Julia dependency in their Project and Manifest.
-The installation launcher uses that exact application environment; the
-application does not contain a copied RTC implementation or test workspace.
-Existing sealed SDK deployments retain their recorded runtime and must use
-matching older tools.
-Scientific campaign qualification under this replacement remains separate from
-the recorded Copper complete-frame lifecycle checks.
+Use Julia ≥ 1.13 with the registered PipeWireAORTC package. Start with the
+[operator CLI](../README.md#deploy-an-instrument-from-its-definitions) or
+[launch an exported session](../README.md#launch-an-exported-session-package).
+MediaSession admits the session and owns its Links. systemd supervises the
+processes. AdaptiveOpticsCalibration owns numerical reductions. Detector
+and graph owners execute acquisition and control.
 
 ## Open and close correction
 
@@ -228,34 +217,11 @@ residual-wavefront and wavefront-RMS ports. RTC resolves their declared shapes
 and schemas during export. The simulator-specific publisher has been retired.
 Generic observation clients can still subscribe to the same PipeWire ports.
 
-## REVOLT instrument entrypoints
+## Instrument calibration
 
-The Classic and Copper exporters and acquisition commands belong to the
-independent [REVOLT Julia project](../../REVOLTRTC.jl/README.md). From this
-repository root, instantiate that app environment once:
-
-```sh
-julia --startup-file=no --project=../REVOLTRTC.jl -e 'using Pkg; Pkg.instantiate()'
-```
-
-Run its wrapper with the same project, for example:
-
-```sh
-julia --startup-file=no --project=../REVOLTRTC.jl ../REVOLTRTC.jl/bin/copper_reference.jl \
-  --base-package /absolute/path/to/sealed-copper-base \
-  --output /absolute/path/to/fresh-candidate \
-  --recipe /absolute/path/to/recipe.json \
-  --aoc-source /absolute/path/to/AdaptiveOpticsCalibration.jl \
-  --runtime /short/absolute/path/to/fresh-runtime
-```
-
-`../REVOLTRTC.jl/bin/calibration_campaign.jl` uses these options for Classic.
-`copper_quality.jl` also requires `--reference-candidate`.
-`calibration_method.jl` also requires
-`--method` and uses `--prefix` for the PipeWire prefix. The other campaign
-wrappers use `--pipewire-prefix`; the supported prefix is `/opt/pipewireao`.
-See the maintained Copper reference and quality usage documents for recipes
-and product contracts. Output and runtime directories must be new.
+Use the instrument repository's [calibration tools](CALIBRATION_METHOD_USAGE.md)
+to prepare a bundle. For live capture, use the package's
+[acquisition client](JULIA_CALIBRATION_ACQUISITION.md).
 
 ## Package and resources
 
@@ -276,15 +242,10 @@ RTC composes the scientific factories with application-relative optical paths;
 it implements no detector placement/conversion kernel. Existing graph declarations
 keep their selector, configuration, ports and schemas.
 
-Run portable verification with:
-
-```sh
-julia --startup-file=no --project=. -e 'using Pkg; Pkg.precompile(); Pkg.test()'
-```
-
-Reusable operational implementations live in package modules under `src`; root
-`session_*.jl` scripts are thin package entrypoints. Instrument build tools call
-the shared package selected by the registered application Project/Manifest.
+Follow the [package verification instructions](../AGENTS.md#local-checks).
+The [session CLI](../session_cli.jl) loads `PipeWireAORTC.SessionCLI`.
+Instrument build tools call the package selected by the registered application
+Project and Manifest.
 Instrument identity, simulation definitions, RTC configuration, graphs and
 profiles remain authored in the instrument repository; generated application
 data is prepared from those declarations. The shared package source checkout
@@ -307,10 +268,40 @@ Markdown, the `profiles/` authoring directory, RTC application and mode authorin
 files, the generated `rtc/application.conf`, composition receipts, and the
 Julia Project and Manifest stay outside this inventory.
 
-Use the matching RTC tooling to install and launch a new export. New inventory
-entries have a `null` value. Existing exports with checksum strings still load.
-Installation validates the application schemas and registered Julia environment
-and stages the systemd unit for explicit startup.
+Each inventory entry maps a package-relative path to `null`. Re-export from
+the instrument definitions if the inventory contains checksums or the export
+already contains an installed launcher. Installation validates the registered
+environment and generates the launcher, activation record and service units.
+
+## FITS parameter preloads
+
+Set the destination port in the session's `parameters` map. For a 2 × 3
+reference in FITS axis order, use this SPA-JSON fragment.
+
+```text
+parameters = {
+    "controller:reference" = { path = "reference.fits" hdu = 1 axes = [1 2] }
+}
+```
+
+The path must resolve inside the application. The installer binds the
+selection to the declared graph input and writes a version 2 source record
+with `initial_artifact`. A standalone source resolves relative paths from
+its configuration file. Omit the selection to start without a value.
+
+`Artifacts.FITSArtifact` selects a one-based image HDU (default 1). List
+the FITS axes in logical array order for every multidimensional image,
+including square matrices. A vector may omit `axes`. Preparation snapshots
+the file, checks the image against the target shape and type, and records
+hashes and `BUNIT`. Integer and Boolean conversions must be exact. Floating
+point rounding is allowed. Nonfinite values and overflow fail preparation.
+Units are preserved without conversion.
+
+The file limit is 512 MiB. Decoded and target images each have a 256 MiB
+limit. Allow additional space for conversion and packing. The parameter
+owner accepts at most 32 sources and 512 MiB of payloads in total. It
+prepares arrays before publication, outside the PipeWire process callback.
+Live writes use the native parameter protocol and its adoption receipt.
 
 ## Git verification for project exports
 
@@ -344,93 +335,14 @@ commit request requires Git.
 
 ## Installed entrypoints
 
-Install an exported session package using the one-shot CLI.
-
-```sh
-julia --startup-file=no --project=. session_cli.jl install \
-  --package /absolute/exported-package \
-  --destination /absolute/fresh-installation \
-  --pipewire-prefix /opt/pipewireao
-```
-
-The installed `bin/pipewireao-rtc-session` invokes that package's one-shot tools.
-Calibration/export wrappers retain their own Julia project and packaged modules.
-They do not run a persistent supervisor. The old Rust coordinator binary,
-`pipewireao-rtc-deploy` and coordinator service templates are excluded.
-
-Start an exported REVOLT instrument package through the instrument preflight,
-which verifies both the shared and instrument package closures and the sealed
-instrument wrappers before delegating to the shared one-shot session runtime:
-
-```sh
-julia --startup-file=no --project=../REVOLTRTC.jl -e '
-    using REVOLTRTC
-    println(REVOLTRTC.Installation.start!(ARGS[1], ARGS[2]))
-' /absolute/sealed-package /absolute/fresh-stage
-```
-
-Use optional `--julia-executable /absolute/path/to/julia` during installation to
-select the runtime. The default is the executable running the installer.
-Installation validates Julia ≥ 1.12 and < 2 and resolves juliaup selection to its
-managed runtime. Generated wrappers record that absolute executable; reinstall
-to a fresh destination to select another runtime.
-
-All campaigns require a sealed scientist-authored complete-frame base package.
-The selected native RTC executable, application modules/scripts and generic
-libwireplumber dependencies must be sealed with the
-scientific assets. HIL and HEART exports select these assets from the installed
-`--pipewire-prefix` by default (`/opt/pipewireao` on this host). Development builds
-can supply both `--wireplumber-build` and `--wireplumber-source`. See the
-[installed runtime](INSTALLED_RUNTIME.md) for build and validation details.
-Calibration exports copy and validate the base package's sealed assets before
-hashing. Python tools have been removed from this repository. Historical producer
-records retain their original scope and Git source provenance.
-
-## systemd session and owner services
-
-For generic shared packages, `SessionRuntime.start!` installs a
-fresh exact instance of `pipewireao-session@.service`, prepares separate scientific owner services, and
-returns only after the admission hook completes. `ActiveState=active` alone
-never proves scientific readiness. The manager verifies native owners and held
-acquisition; the one-shot admission hook checks their actual placement.
-
-The preparation helper renders ordinary user service files and an owner target.
-It starts the private core, verifies its socket, then starts the FGN/JFG cohort
-through one target transaction. It performs no frame processing and exits before
-the headless RTC runs. HEART retains its necessary controller-PID launch stage.
-See [startup and cleanup](SYSTEMD_SESSION_STARTUP.md) for identity checks and
-ingress-first removal of the generated runtime units.
-
-Stop an installed session with `SessionRuntime.stop!` or `systemctl --user stop`.
-For a newly installed unit, systemd requests shutdown from MediaSession and
-waits for the RTC process to exit. The launch ledger records `systemd_stop`
-when MediaSession accepts that request. MediaSession records its process ID
-as `cleanup_pid` after normal retirement. The post-exit hook reconciles an
-abnormal or incompletely retired invocation. If the stop outcome is uncertain,
-`SessionRuntime.reconcile_stop!` observes cleanup without replaying the request.
-
-Direct PipeWire clients can send native Quit and receive its correlated
-Offline reply. `SessionRuntime.stop!` uses this command for direct attachment.
-Read the process and service cleanup result after the unit exits with
-`SessionRuntime.final_record`. Historical installed units that submit a native
-Quit from ExecStop retain the attempt and acknowledgement in `systemd_quit`.
-
-Owner services use fresh names and `Restart=no`. Restart the session as a new
-whole cohort; do not restart a required owner in place. Retained runtime files
-are diagnostic receipts and never live readiness authority. Delete them only
-after exact process/cgroup cleanup. Functional placement checks do not qualify
-scheduler latency or a host cpuset restriction.
-
-## Qualified scientific dependencies
-
-Scientific source inputs must form a compatible set. The selected CPU HEART
-qualification uses adapter `277d822` and seals the actual supplied AOS and
-PipeWireAO files. It does not infer source equality from a Git revision alone.
-Adapter `39efcf5` requires an AOS graph-calibration boundary absent from the
-selected AOS checkout and fails import before admission. Select compatible
-`--aos-root` and `--adapter-root` inputs when exporting; the
-[migration record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/JULIA_CALIBRATION_MIGRATION_VALIDATION.md) binds the tested
-files and preserves that failed attempt.
+Use the [operator CLI](../README.md#deploy-an-instrument-from-its-definitions)
+for a new deployment. For an existing export, follow the
+[session launch instructions](../README.md#launch-an-exported-session-package).
+Follow the [systemd guide](SYSTEMD_SESSION_STARTUP.md) for admission,
+placement, startup and shutdown. `SessionRuntime.start!` waits for admission.
+`SessionRuntime.stop!` uses native Quit for direct attachment. If the outcome
+is uncertain, use `SessionRuntime.reconcile_stop!` to observe cleanup without
+replaying the request. After exit, inspect `SessionRuntime.final_record`.
 
 ## Failure and scientific boundaries
 
@@ -440,8 +352,7 @@ Known rejections permit bounded restoration; unknown mutation outcomes remain
 held or faulted. Shutdown, release, restoration and owned-process cleanup are
 reported separately. A partial campaign cannot replace active calibration.
 
-HEART uses its unchanged native executable with the SPA stdWfs/stdDM bridge;
-its Julia owner handles placement and public lifecycle commands. Accelerator
+Accelerator
 selection in an HIL export does not establish CUDA or AMDGPU cadence.
 Migration qualification is recorded separately from interaction-matrix
 precision, physical suitability and correction acceptance.

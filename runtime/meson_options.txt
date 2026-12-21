@@ -1,1 +1,4 @@
 option('tests', type: 'boolean', value: true, description: 'Build focused management and socket-activation tests')
+option('site_access', type: 'feature', value: 'disabled',
+       description: 'Build independent PipeWireAO core access policy for RTC sessions')
+option('management', type: 'boolean', value: true, description: 'Build the management companion')

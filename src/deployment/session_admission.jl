@@ -14,12 +14,6 @@ import ..SessionDiscovery as Discovery
 import ..SessionLaunch
 import ..SystemdOwners as S
 
-function require_node_owners(spec)
-    haskey(spec, "node-owners") ||
-        throw(ArgumentError("one-shot session requires exact node-owners in deployment.conf"))
-    return nothing
-end
-
 function render!(spec, session, bindings, records, runtime; links = D.session_links(session))
     node_owners = Dict{String,String}(spec["node-owners"])
     return SessionConfiguration.write_session_config(
@@ -74,10 +68,14 @@ end
 
 function with_installed_attachment(f, config)
     digest = get(ENV, SessionLaunch.ACTIVATION_ENV, nothing)
-    digest === nothing && return f(nothing)
+    if digest === nothing
+        haskey(ENV, SessionLaunch.ADMISSION_UNIT_ENV) &&
+            throw(ArgumentError("installed session requires an activation digest"))
+        return f(nothing)
+    end
     package = ENV[SessionLaunch.INSTALLATION_ENV]
     unit = ENV[SessionLaunch.ADMISSION_UNIT_ENV]
-    root = PipeWireAORTC.SessionRuntime.runtime_directory(unit)
+    root = S.runtime_directory(unit)
     invocation = S.valid_invocation(ENV["INVOCATION_ID"])
     activation = activation_document(package, digest)
     if haskey(activation, "site-runtime")
@@ -97,8 +95,12 @@ function with_installed_attachment(f, config)
         throw(ArgumentError("RTC configuration is outside this systemd invocation"))
     D.verify_session_process(getpid(), D.session_process_binding(activation, config))
     request = SessionLaunch.Request(package, activation["prefix"], unit, activation["launcher"], root)
-    SessionLaunch.prepare!(request; render!, validate_profile = require_node_owners, activation)
-    return f(nothing)
+    prepared = SessionLaunch.prepare!(request; render!, activation)
+    try
+        return f(prepared.manager)
+    finally
+        prepared.manager === nothing || close(prepared.manager)
+    end
 end
 
 mutable struct InstalledAdmission
@@ -131,9 +133,7 @@ function _main_identity(request, invocation, record, config; manager = nothing, 
         deadline,
         clock,
     )
-    values["LoadState"] == "loaded" &&
-    values["ActiveState"] == "activating" &&
-    SessionLaunch.session_lifetime_valid(values) ||
+    SessionLaunch.startup_policy_valid(values) ||
         throw(ArgumentError("RTC unit has unexpected startup policy"))
     pid = getpid()
     S.valid_invocation(values["InvocationID"]) == invocation &&
@@ -141,17 +141,14 @@ function _main_identity(request, invocation, record, config; manager = nothing, 
         throw(ArgumentError("RTC is not this invocation's systemd MainPID"))
     group = values["ControlGroup"]
     ticks = S.start_ticks(pid)
-    startswith(group, "/") && group != "/" && S.process_identity(pid, ticks, group) ||
+    SessionLaunch.main_process_valid(pid, ticks, group) ||
         throw(ArgumentError("RTC MainPID is outside its unit cgroup"))
     direct = get(record, "direct_attach", false)
     (direct ? SessionLaunch.direct_retirement_hook_valid(values["ExecStopPost"], request) :
         SessionLaunch.cleanup_hook_valid(values["ExecStopPost"], request, record["source_role"])) ||
         throw(ArgumentError("RTC emergency cleanup hook changed"))
-    cooperative_stop = SessionLaunch.stop_hook_valid(values["ExecStop"], request; cooperative = true)
-    (cooperative_stop || SessionLaunch.stop_hook_valid(values["ExecStop"], request; direct)) ||
+    SessionLaunch.stop_hook_valid(values["ExecStop"], request) ||
         throw(ArgumentError("RTC stop hook changed"))
-    get!(record, "cooperative_stop", cooperative_stop) == cooperative_stop ||
-        throw(ArgumentError("RTC stop policy changed during admission"))
     record["config"] == record["session_process"]["config"] == config ||
         throw(ArgumentError("RTC configuration differs from prepared process binding"))
     D.verify_session_process(pid, record["session_process"])
@@ -170,7 +167,7 @@ function installed_admission(config::AbstractString; clock = Clocks.SystemNanoCl
     unit = get(ENV, SessionLaunch.ADMISSION_UNIT_ENV, nothing)
     unit === nothing && return nothing
     invocation = S.valid_invocation(get(ENV, "INVOCATION_ID", ""))
-    runtime_root = PipeWireAORTC.SessionRuntime.runtime_directory(unit)
+    runtime_root = S.runtime_directory(unit)
     runtime = joinpath(runtime_root, invocation)
     config = String(config)
     config == get(ENV, "RTC_CONFIG", "") == joinpath(runtime, "rtc", "rtc.conf") ||
@@ -200,8 +197,6 @@ stop_request_path(context::InstalledAdmission) =
 function finish_installed_quit!(context::InstalledAdmission, systemd_stop; clock)
     record = context.record
     direct = get(record, "direct_attach", false)
-    cooperative = get(record, "cooperative_stop", false)
-    direct || cooperative || return nothing
     systemd_stop && (record["systemd_stop"] = true)
     if direct
         finish_direct_quit!(context)
@@ -214,7 +209,7 @@ function finish_installed_quit!(context::InstalledAdmission, systemd_stop; clock
             throw(ArgumentError("RTC cohort retirement did not complete"))
     end
     # The post-exit hook also requires a successful exit from this invocation.
-    cooperative && touch(joinpath(context.request.runtime_root, context.invocation * ".stopped"))
+    touch(joinpath(context.request.runtime_root, context.invocation * ".stopped"))
     return nothing
 end
 

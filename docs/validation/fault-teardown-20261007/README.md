@@ -1,11 +1,6 @@
 # Source fault teardown, 2026-10-07
 
-Baseline RTC `5282c93`, dedicated branch/worktree
-`fix/graceful-fault-teardown-20261007` /
-`/tmp/rtc-graceful-fault-teardown-20261007`. Production correction is `781daf3`.
-CPU FGN/JFG, CUDA AOS, Copper complete-frame, 500 Hz model / 100 Hz wall pacing,
-non-actuating private cores. CPU0/1, unchanged HEART and desktop services are
-outside this increment.
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/fault-teardown-20261007/README.md) preserves the full context and the original scope of each measurement.
 
 ## Changes and acceptance
 
@@ -47,7 +42,7 @@ fails before the change (12 pass / 1 fail) and passes afterward (13 pass), provi
 that grace follows core revocation rather than relying on an exit race.
 The baseline report-type check fails (10 pass / 2 fail); the corrected simulator
 suite passes 199 assertions, including 24 report-type/state checks.
-[Cold logs](cold/sdk-tests.log) preserve these results and failures.
+[Cold logs](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/fault-teardown-20261007/cold/sdk-tests.log) preserve these results and failures.
 The SDK suite's earlier intermediate failed run was corrected by restricting
 post-revocation runner cleanup health checks to the existing exact native binding.
 
@@ -100,11 +95,3 @@ artifacts, unchanged 256-frame detector/command prefixes and zero simulator
 heap/GC tails in both runs. Binary prefixes remain in the temporary evidence
 directories; the checked digests and report copies are retained here.
 [Independent review](REVIEW.md) records acceptance and limitations.
-
-## Scope limits
-
-Link ownership remains with RTC and process supervision remains with its current
-supervisor. WirePlumber realization/withdrawal and independent systemd owner
-units have not transferred. No new camera-rate, tail-latency, full-sequence
-scientific equivalence, general multi-output AOS, Classic/row/HEART fault or
-physical-actuation qualification follows from these tests.

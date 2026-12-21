@@ -24,9 +24,9 @@ const D = PipeWireAORTC.DeploymentConfiguration
             "\$ref" => "/rtc/dimensions/count"
         )
         C.write_json(joinpath(application, "graph.conf"), original)
-        C.write_json(joinpath(application, "heart.conf"), selected)
-        bytes = read(joinpath(application, "heart.conf"))
-        declarations = [Dict("path" => "graph.conf", "source" => "heart.conf")]
+        C.write_json(joinpath(application, "selected.conf"), selected)
+        bytes = read(joinpath(application, "selected.conf"))
+        declarations = [Dict("path" => "graph.conf", "source" => "selected.conf")]
         E.prepare_graph_configurations!(
             application,
             declarations,
@@ -37,8 +37,8 @@ const D = PipeWireAORTC.DeploymentConfiguration
         @test only(
             D.decode(joinpath(application, "graph.conf"), PREFIX)["filter.graph"]["nodes"],
         )["config"]["count"] == 3
-        @test read(joinpath(application, "heart.conf")) == bytes
-        @test occursin("heart.conf", read(joinpath(application, "graph.conf"), String))
+        @test read(joinpath(application, "selected.conf")) == bytes
+        @test occursin("selected.conf", read(joinpath(application, "graph.conf"), String))
         before = read(joinpath(application, "graph.conf"))
         @test_throws ArgumentError E.prepare_graph_configurations!(
             application,
@@ -49,16 +49,16 @@ const D = PipeWireAORTC.DeploymentConfiguration
         @test read(joinpath(application, "graph.conf")) == before
         @test_throws ArgumentError E.prepare_graph_configurations!(
             application,
-            vcat(declarations, [Dict("path" => "heart.conf")]),
+            vcat(declarations, [Dict("path" => "selected.conf")]),
             "instrument.json",
             PREFIX;
             dimensions = Dict("count" => 3),
         )
         @test read(joinpath(application, "graph.conf")) == before
-        @test read(joinpath(application, "heart.conf")) == bytes
+        @test read(joinpath(application, "selected.conf")) == bytes
         @test_throws D.DeploymentError E.prepare_graph_configurations!(
             application,
-            [Dict("path" => "graph.conf", "source" => joinpath(application, "heart.conf"))],
+            [Dict("path" => "graph.conf", "source" => joinpath(application, "selected.conf"))],
             "instrument.json",
             PREFIX,
         )
@@ -667,6 +667,9 @@ end
         @test Set(keys(sealed["artifacts"])) == Set(["nested/data.json"])
         @test sealed["artifacts"]["nested/data.json"] === nothing
         write(joinpath(source, "nested", "data.json"), "{\"data\":2}\n")
+        @test_throws D.DeploymentError D.validate_deployment_artifacts(
+            Dict("nested/data.json" => "a"^64), joinpath(source, "deployment.conf"),
+        )
         @test D.validate_deployment_artifacts(
             sealed["artifacts"], joinpath(source, "deployment.conf")
         ) === nothing
@@ -691,16 +694,12 @@ end
     end
 end
 
+Base.include(@__MODULE__, joinpath(@__DIR__, "aos_graph_documents.jl"))
 @testset "simulation profile changes only deployment fields" begin
     mktempdir() do directory
         path = joinpath(directory, "simulation.conf")
-        simulation = Dict(
-            "backend" => "cuda",
-            "device" => 0,
-            "pacing_rate_hz" => 500,
-            "rate" => 500,
-            "plant" => Dict("settings" => Dict("seed" => 17)),
-        )
+        simulation = aos_graph_documents(directory).document
+        simulation["pacing_rate_hz"] = 500
         C.write_json(path, simulation)
         E.simulation_override!(
             directory,
@@ -739,35 +738,21 @@ Base.include(@__MODULE__, joinpath(@__DIR__, "external_pupil_owner_documents.jl"
 @testset "retired host optical metadata opt-in is rejected" begin
     mktempdir() do directory
         (; document, config) = external_pupil_owner_documents(directory)
-        authored = read(joinpath(directory, "simulation", "definition.yaml"))
-        for version in (4, 6)
-            simulation = deepcopy(document)
-            simulation["version"] = version
-            if version == 6
-                simulation["rate"] = 500
-                simulation["pacing_rate_hz"] = 10
-            end
-            C.write_json(config, simulation)
-            E.simulation_override!(directory, Dict())
-            @test C.read_json(config) == simulation
-            for invalid in (true, false, 1, 0, "true", nothing, 1.0)
-                before = read(config)
-                @test_throws ArgumentError E.simulation_override!(
-                    directory,
-                    Dict("simulation" => Dict("sensor_buffer_properties" => invalid)),
-                )
-                @test read(config) == before
-            end
+        E.simulation_override!(directory, Dict())
+        @test C.read_json(config) == document
+        for invalid in (true, false, 1, 0, "true", nothing, 1.0)
             before = read(config)
             @test_throws ArgumentError E.simulation_override!(
                 directory,
-                Dict(
-                    "simulation" =>
-                        Dict("sensor_buffer_properties" => true, "plant" => Dict()),
-                ),
+                Dict("simulation" => Dict("sensor_buffer_properties" => invalid)),
             )
             @test read(config) == before
         end
+        # A profile must not turn an external-pupil declaration into a clocked source.
+        C.write_json(config, merge(document, Dict("version" => 6)))
+        before = read(config)
+        @test_throws ArgumentError E.simulation_override!(directory, Dict())
+        @test read(config) == before
         for version in (1, 2, 3, 5, 7, 6.0, nothing)
             simulation = merge(document, Dict("version" => version))
             C.write_json(config, simulation)

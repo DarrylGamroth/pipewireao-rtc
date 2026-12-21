@@ -1,4 +1,4 @@
-# Optional source-cohort selector; see docs/SESSION_POLICY_MIGRATION.md.
+# Run with julia --startup-file=no --project=. test/media_session_private_core.jl
 module MediaSessionPrivateCoreTests
 using PipeWireAORTC, PipeWireAO, Test
 using Base.CoreLogging: with_logger
@@ -129,7 +129,7 @@ const LINK_CONTRACT = S.PortContract(
 )
 
 function cleanup_session(
-    socket, directory, daemon; instance = 101, clock = Clocks.SystemNanoClock()
+    socket, directory, daemon; instance = 101, clock = Clocks.SystemNanoClock(), managed = false
 )
     policy = Dict{String,Any}(
         "instance" => string(instance),
@@ -172,9 +172,22 @@ function cleanup_session(
         ],
         "pipewireao.session" => policy,
     )
+    if managed
+        policy["properties"]["pipewireao.rtc.session.session-uuid"] = policy["session.uuid"]
+        spec = policy["session"]
+        spec["graphs"] = [Dict("node.name" => "access.graph")]
+        spec["execution-groups"] = [Dict("name" => "science", "nodes" => ["access.graph"])]
+        spec["links"] = [Dict(
+            "output" => "not-published:output", "input" => "access.graph:input", "passive" => true,
+        )]
+    end
     path = joinpath(directory, "cleanup-session.conf")
     PipeWireAORTC.ScienceExport.write_spa_config(path, configuration)
-    return S.Session(path; clock)
+    if managed
+        @test_throws "exclusive manager connection" S.Session(path; clock)
+    end
+    manager = managed ? PipeWireAORTC.SessionLaunch.claim_manager(socket) : nothing
+    return S.Session(path; clock, manager)
 end
 
 function wait_native(f, pump)
@@ -185,6 +198,73 @@ function wait_native(f, pump)
         PipeWireAORTC.ControlClient.monotonic() < deadline ||
             error("native cleanup observation timed out")
         sleep(0.001)
+    end
+end
+@testset "Managed graph permissions" begin
+    with_control_private_core(; managed = true, remote_name = "rtc-test") do socket, directory, daemon
+        session = cleanup_session(socket, directory, daemon; managed = true)
+        @test !ispath(socket * "-manager")
+        failures = Cint[]
+        peer = CoreConnection(
+            session.context;
+            properties = Dict("remote.name" => socket),
+            on_error = (_, _, _, error) -> push!(failures, error.code),
+        )
+        registry = Registry(peer)
+        changes = Ref(0)
+        graph = Filter(
+            peer, "access.graph";
+            properties = Dict("node.name" => "access.graph"),
+            on_param_changed = (_, _, id, _) -> id == SPA.PARAM_PROPS && (changes[] += 1),
+        )
+        proxy = nothing
+        pump() = Agent.do_work(session)
+        try
+            PipeWireAO.connect!(graph; flags = PipeWireAO.FILTER_INACTIVE | PipeWireAO.FILTER_ASYNC)
+            target() = find_global(registry, node_id(graph))
+            wait_native(() -> target() !== nothing, pump)
+            @test target().permissions == S.PERM_READ
+            @test find_global(registry, node_id(session.endpoint)) === nothing
+            proxy = PipeWireAO.bind(registry, target(), Node)
+            before = changes[]
+            pod = Pod(PipeWireAO.props_param(SPA.Props(["test" => Pod(true)])))
+            set_param!(proxy, SPA.PARAM_PROPS, pod)
+            wait_native(() -> !isempty(failures), pump)
+            @test only(failures) == -Base.Libc.EACCES
+            @test changes[] == before
+            writer = PipeWireAO.bind(session.registry, find_global(session.registry, node_id(graph)), Node)
+            try
+                set_param!(writer, SPA.PARAM_PROPS, pod)
+                wait_native(() -> changes[] > before, pump)
+            finally
+                close(writer)
+            end
+
+            client = S.ControlClient
+            status = @async begin
+                deadline = client.monotonic() + 60
+                controller = client.connect(
+                    S.SessionProfile.Profile(), socket, "cleanup-session", getpid(), 101; deadline,
+                )
+                try
+                    reply = client.request!(controller, R.RunnerCommand(:status); deadline)
+                    permissions = with_thread_loop_lock(controller.loop) do _
+                        find_global(controller.registry, node_id(graph)).permissions
+                    end
+                    return reply, permissions
+                finally
+                    close(controller)
+                end
+            end
+            wait_native(() -> istaskdone(status), pump)
+            reply, permissions = fetch(status)
+            @test permissions == S.PERM_READ
+            @test reply isa R.Completion && reply.error === nothing
+            wait_native(() -> isempty(session.access.writers), pump)
+        finally
+            proxy === nothing || close(proxy)
+            foreach(close, (graph, registry, peer, session))
+        end
     end
 end
 @testset "Registry-only progress and silent deadline wake the Link effect" begin

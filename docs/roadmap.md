@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-15. The active scope is the non-actuating development RTC.
+Updated 2026-12-18. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -9,6 +9,49 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 [Operating requirements](operations.md#requirements) · [Task index](README.md)
 
 ## Current work
+
+### Julia session and preparation
+
+The [CPU integration checks](validation/julia-rtc-simplification-20261216.md#integration-with-main-18-december-2026)
+cover the merged session, graph metadata, recovery, permissions and
+registered installation. The installed test used a software detector.
+
+Regenerate exports before installation. Startup requires the current
+activation record, readiness notification and cooperative shutdown. The
+exporter validates simulation overrides through the startup reader.
+Use [FITS selections](JULIA_DEPLOYMENT_USAGE.md#fits-parameter-preloads)
+for startup parameters. See [verification](validation/julia-rtc-simplification-20261216.md#current-deployment-contract).
+
+The Julia graph extension precompiles live owner entry alongside the
+existing install-time graph workload. See [owner startup measurements](validation/julia-rtc-simplification-20261216.md#graph-owner-startup)
+for the difference between launching the bare entry point and loading the
+installed graph image. The installer also retains each workload's dependency
+images. [CPU deployment checks](validation/julia-rtc-simplification-20261216.md#instrument-graph-caches)
+cover cache selection and source fallback.
+
+Deployment validation and MediaSession now share execution-group policy.
+The installer rejects unsupported primary protocols before independent binding.
+[CPU checks](validation/julia-rtc-simplification-20261216.md) support limiting
+compilation in the exporter and keeping one Julia package. The package modules
+and `session_cli.jl` replace the import-only scripts. The
+[cleanup checks](validation/julia-rtc-simplification-20261216.md#follow-up-cleanup)
+cover the active control and preparation paths. The
+[shared interfaces](validation/julia-rtc-simplification-20261216.md#shared-julia-interfaces)
+enforce the same session contract at install and start.
+
+[Calibration and lifecycle checks](validation/julia-rtc-simplification-20261216.md#calibration-and-lifecycle-contracts)
+cover indexed bundles, graph and pupil feedback, systemd jobs and native
+profile readiness. MediaSession checks the [expected recovery generations](validation/julia-rtc-simplification-20261216.md#native-recovery-close)
+at close admission. Controllers that close in stages share one release.
+Update client and session together for guarded closes.
+
+[Managed graph permissions](HEADLESS_RTC_DESIGN.md#managed-graph-permissions)
+reserve native graph writes for MediaSession. Independent cores can now
+[pin one systemd session unit](../runtime/README.md#independent-core-permissions).
+See the [restart and refusal checks](validation/julia-rtc-simplification-20261216.md#independent-core-permissions).
+The 0.10 release removes the archived extrapolator reader. The six
+historical comparisons belong in the instrument test suite. Follow the
+[upgrade steps](../README.md#upgrading-from-09-to-010) before redeployment.
 
 ### Optical preparation
 
@@ -31,12 +74,23 @@ Target deployment qualification remains open.
 The session now publishes [filter graph topology](architecture.md#filter-graph-topology)
 for clients that expand Julia and FGN nodes in the PipeWire graph.
 
-PipeWireAORTC 0.9 requires a numeric [acquisition ID](ACQUISITION_LIFECYCLE_CONTROL.md).
-Use AdaptiveOpticsSimPipeWireHIL 0.6.1 for managed simulations.
+PipeWireAORTC requires a numeric [acquisition ID](ACQUISITION_LIFECYCLE_CONTROL.md).
+Managed simulations on RTC 0.10 require AdaptiveOpticsSimPipeWireHIL
+0.6.2 or later in the 0.6 series. HIL 0.6.1 requires RTC 0.9.
 Clients select a session by ID, verify its identity and request conditional
 Start. Simulator owners resolve revocations under the loop lock.
 The [API migration record](validation/session-api-20261213.md) lists caller changes
 and the scope of the 0.8 checks.
+
+### Calibrated graph export
+
+[Graph export](CALIBRATION_METHOD_USAGE.md#export-a-calibrated-graph) checks
+the pinned bundle, graph formats, FITS bytes and session rate. The instrument
+builder must validate the exact graph and parameter snapshots before export.
+The coupled modal graph, recipe, calibration and diagnostics now live in
+`adaptive-optics-simulations/tools/modal_control`. The
+[CPU evidence](validation/modal-control-20261214.md) covers synchronous
+synthetic inputs. Instrument commissioning and multirate qualification remain open.
 
 ### Running simulator calibration
 
@@ -80,6 +134,11 @@ image with Hsm 0.3.4. [Dispatch verification](validation/session-owner-20261207/
 [Earlier design comparisons](EVIDENCE_INDEX.md)
 
 ### Shared RTC review
+
+The [dependency refresh](validation/dependency-refresh-20261214.md) updates
+the CPU graph and science test projects. CUDA and AMDGPU passed seeded
+detector replay with independent and shared propagation on each device.
+Instrument deployments retain their selected versions.
 
 Modes can export an existing scientific graph output through an independent
 telemetry queue for optional analysis. The cold exporter validates the graph
@@ -152,14 +211,13 @@ can supply the Project when the instrument omits one. Installed admission
 verifies the selected configuration and live identities before Ready. The
 site can select a shared release for future RTC service starts. Running
 sessions retain their captured release through shutdown. The fixed-environment
-installer stages its package cache and binds strict shutdown hooks even for
-a sealed historical launcher. Direct stop retains the exact systemd
-invocation through exit reconciliation. Installed managed and direct Classic CPU fixtures
+installer stages its package cache and generates one launcher. Direct stop retains
+the exact systemd invocation through exit reconciliation. Installed managed and direct Classic CPU fixtures
 each admitted all 20 Links, primed while open and accepted native Quit.
 [Deployment commands](../README.md#deploy-an-instrument-from-its-definitions) ·
 [Installed-session evidence](reviews/20261125-installed-session/REVIEW.md#implementation-and-verification)
 
-Newly installed RTC units pass systemd stop requests to MediaSession on its
+RTC units pass systemd stop requests to MediaSession on its
 control task. Normal retirement runs in the RTC process after the native
 shutdown fence, with an invocation-specific receipt available to the emergency
 post-exit hook. [Installed cleanup](SYSTEMD_SESSION_STARTUP.md#cleanup)
@@ -252,10 +310,10 @@ flowchart LR
    comparisons on frozen inputs, including known failed gates such as
    ordinary native Copper streaming CCR-017.
    [Native local controls](operations.md#rtc-dev-030--native-local-live-controls) ·
-   [Calibration completion](CALIBRATION_COMPLETION_PLAN.md) ·
+   [Calibration completion](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CALIBRATION_COMPLETION_PLAN.md) ·
    [Native parameter evidence](validation/rtc-ndarray-integration-20261123/README.md)
 3. **Reconcile application and release coverage.** Retain separate coverage
-   for Classic/Copper × FGN/JFG/unchanged HEART in foreground and user-service
+   for Classic/Copper × FGN/JFG in foreground and user-service
    operation. Record each omitted profile or untested acceptance clause.
    For the installed complete-frame CPU path, use each instrument's own
    priming evidence. GPI2 recovery and fitted dual SPIDERS have scoped
@@ -263,7 +321,7 @@ flowchart LR
    companion backport. Qualify the matching registered dependency before
    changing its pinned deployment. Review package trees, native artifacts
    and source inventory before adopting a new instrument release.
-   [Qualification map](NATIVE_FINAL_QUALIFICATION_PLAN.md#acceptance-map) ·
+   [Qualification map](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/NATIVE_FINAL_QUALIFICATION_PLAN.md#acceptance-map) ·
    [Instrument-specific evidence](validation/direct-session-launch-20261124/instruments.md)
 4. **Continue CPU progressive qualification after functional installed
    checks.** Separate setup and first-use cost, foreign callback allocation,

@@ -19,11 +19,15 @@ using SHA: sha256
 using Sockets
 using UUIDs
 
-export Request, Prepared, prepare!, cleanup_invocation!, main
+export Request, Prepared, prepare!, cleanup_invocation!
 
 # Service deployment manipulates cold, heterogeneous configuration trees.
 # Keep its compile policy local to deployment, including in the RTC process.
-Base.Experimental.@compiler_options compile=min optimize=0
+# Julia line coverage requires compiled code, including cold deployment paths.
+Base.Experimental.@compiler_options optimize=0
+if Base.JLOptions().code_coverage == 0
+    Base.Experimental.@compiler_options compile=min
+end
 
 const D = PipeWireAORTC.DeploymentConfiguration
 const C = PipeWireAORTC.Common
@@ -202,27 +206,27 @@ struct Prepared
     remote::String
     config::String
     owners::Dict{String,Any}
+    manager::Union{Nothing,Base.PipeEndpoint}
 end
 
-function cleanup_hook_valid(
-    value::AbstractString, request::Request, source_role::AbstractString
-)
-    prefix =
-        "{ path=" *
-        request.launcher *
-        " ; argv[]=" *
-        request.launcher *
-        " cleanup --invocation \${INVOCATION_ID} --runtime-root " *
-        request.runtime_root *
-        " --source-role " *
-        source_role *
-        " ; ignore_errors=no ; "
-    startswith(value, prefix) || return false
-    suffix = chopprefix(value, prefix)
-    occursin(
-        r"^start_time=[^;{}]* ; stop_time=[^;{}]* ; pid=[0-9]+ ; code=[^;{}]* ; status=[^;{}]* \}$",
-        suffix,
-    )
+# Take the only manager connection before starting any graph or source.
+# Only the invocation that created the listener may retire its pathname.
+function claim_manager(remote)
+    path = N.private_remote(remote * "-manager")
+    socket = Sockets.connect(path)
+    try
+        rm(path)
+        return socket
+    catch
+        close(socket)
+        rethrow()
+    end
+end
+
+function cleanup_hook_valid(commands, request::Request, source_role::AbstractString)
+    argv = [request.launcher, "cleanup", "--invocation", "\${INVOCATION_ID}",
+            "--runtime-root", request.runtime_root, "--source-role", String(source_role)]
+    return shutdown_hook_valid(commands, argv)
 end
 
 function shutdown_hook_valid(commands::Vector{S.ExecCommand}, argv::Vector{String})
@@ -237,23 +241,14 @@ function direct_retirement_hook_valid(commands, request::Request)
     return shutdown_hook_valid(commands, argv)
 end
 
-function stop_hook_argv(request::Request; direct = false, cooperative = false)
-    cooperative && return [request.launcher, "request-stop", "--runtime-root", request.runtime_root]
-    argv = [request.launcher, "stop", "--unit", request.unit, "--runtime-root", request.runtime_root]
-    direct && push!(argv, "--direct")
-    return argv
-end
+stop_hook_argv(request::Request) =
+    [request.launcher, "request-stop", "--runtime-root", request.runtime_root]
 
-function stop_hook_valid(commands::Vector{S.ExecCommand}, request::Request; direct = false, cooperative = false)
-    return shutdown_hook_valid(commands, stop_hook_argv(request; direct, cooperative))
-end
+stop_hook_valid(commands, request::Request) =
+    shutdown_hook_valid(commands, stop_hook_argv(request))
 
-function stop_hook_valid(value::AbstractString, request::Request; direct = false, cooperative = false)
-    prefix =
-        "{ path=" *
-        request.launcher *
-        " ; argv[]=" *
-        join(stop_hook_argv(request; direct, cooperative), " ") * " ; ignore_errors=no ; "
+function shutdown_hook_valid(value::AbstractString, argv::Vector{String})
+    prefix = "{ path=$(first(argv)) ; argv[]=$(join(argv, " ")) ; ignore_errors=no ; "
     startswith(value, prefix) || return false
     suffix = chopprefix(value, prefix)
     occursin(
@@ -264,38 +259,40 @@ end
 
 const LIFETIME_PROPERTIES = "Type,NotifyAccess,Restart,KillMode"
 
-function session_lifetime_valid(values; allow_exec = false)
-    notify = values["Type"] == "notify" && values["NotifyAccess"] == "main"
-    historical = allow_exec && values["Type"] == "exec" && values["NotifyAccess"] == "none"
-    return (notify || historical) &&
+function session_lifetime_valid(values)
+    return values["Type"] == "notify" &&
+           values["NotifyAccess"] == "main" &&
            values["Restart"] == "no" &&
            values["KillMode"] == "control-group"
 end
 
-function preparation_identity(request::Request, source_role::AbstractString; main = false)
+function main_process_valid(pid, ticks, group)
+    return startswith(group, "/") && group != "/" && S.process_identity(pid, ticks, group)
+end
+
+function startup_policy_valid(values)
+    return values["LoadState"] == "loaded" &&
+           values["ActiveState"] == "activating" &&
+           session_lifetime_valid(values)
+end
+
+function preparation_identity(request::Request, source_role::AbstractString)
     values = S.properties(
         request.unit;
-        extra = "ControlPID,ExecStop,ExecStopPost,InactiveExitTimestampMonotonic," *
+        extra = "ExecStop,ExecStopPost,InactiveExitTimestampMonotonic," *
                 LIFETIME_PROPERTIES,
     )
-    values["LoadState"] == "loaded" && values["ActiveState"] == "activating" ||
-        fail("RTC unit is not in start preparation")
-    property = main ? "MainPID" : "ControlPID"
-    tryparse(Int, values[property]) == getpid() || fail("launcher is not the unit $property")
+    startup_policy_valid(values) || fail("RTC unit has unexpected startup policy")
+    S.property_pid(values["MainPID"]) == getpid() || fail("RTC is not the unit MainPID")
     invocation = S.valid_invocation(values["InvocationID"])
     S.valid_invocation(get(ENV, "INVOCATION_ID", "")) == invocation ||
         fail("launcher invocation environment differs from systemd")
     group = values["ControlGroup"]
-    observed = S.proc_cgroup(getpid())
-    startswith(group, "/") &&
-    group != "/" &&
-    (observed == group || startswith(observed, group * "/")) ||
+    main_process_valid(getpid(), S.start_ticks(getpid()), group) ||
         fail("launcher is outside the RTC unit cgroup")
-    session_lifetime_valid(values) || fail("RTC unit has unexpected lifetime policy")
     cleanup_hook_valid(values["ExecStopPost"], request, source_role) ||
         fail("RTC unit lacks its exact emergency cleanup hook")
-    (stop_hook_valid(values["ExecStop"], request; cooperative = true) ||
-     stop_hook_valid(values["ExecStop"], request)) ||
+    stop_hook_valid(values["ExecStop"], request) ||
         fail("RTC unit lacks its exact stop hook")
     return S.Coordinator(request.unit, invocation, group, request.launcher),
         values["InactiveExitTimestampMonotonic"]
@@ -365,6 +362,29 @@ end
 function graph_templates(package)
     directory = joinpath(package, "graphs")
     return isdir(directory) ? filter(name -> endswith(name, ".conf.in"), readdir(directory)) : String[]
+end
+
+# Render socket policy after substitution, including for previously exported
+# core templates. Clients wait for native permissions from MediaSession.
+function managed_core!(config, remote)
+    modules = config["context.modules"]
+    function arguments(name)
+        matches = filter(m -> m["name"] == "libpipewire-module-" * name, modules)
+        length(matches) == 1 || fail("managed core requires one $name module")
+        entry = only(matches)
+        isempty(get(entry, "flags", "")) || fail("managed core requires $name unconditionally")
+        return get!(entry, "args", Dict{String,Any}())
+    end
+    native = arguments("protocol-native")
+    access = arguments("access")
+    haskey(native, "sockets") && fail("managed core requires RTC-owned sockets")
+    isempty(access) || fail("managed core requires RTC-owned access policy")
+    manager = remote * "-manager"
+    native["sockets"] = [
+        Dict("name" => name, "mode" => "0600") for name in (remote, manager)
+    ]
+    access["access.socket"] = Dict(remote => "rtc", manager => "unrestricted")
+    return config
 end
 
 function render_inputs!(request, spec, bindings, runtime; graphs = graph_templates(request.package))
@@ -509,28 +529,22 @@ function write_parameter_config!(directory, package, spec, session, declared_lin
         )
         initial = get(get(session, "parameters", Dict()), string(target), nothing)
         if initial !== nothing
-            _initial_parameter_binding(initial)
-            value = get(spec["environment"], initial, nothing)
-            _initial_parameter_value(value)
-            row["initial_payload_path"] = D.substitute(value, bindings)
+            initial isa AbstractDict && haskey(initial, "path") &&
+                keys(initial) ⊆ ("path", "hdu", "axes") ||
+                fail("initial parameter requires a FITS selection")
+            path = D.relative_asset(package, initial["path"])
+            row["initial_artifact"] = merge(initial, Dict("path" => path))
         end
         push!(declarations, row)
     end
     config = joinpath(directory, "sources.json")
-    C.write_json(config, Dict("version" => 1, "sources" => declarations))
+    C.write_json(config, Dict("version" => 2, "sources" => declarations))
     chmod(config, 0o600)
     return config
 end
 
 include("installed_parameters.jl")
 
-_initial_parameter_binding(initial) =
-    fail("initial parameter must name a declared artifact binding")
-_initial_parameter_binding(initial::String) =
-    startswith(initial, "PIPEWIREAO_RTC_PARAMETER_") ||
-    fail("initial parameter must name a declared artifact binding")
-_initial_parameter_value(value) = fail("initial parameter artifact binding is absent")
-_initial_parameter_value(::String) = nothing
 _core_socket_failure(error) = throw(error)
 _core_socket_failure(::Union{Base.IOError,Base.SystemError}) = nothing
 _fgn_graphs(graphs) = fail("session graphs must be a list")
@@ -544,10 +558,6 @@ function fgn_binding(value::String, field)
 end
 _fgn_node_name(name) = fail("FGN graph node differs from its rendered host module")
 _fgn_node_name(::String) = nothing
-_source_owner(role, spec) = fail("RTC session requires a declared source owner")
-_source_owner(role::String, spec) =
-    any(owner -> owner["role"] == role, spec["owners"]) ||
-    fail("RTC session requires a declared source owner")
 _rendered_session_configuration(config, runtime) =
     fail("session generator did not return a private invocation configuration")
 _rendered_session_configuration(config::AbstractString, runtime) =
@@ -570,8 +580,6 @@ function _unretained_launch_outcome(
     end
     return nothing
 end
-_session_renderer(renderer) = fail("RTC session renderer is unavailable")
-_session_renderer(::Function) = nothing
 
 function reserve_owner!(coordinator, role, placement, record)
     validate_ledger(record)
@@ -587,6 +595,7 @@ end
 function wait_core!(
     service,
     socket;
+    managed = false,
     seconds = 15,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
@@ -598,8 +607,9 @@ function wait_core!(
         previous = current
         current < deadline || break
         S.alive(service) || fail("private core exited before its socket was available")
-        if ispath(socket)
+        if ispath(managed ? socket * "-manager" : socket)
             try
+                managed && return claim_manager(socket)
                 close(Sockets.connect(socket))
                 return nothing
             catch error
@@ -726,45 +736,31 @@ function atomic_environment(path, values)
 end
 
 """
-    prepare!(request; render!, validate_profile=Returns(nothing))
+    prepare!(request; activation, render!)
 
-Prepare a fresh systemd invocation. Run `validate_profile` on the
-validated deployment spec before contacting systemd or changing the runtime
-directory. The `render!` callback writes standard RTC SPA-JSON and returns
-its absolute path. It receives the same deployment spec, decoded rendered
-session, resolved bindings, exact owner records, and invocation runtime.
-It must not release the source or realize links.
+Prepare a fresh systemd invocation from the installed activation. Validate the
+session before contacting systemd. The renderer writes the RTC configuration
+without releasing the source or realizing Links.
 """
-function prepare!(
-    request::Request; render!::Function, validate_profile::Function = Returns(nothing),
-    activation = nothing,
-)
+function prepare!(request::Request; activation, render!::Function)
     package = realpath(request.package)
     prefix = realpath(request.prefix)
-    main = activation !== nothing
-    spec = main ? activation["profile"] : D.profile(joinpath(package, "deployment.conf"), prefix)
-    project = main ? String(activation["project"]) : D.application_environment(spec, package)
-    site_project = main ? site_owner_project(activation) : nothing
+    spec = D.session_profile(activation["profile"])
+    project = String(activation["project"])
+    site_project = site_owner_project(activation)
     sealed_project = site_project === nothing ? nothing : realpath(joinpath(package, spec["runtime"]["project"]))
-    validate_profile(spec)
-    spec["cpu-latency-us"] === nothing || fail(
-        "RTC session does not yet retain a CPU DMA latency lease; cpu-latency-us must be null",
-    )
-    source_role = get(spec, "source-owner", nothing)
-    _source_owner(source_role, spec)
+    source_role = spec["source-owner"]
     source = only(filter(owner -> owner["role"] == source_role, spec["owners"]))
     external = external_services()
     external === nothing && D.uses_external_stream(source) &&
         fail("external stream requires independent core and source service bindings")
     external === nothing || external_source!(spec, source)
-    coordinator, _ = preparation_identity(request, source_role; main)
+    coordinator, _ = preparation_identity(request, source_role)
     invocation = coordinator.invocation
     root = request.runtime_root
     isdir(root) && !islink(root) || fail("private runtime root is unavailable")
     stat(root).uid == ccall(:getuid, Cuint, ()) && (stat(root).mode & 0o777) == 0o700 ||
         fail("private runtime root must be owned with mode 0700")
-    locator = joinpath(root, "current.env")
-    ispath(locator) && rm(locator) # A stale ExecStart environment cannot be reused.
     runtime = joinpath(root, invocation)
     mkdir(runtime; mode = 0o700) # Never reuse a previous invocation directory.
     chmod(runtime, 0o700)
@@ -804,16 +800,21 @@ function prepare!(
         bindings[D.bootstrap_instance_key(role)] = service === nothing ?
             string(N.next_instance()) : graph_bootstrap_instance(service.invocation)
     end
-    if any(D.uses_heart_protocol, spec["owners"])
-        heart = only(filter(D.uses_heart_protocol, spec["owners"]))
-        bindings["HEART_OWNER_NODE"] = heart["control-node"]
-        bindings["HEART_OWNER_INSTANCE"] = string(N.next_instance())
-    end
     D.uses_acquisition_protocol(source) &&
         (bindings["SOURCE_OWNER_INSTANCE"] = string(N.next_instance()))
-    paths = main ? activation["paths"] : D.installed_paths(prefix)
-    graphs = main ? activation["graph-templates"] : graph_templates(package)
+    paths = activation["paths"]
+    graphs = activation["graph-templates"]
     session = render_inputs!(request, spec, bindings, runtime; graphs)
+    managed = D.has_managed_graphs(session)
+    private_manager = managed && external === nothing
+    if private_manager
+        ncodeunits(remote * "-manager") <= 107 ||
+            fail("manager socket path exceeds the Unix socket bound")
+        path = joinpath(runtime, "core", "daemon.conf")
+        core_config = managed_core!(D.decode(path, request.prefix), remote_name)
+        E.write_spa_config(path, core_config)
+    end
+    manager = nothing
     declared_links = D.session_links(session)
     parameters = parameter_owner!(request, spec, session, declared_links, bindings, runtime; project)
     if parameters !== nothing
@@ -861,9 +862,7 @@ function prepare!(
             else
                 reserve_owner!(coordinator, role, spec["placement"][role], record)
             end
-            control_instance = if D.uses_heart_protocol(owner)
-                bindings["HEART_OWNER_INSTANCE"]
-            elseif D.uses_acquisition_protocol(owner)
+            control_instance = if D.uses_acquisition_protocol(owner)
                 bindings["SOURCE_OWNER_INSTANCE"]
             else
                 get(owner, "control-instance", nothing)
@@ -909,10 +908,13 @@ function prepare!(
             S.reload_fragments!(record)
             S.start_services!([core], core.unit, runtime, record)
         end
-        wait_core!(core, remote)
+        manager = wait_core!(core, remote; managed = private_manager)
         if external !== nothing
             client_env = owner_environment(paths, spec, bindings, runtime, "rtc")
-            verify_external_core(request.prefix, remote, S.pid(core), client_env)
+            verify_external_core(
+                request.prefix, remote, S.pid(core), client_env;
+                manager_unit = managed ? request.unit : nothing,
+            )
         end
 
         # The optional optical startup image has its own install-time Manifest.
@@ -952,19 +954,9 @@ function prepare!(
                 record,
             )
         end
-        # HEART's source command needs the real controller PID. Keep this
-        # necessary stage; ordinary FGN/FilterGraphPipeWire owners start together below.
         staged_roles = Set(["core"])
         external === nothing || push!(staged_roles, source_role)
         union!(staged_roles, keys(persistent_services))
-        for owner in filter(D.uses_heart_protocol, spec["owners"])
-            install_owner!(owner)
-            service = services[owner["role"]]
-            S.reload_fragments!(record)
-            S.start_services!([service], service.unit, runtime, record)
-            bindings["HEART_OWNER_PID"] = string(S.pid(service))
-            push!(staged_roles, owner["role"])
-        end
         for owner in spec["owners"]
             owner["role"] in staged_roles || install_owner!(owner)
         end
@@ -1012,7 +1004,7 @@ function prepare!(
             fail("session generator emitted retired WirePlumber configuration")
         get(generated["context.properties"], "remote.name", nothing) == remote ||
             fail("RTC configuration targets a different private core")
-        final_coordinator, started_us = preparation_identity(request, source_role; main)
+        final_coordinator, started_us = preparation_identity(request, source_role)
         final_coordinator.invocation == invocation &&
         final_coordinator.cgroup == coordinator.cgroup ||
             fail("RTC unit incarnation changed during preparation")
@@ -1020,7 +1012,7 @@ function prepare!(
             service = recorded_service(coordinator, role, item)
             S.verify!(service)
         end
-        julia = main ? String(activation["julia"]) : D.selected_julia_executable(Base.julia_cmd().exec[1])
+        julia = String(activation["julia"])
         isfile(julia) && Sys.isexecutable(julia) ||
             fail("selected Julia runtime is unavailable")
         isdir(project) || fail("selected Julia project environment is unavailable")
@@ -1033,8 +1025,7 @@ function prepare!(
             "PIPEWIREAORTC_JULIA" => julia,
             "PIPEWIREAORTC_PROJECT" => project,
         )
-        process_binding = main ? D.session_process_binding(activation, config) :
-            D.session_process_binding(julia, project, config)
+        process_binding = D.session_process_binding(activation, config)
         # Reserve the main process's activation budget before staging optional
         # jobs. Their condition permits execution only after RTC notifies systemd.
         clock = Clocks.SystemNanoClock()
@@ -1064,15 +1055,12 @@ function prepare!(
                 fail("invalid RTC environment declaration: $key")
             session_env[key] = resolved
         end
-        if main
-            apply_session_environment!(session_env, spec["session-runtime"]["environment"], process_binding)
-        else
-            atomic_environment(locator, session_env)
-        end
+        apply_session_environment!(session_env, spec["session-runtime"]["environment"], process_binding)
         return Prepared(
-            invocation, runtime, remote, String(config), deepcopy(owner_records)
+            invocation, runtime, remote, String(config), deepcopy(owner_records), manager
         )
     catch error
+        manager === nothing || close(manager)
         record["phase"] = "failed"
         record["error"] = sprint(showerror, error)
         launch_record!(runtime, record)
@@ -1138,9 +1126,7 @@ function cleanup_role!(
     end
     invocation = record["invocation"]
     unit = S.PREFIX * invocation * "-" * role * ".service"
-    for job in S.listed_jobs(invocation; deadline, clock)
-        job.second == unit && S.cancel_job(job.first; deadline, clock)
-    end
+    S.cancel_unit_starts!(invocation, unit; deadline, clock)
     if optional_role(record, role)
         # An optional service is submitted asynchronously. Its exact fragment
         # authorizes cleanup even if no MainPID was observed by ExecStartPost.
@@ -1191,9 +1177,7 @@ function cleanup_invocation!(
         S.cancel_start_jobs!(invocation, deadline; clock)
         for role in ("core", String(source_role))
             unit = S.PREFIX * invocation * "-" * role * ".service"
-            for job in S.listed_jobs(invocation; deadline, clock)
-                job.second == unit && S.cancel_job(job.first; deadline, clock)
-            end
+            S.cancel_unit_starts!(invocation, unit; deadline, clock)
             S.cleanup_unit(unit; deadline, clock)
         end
         fail(
@@ -1303,38 +1287,6 @@ function cleanup_record!(
     end
     launch_record!(runtime, record)
     return nothing
-end
-
-"""
-    main(argv=ARGS; render!=nothing, validate_profile=Returns(nothing))
-
-Run the installed launcher command. The entrypoint supplies the session
-renderer and any additional deployment profile validation.
-"""
-function main(argv = ARGS; render! = nothing, validate_profile = Returns(nothing))
-    isempty(argv) && fail("expected prepare or cleanup")
-    command = first(argv)
-    if command == "prepare"
-        _session_renderer(render!)
-        args = C.cli_arguments(
-            argv[2:end];
-            required = ["package", "prefix", "unit", "launcher", "runtime-root"],
-        )
-        request = Request(
-            args.package, args.prefix, args.unit, args.launcher, args.runtime_root
-        )
-        prepare!(request; render!, validate_profile)
-    elseif command == "cleanup"
-        args = C.cli_arguments(
-            argv[2:end]; required = ["invocation", "runtime-root", "source-role"]
-        )
-        cleanup_invocation!(
-            args.runtime_root, args.invocation; source_role = args.source_role
-        )
-    else
-        fail("unknown RTC launch command")
-    end
-    return 0
 end
 
 end # module

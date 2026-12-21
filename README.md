@@ -9,13 +9,10 @@ owns admission, lifecycle and declared application links through its Julia
 `MediaSession` module and public PipeWireAO interfaces. Independent WirePlumber
 may provide site-configured device policy separately. The Julia package provides
 configuration, installation and native clients. systemd user
-services own process lifetime and resource policy. PipeWireAO schedules NDArray transport;
-FGN and FilterGraphs execute the scientific graphs. AOS/HIL supplies simulated instrument
-sources and sinks; AOC supplies calibration algorithms.
-
-The Rust Statig runner and Julia `DeploymentRunner` are retired. Scientists
-continue to develop typed algorithms and ordinary graph configurations. The GUI
-and command-line tools act as clients of the same headless RTC authority.
+services own process lifetime and resource policy. PipeWireAO schedules
+NDArray transport. FGN and FilterGraphs execute scientific graphs. AOS/HIL
+supplies simulated instrument sources and sinks. AdaptiveOpticsCalibration
+supplies calibration algorithms. The GUI and command-line tools are clients.
 
 ## Start here
 
@@ -23,6 +20,21 @@ and command-line tools act as clients of the same headless RTC authority.
 - [Start and stop the installed RTC](docs/SYSTEMD_SESSION_STARTUP.md)
 - [Find the relevant design, operating contract or test](docs/README.md)
 - [Current work and qualification](docs/roadmap.md#current-work)
+
+## Upgrading from 0.9 to 0.10
+
+Regenerate application exports and update the session and its clients
+together. Recovery Close now checks the expected controller generations.
+Send managed graph writes through MediaSession. Keep historical calibration
+readers with the instrument fixtures. The RTC no longer reads the archived
+extrapolator format.
+
+Managed simulations require AdaptiveOpticsSimPipeWireHIL 0.6.2 or later
+in the 0.6 series. Applications using HIL 0.6.1 should stay on RTC 0.9.
+AdaptiveOpticsSim 0.4.6 requires the earlier graph packages. Standalone
+graph owners can use FilterGraphAlgorithms 0.14, FilterGraphs 0.12 and
+FilterGraphPipeWire 0.6. For recovery through wide CPU projections, wait
+for a fix in FilterGraphPipeWire. See the [compatibility checks](docs/validation/julia-rtc-simplification-20261216.md#release-compatibility-for-010).
 
 ## Development workspace
 
@@ -34,36 +46,15 @@ checkout containing this workspace file; opening it in a worktree selects that
 worktree explicitly. Each repository retains its own history and dependencies.
 The workspace does not start services or select a Julia deployment environment.
 
-The [simulation integration contract](docs/REGISTERED_RTC_MIGRATION.md#independent-simulators-and-rtc-definitions)
-separates instrument definitions, controller graphs, session connections and
-optional GUI views.
+See [simulation and RTC configuration](docs/HIL_CONFIGURATION.md#migrate-an-rtc-application)
+for the boundary between the simulator, controller graphs and session.
 
 ## Julia package API
 
-The shared Julia package is `PipeWireAORTC` (UUID
-`a3e2c7da-f73f-4284-8482-36ac422b34e6`). Update `using PipeWireAODeployment`
-to `using PipeWireAORTC` and resolve the environment after upgrading. Existing
-native protocol names and v1 records retain their identities.
-
-Version 0.7.1 selects the updated optional graph dependency cohort, which
-uses `FilterGraphAlgorithms` 0.12, `FilterGraphs` 0.10
-(UUID `8053475d-7091-4a8a-adbc-8ed688b6da8d`) and `FilterGraphPipeWire` 0.5.
-`FilterGraphs` replaces the former `JuliaFilterGraph` package identity;
-`FilterGraphPipeWire` now also owns the standalone launcher previously supplied
-by `FilterGraphIsland`. The `filtergraph-island` command keeps its name.
-Programmatic admission uses `FilterGraphPipeWire.prepare_service_graph(path;
-initial_parameters=...)`; command parsing belongs to launchers. This source
-cohort requires PipeWireAO 0.9.2 and native SDK/JLL 4.0.2. Development validation can
-select local package sources. Installed applications resolve the released cohort
-from the existing custom registry.
-
-The callable session modules use application names. Update former
-`WirePlumber*` module references to the following bindings when upgrading:
-
-New applications select the RTC package and its dependencies through their sealed
-Project/Manifest. PipeWireAO provides the selected native libraries and runtime
-assets. Classic records the selected native prefix and seals its registered
-package pins. Development and release tooling require Julia 1.13 or newer.
+Use `using PipeWireAORTC` in Julia 1.13 or newer. See [Project.toml](Project.toml)
+for package identity and dependency bounds. The application Project and Manifest
+select the RTC package and its dependencies. PipeWireAO supplies the native
+libraries and runtime assets.
 
 | Module | Purpose |
 | --- | --- |
@@ -89,8 +80,7 @@ RTC configuration, graphs and profiles remain authored in the instrument
 repository. The shared build tool prepares those files against the registered
 application environment. The native PipeWireAO prefix is supplied explicitly
 at installation. The installer generates its launcher and exact systemd unit;
-the registered Julia dependency supplies the implementation. Existing sealed
-SDK deployments retain their recorded runtime and require their matching tools.
+the registered Julia dependency supplies the implementation.
 
 A *sealed application* in the validation reports is a deployment snapshot.
 The export records the instrument configuration, graphs, calibration files
@@ -186,6 +176,16 @@ For a deployment with independently prestarted graph services, include the
 instrument's graphs in its planned restart after promotion.
 [Retained controller restart](docs/SYSTEMD_SESSION_STARTUP.md#keep-controller-graph-services-running-across-an-rtc-restart)
 
+For a batch of fixed installations, load the registered package once in the
+instantiated environment using the service account's Julia executable, depot
+and CPU target. Skip this step when a compatible package image is already
+available. The installer can then reuse that image and still verifies each
+installed cache. See the [CPU measurements](docs/validation/julia-rtc-simplification-20261216.md#installation-and-restart).
+
+```sh
+julia --startup-file=no --threads=1,0 --project="$site_environment" -e 'using PipeWireAORTC'
+```
+
 Link the generated units once for your chosen instance. On every subsequent
 launch, start the installed service. MediaSession verifies its live owners and
 Links and reports Ready with the integrators open.
@@ -202,33 +202,17 @@ across RTC restarts. A new hardware interface or algorithm requires a compatible
 graph plugin. Simulator-specific build options remain with the simulator tools.
 [Service activation and independent providers](docs/SYSTEMD_SESSION_STARTUP.md#startup)
 
-Root `session_*.jl`
-files are thin command entry points; their implementation loads with the package
-from `src/configuration/`, `src/deployment/` and the `src/*_cli.jl` modules.
+[session_cli.jl](session_cli.jl) calls the package's `SessionCLI` module.
+Import `SessionConfiguration`, `SessionLaunch` or `SessionInstall` directly
+from `PipeWireAORTC` for programmatic use.
 Control protocol codecs, clients and endpoints live under `src/control/`.
 Correction sequencing lives under `src/correction/`. Graph hosting lives under
 `src/graphs/`. Cold readers for calibration assets live under `src/simulation/`.
-The registered application environment is the supported launch path for new
-deployments. Existing sealed SDK deployments retain their recorded runtime and
-must use the matching older tools; the registered installer does not migrate
-their package contents.
-
-RTC 0.7.1 requires FilterGraphAlgorithms 0.12, FilterGraphs 0.10,
-FilterGraphPipeWire 0.5.2, PipeWireAO 0.9.2 and the native/JLL 4.0.2 SDK.
-The [0.7.1 release record](docs/validation/filtergraphs-010-20261107/publication.md)
-tracks publication and final public-registry verification. RTC 0.7.0 retains
-FilterGraphs 0.9 in its sealed cohort.
-The development manifest and exported applications resolve package dependencies
-from the custom registry. See the [FilterGraphs 0.10 migration](docs/validation/filtergraphs-010-20261107/README.md)
-and [artifact release verification](docs/validation/rtc-cohort-402-20261106/README.md)
-for source identities, checks and qualification limits. Installed applications
-keep their existing sealed dependencies until explicitly rebuilt and installed.
-
-The 0.7 API cleanup removes the `Native` prefix from Julia control modules:
-for example, use `SessionClient`, `ControlClient` and `ParameterSource` in place
-of their former `Native*` names. See the [complete migration mapping](docs/reviews/20261104-package-cleanup/REVIEW.md#pkg-04--public-names-repeat-the-selected-transport).
-Update source callers and regenerate deployments with the matching package
-version; existing sealed applications retain their pinned APIs and files.
+Use a registered application Project and Manifest or a site release.
+[Prepare a fresh export](docs/JULIA_DEPLOYMENT_USAGE.md#package-and-resources)
+from instrument definitions when updating. Installation generates the launcher,
+activation record and service units together. It rejects packages containing
+an installed launcher.
 
 Use Julia help for callable contracts, including optional science entry points
 before their extensions load. For example, enter
@@ -251,14 +235,9 @@ matrices. Preparation validates bounds, finite values and exact integer/Boolean
 conversion, retaining hashes and FITS units in `prepared.provenance`. It performs
 no calibration or unit conversion and creates no packed artifact files.
 
-Sparse parameter-source configuration version 2 accepts `initial_artifact`
-instead of version 1's `initial_payload_path`. A selection has `path`, optional
-one-based `hdu`, and explicit multidimensional `axes`; relative paths resolve
-against the configuration file. This is cold FITS preload support. Native v1 live
-requests retain their raw-file contract; FITS live replacement remains a separate
-owner/adoption interface. See [migration contracts and evidence gates](docs/REGISTERED_RTC_MIGRATION.md).
-
-<a id="launch-a-sealed-session-package"></a>
+Use [FITS parameter preloads](docs/JULIA_DEPLOYMENT_USAGE.md#fits-parameter-preloads)
+to initialize a sparse parameter port before publication. Live writes use the
+native parameter endpoint.
 
 ## Launch an exported session package
 
@@ -299,8 +278,6 @@ expected directory layout.
 Startup verifies actual process incarnations, native readiness and declared
 placement before acquisition is released. Packages missing the headless RTC or
 required library assets are rejected.
-Old sealed deployments keep their recorded runtime; generate a new package to
-use this ownership change. There is no fallback to the WirePlumber daemon.
 
 Cold Julia/CUDA compilation can need a longer preparation budget. A sealed
 profile may explicitly set `startup-timeout-ms` (1000–3600000); the default is
@@ -309,22 +286,10 @@ session publication. The caller's absolute deadline must also cover installation
 and startup. Live controls and acquisition retain their existing deadlines.
 Budgets above five minutes require the matching RTC owner policy.
 
-Classic's instrument authoring files and shared build commands live in the
-[instrument repository](../../adaptive-optics-simulations/README.md). Its
-physical identity, optical simulation definitions, RTC configuration, graphs
-and deployment profiles stay there as data. The root build tool resolves
-PipeWireAORTC through the selected registered application Manifest; it does not
-copy the RTC source tree into the generated application. The current Classic
-instrument project pins RTC 0.4.4, so it needs a coordinated package and
-launcher declaration update before adopting this dependency-only deployment
-contract. Do not treat the documented historical Classic build as proof of a
-build against the current package. Existing sealed output remains on its
-recorded runtime.
-The former `revolt-classic-rtc` application repository is superseded by
-`adaptive-optics-simulations/revolt-classic`; its checkout is no longer required.
-Dated validation records retain their original application paths and revisions.
-The former `REVOLTRTC.jl` launcher is retired; older sealed packages retain
-their recorded runtime and are not migrated by this command.
+Instrument definitions, calibration selection and deployment profiles live in
+the [instrument repository](../../adaptive-optics-simulations/README.md).
+Select a matching registered RTC release in the application environment
+before regenerating deployment files.
 
 ## Native session control
 
@@ -375,34 +340,19 @@ See [headless artifact registration](docs/JULIA_DEPLOYMENT_USAGE.md#headless-art
 | `src/control/` | Control codecs, clients, endpoints and cold admission |
 | `src/correction/` | Correction-loop control, recovery, supervision and physical offsets |
 | `src/graphs/` | Scientific graph preparation and execution entry point |
-| `src/simulation/` | Simulation entry point and pupil-source configuration |
+| `src/simulation/` | Cold simulation and pupil-source configuration |
 | `src/diagnostics/` | Phase timing capture |
-| `runtime/` | C native runtime and local management companion |
+| `src/media_session/` | Session lifecycle, admission, declared Links and execution groups |
+| `src/deployment/` | Export, launch and installation tools |
+| `runtime/` | Local management companion in C |
 | `test/` | Package tests and native protocol records under `test/data/` |
 | `assets/deployment/` | Generic systemd, PipeWire and parameter-source resources |
 | `configs/` | Retained development graph/session configurations |
-| `session_*.jl` | One-shot native session and systemd installation commands |
+| `session_cli.jl` | One-shot native session and systemd installation commands |
 
-Session lifecycle policy lives in the headless RTC process under `runtime/`. The RTC Rust crate is
-retired: the GUI owns its native Rust client, and calibration driving uses the
-shared Julia implementation. Existing sealed SDKs retain their original files
-and launchers. Current instrument definitions are in the
-[instrument repository](../../adaptive-optics-simulations/README.md), with reusable
-preparation and deployment in this package. Dated REVOLTRTC/Copper/HEART guides
-preserve historical procedures and evidence; they do not establish qualification
-of those instruments on the current shared path.
-
-## Qualification scope
-
-The following historical checks used the former WirePlumber-owned runtime;
-they do not qualify the new headless host. Copper complete-frame CPU FGN/JFG
-with CUDA AOS passes the recorded 512-exchange
-scientific checks and exact retained per-engine prefixes, plus live gain/matrix
-adoption. Simulator tail allocation/GC counters are zero. These checks do not
-establish target timing, physical authority, every failure case, Classic or
-row-block parity under the new session owner, or the full calibration campaign.
-The algorithms and accepted artifacts remain with their scientific owners.
-Historical runner reports retain their original revision and scope.
+See the [task index](docs/README.md) for deployment and validation commands.
+The [evidence catalog](docs/EVIDENCE_INDEX.md) records which software,
+instruments and operating conditions each result covers.
 
 ## Finite source control
 

@@ -1,5 +1,7 @@
 # Independent installed-runtime review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/installed-runtime-20261008/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Source review and targeted investigation were performed separately from the
 exporter implementation. Final disposition was checked against the source and
 executed tests. This record does not establish latency or hardware qualification.
@@ -44,16 +46,3 @@ AO ignores `PIPEWIRE_RUNTIME_DIR`; the original test's `/invalid` XDG path
 therefore selected an unusable socket directory. AO environment names restore
 the private test servers. The required optional audio test source was installed.
 Validation: 57/57 native/Lua tests passed.
-
-## Accepted integration constraints
-
-- Missing/invalid required installed manager assets fail before replacement;
-  the old staged manager remains intact. The validated remove-then-move directory
-  replacement is not interruption-atomic. This limitation is retained explicitly.
-- HIL/HEART exporters use the selected installed prefix; paired development
-  inputs take precedence. Calibration inherits its sealed base manager.
-- WirePlumberAO requires the AO pkg-config identities directly. A standard
-  desktop-linked build was not qualified or added as a supported option.
-- Manager `LD_LIBRARY_PATH` puts its packaged libwp first. Actual process maps
-  confirm both required modules, packaged libwp and installed AO libpipewire.
-  Compile configuration alone was not accepted as runtime loading evidence.

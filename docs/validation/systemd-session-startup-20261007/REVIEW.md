@@ -1,5 +1,7 @@
 # Independent startup and cleanup review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/systemd-session-startup-20261007/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-10-08. Worktree: `/tmp/rtc-systemd-session-launch-20261007`.
 Branch: `work/systemd-session-launch-20261007`.
 Baseline: `6c16609b1ef75fbf0fc6248cc7f598dc622510a3` plus the primary agent's
@@ -20,14 +22,6 @@ Initial reviewed implementation file hashes:
 - `docs/SYSTEMD_SESSION_STARTUP.md`: `9252ff1703f80f1ff5fa3787df0e9932d7a3d702f23d08314bb1d495852e7cd6`
 
 ## Conclusion
-
-The refined startup sequence preserves the relevant ownership and ordering
-boundaries by inspection. Core starts separately and the existing socket check
-runs outside its service startup commands. HEART starts separately when its
-actual PID is required in the source command. The cohort excludes both staged
-roles; its target cannot implicitly restart them. Target success is followed by
-individual owner identity verification, and native admission remains outside
-systemd activation.
 
 Cancellation now includes the target and all invocation member start jobs before
 core/source revocation. There is no new PartOf/Requires/BindsTo stop propagation.
@@ -74,28 +68,6 @@ selected runtime checks; this review does not claim timing/hardware qualificatio
   by the reviewed remediation and the primary's retained fail-before/pass-after
   recovery test; see the follow-up verification below.
 
-## Other examined concerns
-
-- `ExecStart=:` disables environment expansion, while argument rendering escapes
-  percent specifiers and C-style characters. Environment identity fields are
-  stripped as before. The primary reported an actual argument/environment
-  round-trip check; that evidence is distinct from renderer string assertions.
-- Target Wants semantics permit a failed member alongside an active target.
-  `start_services!` reconciles every member and checks active retained identity;
-  it does not accept the target state as readiness.
-- A later failure while rendering HEART-dependent members retains the complete
-  intended role set and previously launched process identities for cleanup.
-- Exact unit names remain exclusive within a fresh invocation. Name-based systemd
-  actions are not atomic compare-and-stop operations; observed identity mismatch
-  still fences cleanup. Hostile/manual concurrent unit replacement remains outside
-  the established workflow rather than becoming a new guarantee of this patch.
-- Effective FragmentPath, absence of drop-ins, private file content hashes and
-  selected resource properties are checked. The code does not separately compare
-  the parsed ExecStart property; broad descriptions should not claim it does.
-- Removal of old coordinator/transient routines was checked against the displayed
-  diff; the maintained launcher continues using the retained Service identity and
-  stop primitives.
-
 ## Evidence inspected
 
 The reviewer read the source diff, generated-unit renderer, current startup design,
@@ -106,7 +78,6 @@ probe, including preservation of the initial WorkingDirectory failure receipt.
 Those checks were not rerun here. Copper FGN/JFG checks were still running when
 this review was requested. No physical, latency, or real-time qualification is
 implied.
-
 
 ## Follow-up verification — SSD-001 resolved
 
@@ -130,13 +101,6 @@ Source inspection confirms the following remediation in remove_fragments!:
   is set only after successful reload (`:143`). A process interruption before the
   final outer ledger save therefore replays the safe removal/reload phase.
 
-The source and phase ordering address the confirmed failure, including interruption
-within the deletion loop. The staged core/HEART startup, cohort membership,
-per-member reconciliation, missing-ledger cancellation and ingress-first stop
-ordering remain as reviewed. The start_services! extraction correctly qualifies
-`SystemdOwners.record(service)` to avoid its local record argument shadowing the
-function.
-
 The reviewer read these completed logs without rerunning their experiments:
 
 - `/tmp/rtc-systemd-removal-recovery-20261007-final.log`: 11/11 assertions pass for
@@ -145,11 +109,6 @@ The reviewer read these completed logs without rerunning their experiments:
   successful new retry, and verifies replacement-file rejection.
 - `/tmp/rtc-systemd-unit-probe-20261007-final2.log`: 16/16 assertions pass; both
   successful-member and failed-member cases report cleanup complete.
-
-No unresolved blocking source finding remains within this review's deployment
-scope. Final SDK rerun and Copper FGN/JFG receipts remain the primary's integration
-responsibility. HEART profile runtime qualification, timing and hardware claims
-are not established here. Existing name-exclusivity assumptions remain unchanged.
 
 Final reviewed source hashes:
 

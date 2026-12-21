@@ -86,6 +86,9 @@ function TestRuntime(
         false,
     )
 end
+execution_groups(runtime::TestRuntime) = DeploymentConfiguration.execution_groups(
+    runtime.configuration["session"], runtime.declared_links
+)
 const LocalRuntime = TestRuntime{Nothing,Nothing,Nothing}
 function registry_serial(runtime::LocalRuntime, id)
     object = find_object(runtime, id)
@@ -973,16 +976,8 @@ end
     empty!(runtime.groups)
     empty!(runtime.graphs)
     spec["execution-groups"][1]["nodes"] = ["science"]
-    @test_throws ArgumentError discover_graphs!(runtime, job)
-    @test _session_controlled(
-        Dict("ownership" => "external", "run-control" => "application"), "graphs"
-    ) == false
-    @test_throws ArgumentError _session_controlled(
-        Dict("ownership" => "external"), "graphs"
-    )
-    @test_throws ArgumentError _session_controlled(
-        Dict("run-control" => "session"), "graphs"
-    )
+    @test_throws DeploymentConfiguration.DeploymentError discover_graphs!(runtime, job)
+    @test isempty(runtime.groups) && isempty(runtime.graphs)
 end
 
 @testset "Empty registry cannot bypass pending creation or exact absence fence" begin

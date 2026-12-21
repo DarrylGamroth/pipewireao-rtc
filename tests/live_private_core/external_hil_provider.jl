@@ -13,8 +13,8 @@ plant = discrete_integrator_node(
     :plant;
     extent = 2,
     sample_period_s = 0.001,
-    input_schema = "org.calculon.ao.controller-command/1",
-    output_schema = "org.calculon.ao.docrime-excitation/1",
+    input_schema = "pipewireao/controller-command-f32/1",
+    output_schema = "pipewireao/docrime-excitation-f32/1",
     gain = 1.0,
     tau_s = 0.001,
 )
@@ -32,8 +32,8 @@ configuration = PipeWireHILConfiguration(
     remote = core_name,
     frame_node_name = "pipewireao-rtc-external-source",
     command_node_name = "pipewireao-rtc-external-sink",
-    frame_schema = "org.calculon.ao.docrime-excitation/1",
-    command_schema = "org.calculon.ao.controller-command/1",
+    frame_schema = "pipewireao/docrime-excitation-f32/1",
+    command_schema = "pipewireao/controller-command-f32/1",
     rate = SPA.Fraction(1_000, 1),
     exposure_duration_ns = 1_000_000,
 )

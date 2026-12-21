@@ -104,9 +104,11 @@ struct FilterChanged <: AbstractEvent
     message::Union{Nothing,String}
 end
 
-# Before creating the registry or filters, verify the Core on the connection
+# Before creating the filters, verify the Core and manager grant on the connection
 # that will publish them. Leave the staged observations for the session owner.
-function verify_attachment_core!(loop, core, queue, pid; deadline, clock)
+function verify_attachment_core!(
+    loop, core, queue, pid; deadline, clock, access = nothing, registry = nothing,
+)
     sequence = PipeWireAO.sync!(core)
     while Clocks.time_nanos(clock) < deadline
         work = PipeWireAO.iterate!(loop; max_dispatches = 1)
@@ -114,10 +116,13 @@ function verify_attachment_core!(loop, core, queue, pid; deadline, clock)
         overflow === nothing ||
             throw(ArgumentError(observation_overflow_message(queue, overflow)))
         info = nothing
+        client_id = UInt32(0)
         done = false
         for event in @view queue.records[1:queue.count]
             if event isa CoreUpdated
                 info = event.info
+            elseif event isa ClientBound && event.local_id == 1
+                client_id = event.global_id
             elseif event isa CoreDone && event.id == 0 && event.sequence == sequence
                 done = true
             elseif event isa CoreError && (event.id == 0 || event.sequence == sequence)
@@ -126,6 +131,9 @@ function verify_attachment_core!(loop, core, queue, pid; deadline, clock)
         end
         if done && Clocks.time_nanos(clock) < deadline
             require_core_pid(info, pid)
+            if access !== nothing && access.unit !== nothing
+                verify_site_manager(access, registry, info, client_id)
+            end
             return nothing
         end
         work == 0 && sleep(0.001)

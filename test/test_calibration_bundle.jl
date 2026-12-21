@@ -3,7 +3,7 @@ using Test, PipeWireAORTC
 const C = PipeWireAORTC.InstrumentCalibration
 const Common = PipeWireAORTC.Common
 
-function bundle(directory)
+function bundle(directory; diagnostics_html = nothing)
     report = Dict{String,Any}(
         "recipe" => Dict("kind" => "interaction"),
         "source_prescription_identity" => "synthetic-optical-prescription",
@@ -20,6 +20,7 @@ function bundle(directory)
         graph,
         parameters;
         diagnostics = Dict("singular-values" => Float32[2, 1]),
+        diagnostics_html,
     )
     return (; report, context, graph, parameters, result)
 end
@@ -66,6 +67,20 @@ end
             "reconstructor.fits"
         @test Set(readdir(joinpath(directory, "artifacts"))) ==
             Set(["reconstructor.fits", "singular-values.fits"])
+    end
+
+    mktempdir() do root
+        directory = joinpath(root, "calibration")
+        html = "<h1>Calibration results</h1>"
+        saved = bundle(directory; diagnostics_html = html)
+        path = joinpath(directory, "diagnostics.html")
+        @test read(path, String) == html
+        @test C.read_bundle(directory).report["diagnostics_sha256"] == C.digest(path)
+        write(path, "stale")
+        @test_throws r"diagnostics_sha256 mismatch" C.read_bundle(directory)
+        delete!(saved.result, "diagnostics_sha256")
+        Common.write_yaml(joinpath(directory, "result.yaml"), saved.result)
+        @test_throws r"unverified calibration diagnostics" C.read_bundle(directory)
     end
 
     # Every mutation starts from the same valid bundle; the reader is CPU-only.

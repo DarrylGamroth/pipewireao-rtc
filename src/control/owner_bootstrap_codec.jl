@@ -2,6 +2,7 @@
 module OwnerBootstrapCodec
 using PipeWireAO
 import ..ControlCodec
+import ..ControlCodec: _struct
 import ..ControlClient
 
 export Profile,
@@ -22,10 +23,8 @@ const SPA = PipeWireAO.SPA
 struct Profile <: Client.AbstractProfile end
 const PROFILE = Profile()
 Client.profile_name(::Profile) = "pipewireao.rtc.owner-bootstrap/1"
-Client.capability_names(::Profile) = Tuple(
-    "pipewireao.rtc.owner-bootstrap." * suffix for suffix in
-    ("version", "instance", "owner-pid", "lifecycle", "last-token", "controllers")
-)
+const CAP_NAMES = Client.capability_keys("pipewireao.rtc.owner-bootstrap")
+Client.capability_names(::Profile) = CAP_NAMES
 @enum Lifecycle::UInt32 Preparing = 1 Prepared = 2 Connected = 3 Fault = 4 Stopped = 5
 struct Command{O} end
 Client.command_type(::Profile) = Union{Command{:status},Command{:connect},Command{:quit}}
@@ -54,7 +53,6 @@ end
 Client.lifecycle_type(::Profile) = Lifecycle
 Client.completion_type(::Profile) = Completion
 Client.rejection_type(::Profile) = Rejection
-_struct(fields::Pod...) = SPA.Struct(Pod[fields...])
 function _message(value::AbstractString)
     isvalid(value) && ncodeunits(value) <= 8192 && !occursin('\0', value) ||
         throw(ArgumentError("invalid or oversized bootstrap message"))
@@ -90,10 +88,6 @@ function Client.decode_request(
         header.operation == id && return Command{name}()
     end
     throw(ArgumentError("unknown bootstrap operation"))
-end
-function Client.decode_request(profile::Profile, input::Union{Pod,AbstractVector{UInt8}})
-    header, payload = Envelope.decode_request(input)
-    return header, Client.decode_request(profile, header, payload)
 end
 function _operation(header)
     any(pair -> last(pair) == header.operation, OPERATIONS) ||

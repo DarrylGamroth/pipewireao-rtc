@@ -1,8 +1,6 @@
 # Graceful systemd stop — 2026-10-10
 
-Scope: the ordinary WirePlumber-owned development RTC. HEART binaries and
-scientific algorithms are unchanged. No hardware, frame-rate or real-time
-qualification follows from the cold control tests below.
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/systemd-graceful-stop-20261010/README.md) preserves the full context and the original scope of each measurement.
 
 ## Source and ownership
 

@@ -1,5 +1,7 @@
 # GPI calibrated multi-corrector integration — 2026-10-24
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/gpi-closed-loop-20261024/README.md) preserves the full context and the original scope of each measurement.
+
 This record covers the data-only provisional GPI simulation, shared controller,
 three named command ports, typed UInt16 camera, calibrated parameter adoption,
 GUI presentation and private native lifecycle qualification. It does not
@@ -227,16 +229,6 @@ RTC science source `aee7264`, observer helper `1e48575`, instrument calibration
 provisional radial selection. The live runtime uses immutable package trees
 listed in [the new source cohort](annular-20261025/runtime-sources.toml).
 
-HEART's checked-in GPI2 matrices are random/zero placeholders; its 1,713 value is
-not a measured actuator control mask. The explicitly provisional recipe now
-selects centres in the registered annulus: 1,412 independent tweeter coordinates,
-24 central and 280 outer-guard coordinates completed by the existing FGA
-thin-plate algorithm, and 588 farther coordinates with zero correction. Guard
-width is two actuator pitches. No measured health, physical limits, or as-built
-slaving calibration is claimed. System flats and offsets remain independent.
-The controller has 1,509 coordinates and retains 1,445 sensed modes. The
-[calibration receipt](annular-20261025/calibration-receipt.yaml) binds all FITS bytes.
-
 Runtime forward mapping is C followed by identity physical projection. Its
 reverse uses identity physical mapping followed by the cold least-squares
 F = C⁺, so guard-only clipping reaches the active coordinates. The direct rows
@@ -420,20 +412,6 @@ also pass. This is combined selector coverage, not an unbroken all-green suite
 run. The initial Git `cat-file` diagnostic belongs to the passing missing-object
 negative test. Two unchanged calibration-receipt-bound YAML files retain their
 pre-existing formatting differences; changed authoring files pass formatting.
-
-The [saved-frame optical analysis](controls-20261025/clipping-optical-analysis.json)
-reconstructs the exact registered Gaussian mirrors and annular pupil on CPU.
-Clipping changes the combined mirror OPD by 9.12 nm piston-removed RMS on average
-in the retained 32-frame capture (6.75–14.84 nm range). This counterfactual OPD
-difference is not a predicted closed-loop residual improvement.
-[Allocation checks](controls-20261025/clipping-allocation-analysis.json) reproduce
-the coupled woofer/stage coordinates to Float32 precision. The
-[HEART comparison](controls-20261025/clipping-heart-limit-comparison.json) does
-not establish hardware identity, ordering or phase-to-OPD conversion. The
-[adjudicated conclusion](controls-20261025/clipping-scientific-conclusions.json)
-is to retain the explicitly provisional ±1 µm OPD limits: the observed clips are
-real, and these checks do not justify changing gains, allocation or hardware
-limits merely to remove them from the display.
 
 Independent read-only source review checked the two-output alias/rejection
 semantics, metadata, units, counts, targets and queue declarations against the
@@ -892,21 +870,12 @@ current feedback can use weak calibration directions to improve constrained
 correction. This finite comparison does not prove a globally optimal allocator
 or long-term stability. The live science controller remains unchanged.
 
-## HEART-style hidden-mode removal — 2026-10-25
-
 The deployed GPI integrator has no hidden projection ports. Its zero inherited
 `hidden-mode-gain` property does not implement removal. The selected work adds
 an opt-in controller using JFG's existing `closed-loop-correction-f32`, with
 the original integrator retained as the default comparison. Both use the same
 optics, reconstructor, command maps, limits and native endpoints. No live
 controller change is authorized by a build or projection identity check alone.
-
-The first explicit policy derives discarded right singular vectors Vd from the
-parent calibration's RMS-weighted TSVD. With W = diag(1 / mode_rms), the existing
-JFG projection names mean H = VdᵀW⁻¹ (`shape-to-hidden`) and B = WVd
-(`hidden-to-shape`). These identify weak discarded directions, not exact optical
-nulls. Existing HEART and JFG terminology governs the controller gain,
-projection ports and generated mode labels; no new wire vocabulary is needed.
 
 Preparation must verify parent bytes, dimensions, retained rank, reconstructor
 agreement, HB ≈ I and projection identities before writing derived artifacts.
@@ -939,24 +908,7 @@ and the [independent review](hidden-20261025/REVIEW.md).
 | 0.1 | 97.77 nm | 8.78 / 38.95 |
 | 1 | 148.73 nm | 5.59 / 43.01 |
 
-**Reject enabling this discarded-TSVD removal policy.** Fewer clips and smaller
-hidden state do not establish better optical correction. No long extension ran;
-the live integrator and science settings are unchanged. The selectable generated
-`heart` mode has gain zero. The diagnostic replay independently recomputed its
-basis; the exact generated production FITS projector differs by 8.79 × 10⁻⁶
-relative in raw coordinates (5.50 × 10⁻⁶ weighted). Those FITS received static
-comparison, not positive runtime qualification. The result does not establish
-global stability, physical hardware behavior, optimal allocation or 2 kHz timing.
-Both failed resource-location setup attempts are retained separately from the
-completed scientific results.
-
 ## Woofer stroke sensitivity — 2026-10-26
-
-Selected experiment: compare the unchanged integrator with woofer amplitude
-limits ±1 and ±3.4 µm OPD in private array-only replays. The larger value is a
-HEART-reference sensitivity case derived from checked-in driver coefficients
-and HEART's documented wavefront units, not a qualified deployed hardware limit.
-No live or authored instrument/controller configuration is changed.
 
 Keep the reconstructor, command maps, pupil registration, allocation, gain,
 pole, anti-windup, hidden-mode removal, atmosphere, detector, seeds, tweeter

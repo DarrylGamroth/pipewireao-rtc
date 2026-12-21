@@ -1,5 +1,7 @@
 # Native calibration cold preparation
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/native-calibration-20261006/preparation/README.md) preserves the full context and the original scope of each measurement.
+
 ## Bounded generated labels
 
 The current frozen Copper FGN base at
@@ -9,20 +11,6 @@ failed before producing an output: appending `-calibration` to the valid base
 label exceeded the existing 40-character deployment name bound. The retained
 [before log](copper-fgn-export-name-before.log) was produced from source
 `943bfa9d9a6e5975c5d1db4ed0c0b455b748a441` on CPU15 without a science launch.
-
-The generated calibration label now keeps the first 28 ASCII characters of the
-already validated base label and adds `-calibration`. Short labels keep their
-previous spelling. This applies to ordinary calibration exports and the
-matching Copper HEART suffix path. Classic HEART retains its existing prefix
-replacement. The label remains metadata; native PID, incarnation, UUID and
-request authority are unchanged.
-
-The focused cold fixture checks 1-, 28-, 29- and 40-character bases, exact prefix,
-valid syntax, length, deterministic spelling and the corresponding HEART path.
-It passed 28/28; see [after log](export-name-after.log). Correction already uses
-its bounded, validated `profile-heart-backend-correction` label, so it needs no
-production change. Its Classic/Copper CUDA spellings are checked in the same
-fixture.
 
 Package receipts below describe cold export/install and plan preflight only.
 They do not establish SCI, action completion, scientific acceptance or hardware
@@ -34,7 +22,7 @@ qualification. Original packages and earlier receipts remain intact.
   [receipt](classic-fgn-nativecal-final-v2-receipt.json). This earlier package
   retains its original receipt and explicit provenance metadata exception.
 - Copper FGN: `/tmp/copper-fgn-nativecal-final-v2-installed`;
-  [receipt](copper-fgn-nativecal-final-v2-receipt.json),
+  [receipt](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/native-calibration-20261006/preparation/copper-fgn-nativecal-final-v2-receipt.json),
   [scientific byte ledger](copper-fgn-nativecal-scientific-ledger.json), and
   [successful cold export log](copper-fgn-nativecal-final-v1-prepare-after.log).
   The same frozen base now passes public export after the bounded label fix.

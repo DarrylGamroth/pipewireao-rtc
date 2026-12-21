@@ -54,13 +54,13 @@ try
         source,
         :output;
         flags = flags | STREAM_DRIVER,
-        params = stream_parameters((2,), "org.calculon.ao.docrime-excitation/1"),
+        params = stream_parameters((2,), "pipewireao/docrime-excitation-f32/1"),
     )
     connect!(
         sink,
         :input;
         flags,
-        params = stream_parameters((2,), "org.calculon.ao.controller-command/1"),
+        params = stream_parameters((2,), "pipewireao/controller-command-f32/1"),
     )
     start!(loop)
     with_thread_loop_lock(loop) do _

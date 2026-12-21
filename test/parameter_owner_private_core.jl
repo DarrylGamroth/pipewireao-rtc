@@ -1,7 +1,7 @@
 # Run against the matching PipeWireAO SDK with the core test workspace.
 module ParameterOwnerPrivateCoreTests
 
-using Test, PipeWireAO, PipeWireAORTC
+using Test, PipeWireAO, PipeWireAORTC, FITSIO
 
 include("control_private_core.jl")
 
@@ -108,16 +108,18 @@ end
         chmod(dirname(socket), 0o700)
         initial_values = Float32[1.25, -2.5]
         live_values = Float32[-4.5, 8.25]
-        initial = joinpath(directory, "initial.f32")
+        initial = joinpath(directory, "initial.fits")
         update = joinpath(directory, "update.f32")
-        write(initial, initial_values)
+        FITS(initial, "w") do fits
+            write(fits, initial_values)
+        end
         write(update, live_values)
         config = joinpath(directory, "parameters.json")
-        PipeWireAORTC.Common.write_json(config, Dict("version" => 1, "sources" => [Dict(
+        PipeWireAORTC.Common.write_json(config, Dict("version" => 2, "sources" => [Dict(
             "node_name" => SOURCE, "graph" => SINK, "inlet" => "reference",
             "element_type" => "F32_LE", "shape" => SHAPE,
             "layout" => "row-major", "schema" => SCHEMA,
-            "initial_payload_path" => initial,
+            "initial_artifact" => Dict("path" => initial),
         )]))
         project = dirname(Base.active_project())
         code = "using PipeWireAORTC; PipeWireAORTC.ParameterSource.main(ARGS)"

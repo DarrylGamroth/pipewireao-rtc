@@ -1,6 +1,13 @@
 """Prepare data-only instrument applications without installing or launching processes."""
 module InstrumentExport
 
+# Export runs once per build on heterogeneous, validated declarations.
+# Julia line coverage requires compiled code, including cold deployment paths.
+Base.Experimental.@compiler_options optimize=0
+if Base.JLOptions().code_coverage == 0
+    Base.Experimental.@compiler_options compile=min
+end
+
 using TOML
 using YAML
 using ..Common
@@ -12,6 +19,8 @@ import ..PipeWireAORTC
 import ..GitExport
 import ..Schemas
 import ..Artifacts
+import ..CalibrationBundles
+import ..PhysicalOffsets as Offsets
 import ..InstrumentDefinition
 import ..AOSOwner
 import ..GraphStartup
@@ -243,11 +252,6 @@ _simulation_overrides(overrides::AbstractDict) =
             "profile simulation permits only backend, device, pacing_rate_hz, reference_clock",
         ),
     )
-_simulation_device(device) =
-    throw(ArgumentError("simulation device must be a nonnegative integer"))
-_simulation_device(device::Int) =
-    0 <= device <= typemax(Int32) ||
-    throw(ArgumentError("simulation device must be a nonnegative integer"))
 
 function profile_bindings(profile, julia)
     raw = get(profile, "bindings", Dict())
@@ -379,32 +383,10 @@ end
 function simulation_override!(application, profile)
     overrides = get(profile, "simulation", Dict())
     _simulation_overrides(overrides)
-    haskey(overrides, "reference_clock") &&
-        Common.reference_clock_configuration(overrides["reference_clock"])
     path = joinpath(application, "simulation.conf")
     simulation = D.decode(path, get(ENV, "PIPEWIREAO_PREFIX", "/opt/pipewireao"))
-    if get(simulation, "version", nothing) == 4
-        haskey(overrides, "pacing_rate_hz") &&
-            throw(ArgumentError("external-pupil timing is owned by the input source"))
-        merge!(simulation, overrides)
-        AOSOwner.external_pupil_configuration(path, simulation)
-        Common.write_json(path, simulation; atomic = true)
-        return path
-    end
-    backend = get(overrides, "backend", simulation["backend"])
-    backend in ("cpu", "cuda", "amdgpu") ||
-        throw(ArgumentError("unsupported simulation backend"))
-    device = get(overrides, "device", simulation["device"])
-    _simulation_device(device)
-    backend == "cpu" &&
-        device != 0 &&
-        throw(ArgumentError("CPU simulation backend requires device 0"))
-    backend == "amdgpu" &&
-        device == 0 &&
-        throw(ArgumentError("AMDGPU device identifiers start at 1"))
-    pacing_rate_hz = get(overrides, "pacing_rate_hz", simulation["pacing_rate_hz"])
-    AOSOwner.pacing_period(pacing_rate_hz, simulation["rate"])
     merge!(simulation, overrides)
+    AOSOwner.configuration(path, simulation)
     Common.write_json(path, simulation; atomic = true)
     return path
 end
@@ -529,6 +511,7 @@ end
 
 """
     prepare(source, destination; profile, manifest=nothing, git_export=false,
+            validate_bundle=nothing,
             julia=Base.julia_cmd().exec[1], prefix=get(ENV, "PIPEWIREAO_PREFIX", "/opt/pipewireao"))
 
 Copy an instrument into a fresh application and record the runtime file inventory.
@@ -538,6 +521,11 @@ instrument omits Project.toml, use the Project.toml beside that Manifest.
 Omit it for offline preparation. The installer checks exported runtime inputs
 against the deployment inventory. Set `git_export=true` to record a sibling
 Git repository for the completed export when Git is available.
+
+For each `calibration-bundle` graph, supply an instrument validator
+`validate_bundle(bundle, document, prepared; dimensions, rate)`. It must
+inspect the verified snapshots without modifying them and return `true`
+to accept the graph. An absent validator or failure aborts export.
 """
 function prepare(
     source::AbstractString,
@@ -546,6 +534,7 @@ function prepare(
     julia = Base.julia_cmd().exec[1],
     manifest = nothing,
     git_export::Bool = false,
+    validate_bundle = nothing,
     prefix = get(ENV, "PIPEWIREAO_PREFIX", "/opt/pipewireao"),
 )
     source, destination = checked_path(source), checked_path(destination)
@@ -646,7 +635,7 @@ function prepare(
                     keys(declaration.instrument.document["optical_paths"]),
                 ) && Base.require(Main, :Proper)
             end
-            get(simulation, "version", nothing) in (3, 4, 5, 6) && Base.invokelatest(
+            Base.invokelatest(
                 InstrumentConfiguration.prepare_simulation_configuration!,
                 application;
                 configuration,
@@ -673,6 +662,7 @@ function prepare(
             mirror_controls = rtc.controls["deformable_mirrors"],
             calibration = rtc.calibration,
             configuration = something(configuration, "rtc/configuration.yaml"),
+            validate_bundle,
         )
         prepare_session_configuration!(
             application,

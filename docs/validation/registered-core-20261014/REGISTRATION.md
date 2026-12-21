@@ -72,6 +72,6 @@ it was not installed into those services.
 Hsm and Agent are deferred. Scientific dependency releases, public graph
 introspection, package-owned JFG/AOS entrypoints, exact configuration/FITS-driven
 simulation, the small relocated Classic application and isolated lifecycle/science
-qualification remain open in [the migration contract](../../REGISTERED_RTC_MIGRATION.md).
+qualification remain open in [the migration contract](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/REGISTERED_RTC_MIGRATION.md).
 CTW-01/02, resource/latency and physical hardware qualification remain unresolved;
 the core package tests do not establish them.

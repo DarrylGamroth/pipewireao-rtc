@@ -10,7 +10,7 @@ its own directory. Terminology follows upstream media-session, inspected at
 The module is `MediaSession` in `src/media_session/`.
 
 RTC-ARCH-024/026 retain one RTC application authority and a separate scientific
-graph process. The [migration plan](../../SESSION_POLICY_MIGRATION.md) records
+graph process. The [migration plan](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/SESSION_POLICY_MIGRATION.md) records
 the requirement closure. The replacement is not yet integrated or qualified.
 
 ## Pure lifecycle and control slice

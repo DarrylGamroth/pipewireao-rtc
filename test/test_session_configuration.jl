@@ -2,6 +2,19 @@ import PipeWireAO
 using Test, PipeWireAORTC, Sockets
 using PipeWireAORTC: SessionConfiguration
 
+@testset "graph run control determines whether exclusive access is required" begin
+    deployment = PipeWireAORTC.DeploymentConfiguration
+    graph = Dict("node.name" => "test.graph")
+    spec = Dict("graphs" => [graph])
+    @test deployment.has_managed_graphs(spec)
+    graph["ownership"] = "external"
+    graph["run-control"] = "session"
+    @test deployment.has_managed_graphs(spec)
+    graph["run-control"] = "application"
+    @test !deployment.has_managed_graphs(spec)
+    @test !deployment.has_managed_graphs(Dict())
+end
+
 @testset "declared core-hosted session nodes" begin
     spec = Dict(
         "name" => "core-session",
@@ -107,6 +120,15 @@ using PipeWireAORTC: SessionConfiguration
         launch = PipeWireAORTC.SessionLaunch
         owner = only(deepcopy(spec["owners"]))
         independent = merge(spec, Dict("owners" => [owner]))
+        for protocol in ("unsupported/1", "", nothing)
+            invalid = merge(owner, Dict{String,Any}(
+                "control-protocol" => protocol,
+                "bootstrap-protocol" => "pipewireao.rtc.owner-bootstrap/1",
+            ))
+            original = deepcopy(invalid)
+            @test_throws "unsupported primary source protocol" launch.external_source!(independent, invalid)
+            @test invalid == original
+        end
         launch.external_source!(independent, owner)
         @test owner == Dict("role" => "simulator", "control-protocol" => "external-stream")
         independent_records = deepcopy(records)
@@ -440,7 +462,7 @@ module S
 import PipeWireAORTC.SystemdOwners: valid_invocation, ROLE, PREFIX
 import ..events
 cancel_start_jobs!(args...; kwargs...) = push!(events, "cancel")
-listed_jobs(args...; kwargs...) = Pair{String,String}[]
+cancel_unit_starts!(invocation, unit; kwargs...) = push!(events, "cancel $unit")
 cleanup_unit(unit; kwargs...) = push!(events, unit)
 end
 monotonic() = 0.0
@@ -485,7 +507,9 @@ end
                 )
                 @test LaunchLedgerCleanupTests.events == [
                     "cancel",
+                    "cancel pipewireao-owner-$invocation-core.service",
                     "pipewireao-owner-$invocation-core.service",
+                    "cancel pipewireao-owner-$invocation-simulator.service",
                     "pipewireao-owner-$invocation-simulator.service",
                 ]
             end

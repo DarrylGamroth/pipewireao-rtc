@@ -100,6 +100,47 @@ end
         )
     end
 
+    @testset "bounded recovery preconditions on native property writes" begin
+        header = request_header(13)
+        base = sizeof(Envelope.encode_request(header, SPA.Struct()))
+        updates = Dict("loop1:closed" => Runner.RunnerScalar(:bool, true))
+        expected = Runner.RecoveryClose(
+            17, 7, 3, 5, ntuple(i -> "loop$i" => Int64(i - 1), 16)
+        )
+        command = Runner.RunnerCommand(:properties_set, "graph", updates, expected)
+        bytes = Runner.encode_request(header, command)
+        @test Runner._preflight_request(command, base) == sizeof(bytes)
+        _, payload = Envelope.decode_request(bytes)
+        decoded = Runner.decode_request(header, payload)
+        @test decoded.args[3] === expected
+        @test Runner.encode_request(header, decoded).data == bytes.data
+
+        graph, rows, guard = payload.values
+        decode(fields...) = Runner.decode_request(header, ps(graph, rows, fields...))
+        @test_throws ArgumentError decode(guard, guard)
+        @test_throws ArgumentError decode(p(Int64(1)))
+        fields = PipeWireAO.pod_value(SPA.Struct, guard).values
+        prefix = fields[1:4]
+        row = fields[5]
+        @test_throws ArgumentError decode(p(ps(prefix...)))
+        @test_throws ArgumentError decode(p(ps(fields..., row)))
+        @test_throws ArgumentError decode(p(ps(prefix..., row, row)))
+        @test_throws ArgumentError decode(p(ps(p(Int32(17)), fields[2:end]...)))
+        @test_throws ArgumentError decode(p(ps(p(Int64(0)), fields[2:end]...)))
+        for bad in (p(Int64(-1)), p(Int32(1)), p(true))
+            @test_throws ArgumentError decode(p(ps(prefix..., p(ps(p("loop1"), bad)))))
+        end
+        @test_throws ArgumentError decode(p(ps(prefix..., fields[6])))
+        @test_throws ArgumentError Runner.decode_request(header, ps(p("@session"), rows, guard))
+        for values in (Dict("loop1:closed" => Runner.RunnerScalar(:bool, false)), props)
+            @test_throws ArgumentError Runner.encode_request(
+                header, Runner.RunnerCommand(:properties_set, "graph", values, expected)
+            )
+        end
+        @test_throws ArgumentError Runner.encode_request(
+            header, Runner.RunnerCommand(:properties_set, "x"^16_000, updates, expected)
+        )
+    end
     @testset "all 14 exact completion operations" begin
         big = reinterpret(Int64, typemax(UInt64))
         nan_bits = UInt32(0x7fc00011)

@@ -1,12 +1,8 @@
 # Measured calibration completion evidence
 
-## Scope and provenance
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CALIBRATION_COMPLETION_VALIDATION.md) preserves the full context and the original scope of each measurement.
 
-This record concerns finite, completion-driven AOS scientific checks under
-RTC-ARCH-023 and RTC-DEV-029. It does not qualify physical instruments,
-wall-clock cadence, ordinary HEART progressive delivery or detector electronics.
-The [plan](CALIBRATION_COMPLETION_PLAN.md) records the frozen decision rules;
-the [review](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/CALIBRATION_COMPLETION_REVIEW.md) records independent findings.
+## Scope and provenance
 
 Starting RTC revision is `6f57ea48b2620fe13b9d09a08a02ee4aeca755ce`.
 Actual copied source, binary, array, recipe, environment and payload hashes in
@@ -65,20 +61,6 @@ Copper policy. This is a bounded compatibility check, not a fresh source-v10
 Copper live run. The earlier 1,273-assertion HIL suite was run on source-v6;
 no full-HIL-suite result is claimed for source-v10.
 
-The fresh Classic package5 is installed at
-`final-classic-native-installed-v5`. Loading its installed Julia project verifies
-all 528 descriptor artifacts, 73 orchestration files, both HEART export wrappers,
-module registration and relocated resource roots against the prepared package.
-The descriptor bytes are unchanged. Closure report SHA256:
-`ec64f70b1fe6710dbd6c0586f16952d7628d71e70586d7c1c39e6619d1e892b8`.
-The actual packaged full startup proof passes 14 assertions; its independent
-response-policy mutation suite passes 64. Classic score issuance and export
-replay use the same immutable source-v10 SDK root; no report is moved to a
-different SDK root and declared reproduced. Earlier installed packages and
-failed native runs remain retained as separate evidence. The Copper
-installation independently verifies 522 descriptor artifacts and 72
-orchestration files against its accepted prepared package.
-
 ## Separate private-core regression result
 
 A root-owned matched discriminator runs the unchanged PipeWireAO generic
@@ -99,14 +81,6 @@ separate actual association and lifecycle evidence below. No production change
 was made to conceal or bypass the failing test.
 
 ## Native Copper normal correction accepted
-
-The fresh public source-v6 export repeats all ten retained native scientific
-captures, both references, the training grid, validation selection and locked
-utility before publishing `heart-native-correction-prepared-v6`. Its descriptor
-SHA256 is `4094c82489c59ce77563eb857ece440d612f4c5e1b5c61fc614242a7e943aa1f`;
-all 522 artifacts and the exact package inventory pass independent review.
-The selected inverse, physical map, plant, gains and unchanged native executable
-match the earlier frozen inputs.
 
 The root-owned `native-correction-active-v7-evidence` run exits zero. Both
 256-frame correction batches, public stop/reset/start, zero restoration, public
@@ -278,18 +252,6 @@ using the unchanged CUDA-derived inverse on the explicitly selected AMD fixture.
 
 ## Native deferred acquisition and remaining streaming defect
 
-Ordinary native streaming failed with reader counter 2→4 and a committed invalid
-gradient; the adapter rejected it. The failed qualification reference,
-restoration/shutdown dispositions and owned-process cleanup remain retained.
-CCR-017 remains open. The selected existing HEART comparison binary's deferred
-ingress qualifies a separate completion-driven Copper calibration path.
-Receiving both packets before first-half release and using native processor/
-reconstructor handshakes changes availability and synchronization. It cannot
-qualify ordinary progressive delivery or hardware cadence. The selected
-unchanged compiled executable SHA is
-`1c0862686dc79d127033845a12d32a0d12ac4ccc24a28396f69d0233b16ef9d1`;
-`HRT_DEFER_WFS_INGRESS=1` is explicit in captured provenance.
-
 The fresh deferred N2 check passes seven exposures, three DM commands and four
 accepted responses. Both fresh flat references pass 34 exposures and 32 accepted
 responses each, with ADC maxima 4,038/4,009 and no rails. All actual payloads and
@@ -446,8 +408,6 @@ and subordinate evidence; the entries are not substitutes for their full seals.
 | `fgn-correction-amdgpu-v2-batch1-analysis.json` | `09e999a94ac8c45f0500ba781596391c8b79383d0c781c4334d515c4b81f93e3` |
 | `classic-fgn-cuda-correction-v1-summary.json` | `2b3bd67c48fa74d0233634ebc4a58075099d700a040f112584927acddfbbdda3` |
 | `classic-jfg-cuda-correction-v1-summary.json` | `b24dcf83181535a9e4f461953ce6fb18e681f2dfbdd22fdc722e7dc67bb03f08` |
-| `heart-native-deferred-reference-freeze-v3/native-reference-freeze.json` | `88392a6532962fa4fa5124fa88bd19aac0af18ee8bf2d7abfe21c4591503d946` |
-| `heart-native-deferred-training-zonal-pair-v1/cohort-run.json` | `3195056001435e18cca3ddc96e6340058fd67493550eed2422eac2befa98bde0` |
 
 The AMD v2 serializer SHA is
 `865695c8b4ccf4eef138d0399179e64321319e727d3a5a4dc681f6b8b5c941a1`;
@@ -466,30 +426,6 @@ Independent review reran the Classic runner's 135 cold assertions, AMD v2's
 79 assertions and actual cold score verification, with matching source/lineage/
 package seals and no GPU imports or owners. Software checks and actual simulated
 acquisition/replay remain separate evidence classes.
-
-The native active-correction checkpoint passes 74 focused assertions in both root
-and independent review. The frozen preparation SDK passes its full 909-assertion
-suite, including relocation and source-closure checks. Its non-git source snapshot
-emits two git provenance diagnostics; the checks still pass and actual file hashes
-bind that snapshot. This is software verification, not active correction evidence.
-The first public correction export fails before launch because its generated
-deployment name exceeds the existing 40-character bound. Its source snapshot and
-`native-correction-public-preparation-v1.log` are retained. Scientific admission
-had completed. The corrected exporter passes the same name-bound regression and
-the fresh public export succeeds. Root independently verifies all 512 artifact
-seals in `heart-native-correction-prepared-v2`; its descriptor SHA-256 is
-`26c8b0b12ca8a7edc7b1b7c300f33c2549e0828456435c997c16e4a24bac7730`.
-Independent actual-package review approves this scoped experiment (audit
-`native-active-package-independent-v2.json`, SHA-256
-`40b707850a3a1c171d57bbc42173160ba9d4484b5a72cc591c0c91a6f3aa9bbd`).
-The first native correction attempt then fails before exposure 1. Its adapter
-waits for a standard-DM receipt before acknowledging connection; the launcher
-waits for that acknowledgement before creating the RTC links. The retained
-native stream contains one initial DM record, while the owner remains at
-sequence zero and the RTC host has not been spawned. Independent review confirms
-this startup dependency cycle (CCR-024). The failed package, logs, lifecycle and
-native snapshot remain preserved; unsuccessful shutdown is not counted as a
-passed lifecycle gate. A corrected phase ordering and fresh run are required.
 
 The ordering successor establishes public readiness and a native CORRECT proof,
 then fails during exposure 1 because the calibration reader assumes one file
@@ -523,7 +459,7 @@ pixel locations as the earlier FGN/JFG normal correction runs. Independent
 recurrence analysis finds no sign/gain defect outside conservative Float32
 rounding bounds. All six recorded owned PIDs are absent after fallback cleanup;
 public shutdown, reset and replay remain false, and the failed result is not
-promoted. The [explicit policy alignment](CALIBRATION_COMPLETION_PLAN.md)
+promoted. The [explicit policy alignment](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CALIBRATION_COMPLETION_PLAN.md)
 requires new source/contract seals and a fresh run. It preserves every detector
 sample and the calibration zero-rail rule.
 
@@ -588,7 +524,7 @@ FGN/JFG likewise emit zero measurement contributions for invalid regions.
 Independent report `ccr034-independent-decode.json` has SHA256
 `42367bcf457b1037d094604fbf85db353aa098e9c3014a545742d9cff526abd8`.
 
-The [explicit normal-response policy](CALIBRATION_COMPLETION_PLAN.md#classic-normal-subaperture-status-policy)
+The [explicit normal-response policy](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/CALIBRATION_COMPLETION_PLAN.md#classic-normal-subaperture-status-policy)
 corrects this adapter-level whole-frame requirement. It preserves raw values,
 validity states, thresholds and all scientific coefficients. Calibration still
 requires valid eligible probe responses. A fresh complete run and independently
@@ -596,18 +532,6 @@ recomputed dropout diagnostics are required; this failed exposure is not
 promoted into successful correction evidence.
 
 ## Native Classic normal correction accepted
-
-Fresh `heart-native-classic-correction-prepared-v5` binds the accepted inverse,
-operational background/reference/fixed mask, original native sparse E and
-unchanged flux thresholds. All 528 artifact seals pass. Descriptor SHA256:
-`dbc593bd690bdf3d4da8c1f19ddf160b40a911a3fcb07eb2ab7373c1cfe5fc71`.
-The root-owned `native-classic-correction-active-v5-evidence` run exits zero.
-Both 256-frame batches, public stop/reset/start, zero restoration, public
-shutdown and both actual CUDA ADC/live-truth/zero-command replays pass. ADC,
-commands and truth reproduce exactly after the new native generation. All
-seven recorded supervisor, owner and native-generation PIDs are absent, and
-the runtime instance is removed. Lifecycle SHA256:
-`334d893155e4442b4e638ea13efb1735c59b1b8812e95f4b840c88367a32fe39`.
 
 Each batch retains 256 raw WFS frames, 256 gradient records, 256 VDM records and
 258 DM records, including startup and restoration zero. The residual/zero
@@ -637,13 +561,6 @@ Earlier failed Classic reports
 remain failed and unchanged.
 
 ## Completed selected gates and qualification limits
-
-The five selected finite simulation steps have actual retained evidence:
-illumination/probe characterization, repeated matched matrices and method cost,
-held-out method selection, coordinate/inverse composition and deployed
-correction, and unchanged selected HEART plus available accelerator simulation.
-The [plan table](CALIBRATION_COMPLETION_PLAN.md#five-steps-and-existing-evidence)
-and independent review specify the qualified cohorts and partial spatial spans.
 
 The generic PipeWireAO loan-exhaustion timeout CCR-006 has a separate
 [qualification of the released packages](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/PREPARED_EXCHANGE_DELIVERY.md). Frozen scientific

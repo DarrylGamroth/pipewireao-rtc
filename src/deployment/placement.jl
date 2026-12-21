@@ -6,7 +6,7 @@ import Clocks
 
 public pin_loop!
 
-export PlacementError, cpu_set, credentials, snapshot, inherited_cpus, pin_supervisor
+export PlacementError, cpu_set, credentials, snapshot, inherited_cpus
 
 struct PlacementError <: Exception
     message::String
@@ -59,30 +59,6 @@ end
 Return the set of Linux CPUs allowed by the current process's inherited affinity.
 """
 inherited_cpus() = Set(cpus_from_list(proc_field("/proc/self/status", "Cpus_allowed_list")))
-
-"""
-    pin_supervisor(cpu)
-
-Pin the supervisor's threads to the housekeeping CPU and verify their affinity.
-"""
-function pin_supervisor(cpu::Integer)
-    cpu >= 2 || fail("supervisor housekeeping CPU must exclude CPUs 0 and 1")
-    process = string(getpid())
-    result = Common.run_checked(["taskset", "-apc", string(cpu), process]; timeout = 3)
-    result.returncode == 0 ||
-        fail("cannot pin all supervisor threads on housekeeping CPU $cpu: $(result.stderr)")
-    task = "/proc/self/task"
-    before = sort!(parse.(Int, readdir(task)))
-    for tid in before
-        observed = cpus_from_list(proc_field("$task/$tid/status", "Cpus_allowed_list"))
-        observed == [cpu] || fail(
-            "supervisor thread $tid affinity $observed differs from housekeeping CPU $cpu",
-        )
-    end
-    before == sort!(parse.(Int, readdir(task))) ||
-        fail("supervisor thread set changed during placement verification")
-    Dict("pid" => getpid(), "threads" => before, "cpus" => [cpu])
-end
 
 function placement_deadline(clock::Clocks.AbstractNanoClock, timeout::Real)
     isfinite(timeout) && timeout > 0 ||

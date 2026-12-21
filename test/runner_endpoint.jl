@@ -453,9 +453,7 @@ function run_native_runner_endpoint(
     )
     # Native admission uses the runner's existing private-runtime guard.
     chmod(dirname(socket), 0o700)
-    evidence_root = get(
-        ENV, "NATIVE_RUNNER_EVIDENCE", "/home/dgamroth/.cache/rtc-live-controls-20261005"
-    )
+    evidence_root = get(ENV, "NATIVE_RUNNER_EVIDENCE", joinpath(tempdir(), "rtc-live-controls"))
     evidence = mkpath(joinpath(evidence_root, "native-runner-endpoint-$(time_ns())"))
     write(joinpath(evidence, "binary.sha256"), "$binary_sha256  $binary\n")
     config_path = joinpath(directory, "runner.conf")

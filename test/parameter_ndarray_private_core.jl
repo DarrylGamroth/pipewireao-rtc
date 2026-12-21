@@ -98,7 +98,7 @@ end
             end
             origin, output = selected[]
             declaration = joinpath(directory, "parameter-source.json")
-            RTC.Common.write_json(declaration, Dict("version" => 1, "sources" => [Dict(
+            RTC.Common.write_json(declaration, Dict("version" => 2, "sources" => [Dict(
                 "node_name" => "test-declared-parameter", "graph" => "graph", "inlet" => "reference",
                 "element_type" => "F32_LE", "shape" => [8192], "layout" => "row-major", "schema" => schema,
             )]))

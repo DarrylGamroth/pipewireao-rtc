@@ -1,5 +1,7 @@
 # Independent woofer stroke sensitivity review — 2026-10-26
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/gpi-closed-loop-20261024/stroke-20261026/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Reviewed the private replay driver, resource resolver, case records, summary
 and aggregation code. RTC worktree base: `49548303f08ff144f693d2c81047a831341c0a8d`.
 The reviewer performed no new optical experiment or live action and wrote only
@@ -57,9 +59,3 @@ bound affects achievable correction for this matched scene. It does not
 establish that ±3.4 µm is necessary or optimal: the assessed candidate demands
 remain below that bound. Neither tilt redistribution nor discarded-state
 removal was measured as a mechanism in this experiment.
-
-No production or live limit change follows from this result. The wider bound
-is a HEART-reference sensitivity setting, not measured hardware-stroke
-qualification. This one-seed 8.192 s model replay does not establish global
-stability, nonlinear hardware response, native-session behavior or deadline
-performance. The original integrator and live settings remain unchanged.

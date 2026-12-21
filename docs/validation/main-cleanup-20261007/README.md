@@ -54,7 +54,7 @@ private repository visibility, remote main/master heads and active service
 identity were checked. No scientific implementation changed and no new runtime
 suite or performance experiment was run for this cleanup. Earlier
 [session qualification](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/validation/wireplumber-session-20261007/SESSION_CHECKS.md)
-retains its recorded scope and remaining gates. [Receipt](receipt.json) records
+retains its recorded scope and remaining gates. [Receipt](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/main-cleanup-20261007/receipt.json) records
 exact source heads, removed paths, retained paths and preservation evidence.
 
 ## Follow-up: remaining reference deployments removed
@@ -76,5 +76,5 @@ MainPID or pending jobs. This removes a temporary launch dependency; fresh
 installed sessions continue to use their generated exact-instance units.
 The active GUI/HIL service remains running on PID 1632744 from its separate
 cache-owned legacy package. It has not yet been transitioned to WirePlumber.
-See [the follow-up receipt](final-config-cleanup.json). `/opt/pipewireao`
+See [the follow-up receipt](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/main-cleanup-20261007/final-config-cleanup.json). `/opt/pipewireao`
 remains unchanged and does not yet contain WirePlumberAO.

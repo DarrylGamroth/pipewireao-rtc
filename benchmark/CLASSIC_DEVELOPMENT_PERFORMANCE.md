@@ -1,5 +1,7 @@
 # REVOLT Classic development callback performance
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/CLASSIC_DEVELOPMENT_PERFORMANCE.md) preserves the full context and the original scope of each measurement.
+
 Tool provenance: the Python scripts and retired Julia launcher referenced here
 were removed from the current checkout on 2026-10-08. Commands describe the
 [recorded source revision](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6b893b7e98e474580f53ff913751963b62f8db2a/benchmark/CLASSIC_DEVELOPMENT_PERFORMANCE.md);
@@ -34,7 +36,7 @@ on logical CPU 14 of the Ryzen 7 6800H. The CPU 14/15 physical-core pair
 had no observed CPU-saturating competing task; other cores carried background
 load. The host used its `powersave` governor and no real-time priority.
 Per-frame distributions and the environment manifest are in
-[`data/classic-20260929`](data/classic-20260929/manifest.json).
+[`data/classic-20260929`](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/classic-20260929/manifest.json).
 
 | Metric | Nine-node FGN graph | Direct Calculon replay |
 | --- | ---: | ---: |
@@ -90,7 +92,7 @@ measure warmup wall and process-CPU time around their warmup loops, separately
 from the steady-state callback samples. The new source revisions are PipeWire
 `1045d32`, plugins `e4c2319`, and Calculon `f2ca4ac`. The complete second
 manifest and ten raw distributions are in
-[`data/classic-warmup-20260929`](data/classic-warmup-20260929/manifest.json).
+[`data/classic-warmup-20260929`](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/benchmark/data/classic-warmup-20260929/manifest.json).
 
 | Median across five runs | Nine-node FGN graph | Direct Calculon replay |
 | --- | ---: | ---: |
@@ -120,18 +122,6 @@ tracked source was clean. The qualification script is at
 `calculon-algorithms/scripts/qualify_fgn_revolt_classic.py` in the sibling
 repository. From that repository, with the sibling checkouts at the revisions
 above:
-
-```sh
-python3 scripts/qualify_fgn_revolt_classic.py \
-  --artifact-root /home/dgamroth/workspaces/codex/heart/revolt-rtc \
-  --fgn-root /home/dgamroth/workspaces/codex/pipewire/pipewire \
-  --fgn-build /home/dgamroth/workspaces/codex/pipewire/pipewire/build \
-  --pipewire-pkgconfig-build /home/dgamroth/workspaces/codex/pipewire/pipewire/build \
-  --plugins-root /home/dgamroth/workspaces/codex/pipewire/plugins \
-  --profile /home/dgamroth/workspaces/codex/pipewire/plugins/profiles/revolt-classic.toml \
-  --output /tmp/classic-development-performance \
-  --samples 5000 --warmup 2000 --repetitions 5 --cpu 14
-```
 
 The source artifact path, selected host ABI (7), resolved graph, and fixture
 files must be present. The script validates the source profile before

@@ -4,6 +4,7 @@ import PipeWireAORTC
 import PipeWireAORTC.InstrumentCalibration: calibration_endpoint, calibration_port
 import FilterGraphPipeWire
 import FilterGraphs
+import AdaptiveOpticsCalibration as AOC
 import AdaptiveOpticsSim
 import AdaptiveOpticsSimPipeWireHIL
 import Clocks

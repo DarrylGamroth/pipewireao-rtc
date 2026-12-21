@@ -48,6 +48,11 @@ end
     @test isempty(writes(t, "correction:closed"))
     @test length(writes(t, "pipewireao-recovery:request-token")) == 1
     @test isempty(writes(t, "pipewireao-recovery:release-token"))
+    @test_throws ArgumentError CR.resume!(
+        operation; controllers = ("other",), deadline = Int64(2_000_000_000)
+    )
+    @test CR.state(operation.coordinator) === :Holding
+    @test isempty(writes(t, "pipewireao-recovery:release-token"))
     @test CR.resume!(operation; deadline = Int64(2_000_000_000)) === operation
     @test CR.state(operation.coordinator) === :Closed
     @test length(writes(t, "pipewireao-recovery:release-token")) == 1
@@ -86,6 +91,26 @@ end
         @test length(writes(t, "pipewireao-recovery:request-token")) == 1
         @test isempty(writes(t, "correction:closed"))
         @test isempty(writes(t, "pipewireao-recovery:release-token"))
+    end
+end
+
+@testset "A different open generation cannot authorize a single-controller close" begin
+    for when in (:held, :releasing)
+        transport = ScriptedTransport()
+        deadline = Int64(2_000_000_000)
+        operation = CR.protective_open!(transport, "science"; deadline)
+        if when === :held
+            # A second writer has already adopted an open command.
+            transport.requested += 1
+            transport.active = transport.requested
+        else
+            transport.mode = :foreign_open_on_release
+        end
+        @test_throws CR.RecoveryError CR.resume!(operation; deadline)
+        @test CR.state(operation.coordinator) === :Unverified
+        @test isempty(writes(transport, "correction:closed"))
+        @test length(writes(transport, "pipewireao-recovery:release-token")) ==
+            (when === :held ? 0 : 1)
     end
 end
 
@@ -165,6 +190,18 @@ end
     @test length(writes(transport, "pipewireao-recovery:request-token")) == 1
 end
 
+@testset "A refused recovery close never falls back to an unconditional write" begin
+    transport = ScriptedTransport(; mode = :refuse_close)
+    deadline = Int64(2_000_000_000)
+    operation = CR.protective_open!(transport, "science"; deadline)
+    @test_throws CR.RecoveryError CR.resume!(operation; deadline)
+    @test CR.state(operation.coordinator) === :Unverified
+    @test_throws ArgumentError CR.resume!(operation; deadline)
+    @test !transport.closed
+    @test length(writes(transport, "correction:closed")) == 1
+    @test length(writes(transport, "pipewireao-recovery:release-token")) == 1
+end
+
 @testset "First protective mutation inhibits a competing close before adoption" begin
     t = ScriptedTransport(; mode = :competing_close)
     operation = try
@@ -198,16 +235,16 @@ end
     @test snapshot isa CR.AbstractLoopObservation
     @test CR.controller_scope(snapshot) isa CR.SingleController
     @test snapshot.readbacks isa CR.ControllerReadback{Nothing}
-    @test CR.controller_names(snapshot) == snapshot.controller == "correction"
+    @test CR.controller_names(snapshot) == "correction"
     @test CR.owner_instance(snapshot) == snapshot.owner_instance == 501
     @test CR.observation_serial(snapshot) == snapshot.serial == 1
     @test CR.operation_token(snapshot) == UInt64(snapshot.request_token) == 7
-    @test CR.requested_generation(snapshot) == snapshot.loop_requested == 3
-    @test CR.active_generation(snapshot) == snapshot.loop_active == 3
+    @test CR.requested_generation(snapshot) == 3
+    @test CR.active_generation(snapshot) == 3
     @test snapshot.requested_generation == snapshot.active_generation == 8
-    @test CR.closed(snapshot) === snapshot.closed === true
-    @test snapshot.loop_state === :Closed
-    @test snapshot.controller_readiness === nothing
+    @test CR.closed(snapshot) === true
+    @test CR.controller_states(snapshot) === :Closed
+    @test CR.controller_readiness(snapshot) === nothing
     @test CR.generations_match(snapshot) &&
         CR.all_closed(snapshot) &&
         !CR.all_open(snapshot)
@@ -249,7 +286,7 @@ end
             properties, "pipewireao.correction-control.correction:closed." * suffix
         )
     end
-    @test native_readback(properties).controller == legacy_name
+    @test CR.controller_names(native_readback(properties)) == legacy_name
 
     properties = owner_properties(ScriptedTransport())
     properties[p*"controller"] = scalar("")

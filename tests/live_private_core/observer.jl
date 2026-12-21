@@ -51,7 +51,7 @@ try
                     layout = NdArray.ROW_MAJOR,
                     rate = SPA.Fraction(rate, 1),
                 );
-                schema = "org.calculon.ao.docrime-excitation/1",
+                schema = "pipewireao/docrime-excitation-f32/1",
             )
             connect!(
                 stream,

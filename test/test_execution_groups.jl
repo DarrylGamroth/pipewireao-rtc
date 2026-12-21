@@ -65,6 +65,12 @@ end
     document = execution_group_document()
     @test D.validate_execution_groups(document) === nothing
     @test length(document["links"]) == 36 && length(document["execution-groups"]) == 3
+    held = deepcopy(document)
+    push!(held["graphs"], Dict("node.name" => "hold", "factory" => "api.ndarray.latest-hold"))
+    push!(held["execution-groups"][1]["nodes"], "hold")
+    group = first(D.execution_groups(held))
+    @test group.members == ["gpi2-jfg-frame-graph", "hold"]
+    @test group.processing == ["gpi2-jfg-frame-graph"]
     @test D.validate_execution_groups(Dict("graphs" => [], "links" => [])) === nothing
     invalid = deepcopy(document)
     resize!(invalid["execution-groups"], 1)
@@ -120,4 +126,15 @@ end
     deleteat!(external["execution-groups"], 2)
     external["links"][32]["passive"] = false
     @test D.validate_execution_groups(external) === nothing
+end
+
+@testset "Only omitted ownership defaults to the runner" begin
+    node = Dict{String,Any}("node.name" => "graph")
+    document = Dict(
+        "graphs" => [node],
+        "execution-groups" => [Dict("name" => "science", "nodes" => ["graph"])],
+    )
+    @test D.validate_execution_groups(document) === nothing
+    node["ownership"] = nothing
+    @test_throws D.DeploymentError D.validate_execution_groups(document)
 end

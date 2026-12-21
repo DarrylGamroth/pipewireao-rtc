@@ -1,10 +1,12 @@
 # Released CPU graph owners
 
-This environment runs the RTC with FilterGraphAlgorithms 0.13.13,
-FilterGraphs 0.11.8, FilterGraphPipeWire 0.5.22, and the PipeWireAO 4.0.13
+This environment runs the RTC with FilterGraphAlgorithms 0.14.0,
+FilterGraphs 0.12.0, FilterGraphPipeWire 0.6.0, and the PipeWireAO 4.0.13
 SDK. It uses this checkout for the RTC. The [CPU science environment](../science/README.md)
-uses the same graph releases with AdaptiveOpticsSim 0.4.2. The graph-owner
-selector uses the SDK from its own manifest for native configuration parsing.
+keeps the preceding graph releases because AdaptiveOpticsSim 0.4.6 requires
+FilterGraphAlgorithms 0.13 and FilterGraphs 0.11 in that environment.
+Both run the camera priming tests. The graph-owner selector uses the SDK
+from its own manifest for native configuration parsing.
 
 From the repository root, add the General and
 [DarrylGamroth registries](https://github.com/DarrylGamroth/PackageRegistry),

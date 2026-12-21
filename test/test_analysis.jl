@@ -113,7 +113,7 @@ end
             "placement" => Dict("core" => Dict("cpus" => [2, 3])),
             "node-owners" => Dict("science" => "core"),
             "artifacts" =>
-                Dict("analysis.conf" => D.digest(path), "analysis.jfg" => D.digest(graph)),
+                Dict("analysis.conf" => nothing, "analysis.jfg" => nothing),
         )
         client = joinpath(root, "client-analysis.conf")
         write(client, "{}")
@@ -141,8 +141,8 @@ end
         spec["session"] = "session.conf"
         spec["client"] = Dict("analysis" => "client-analysis.conf")
         spec["core"] = "core.conf"
-        spec["artifacts"]["client-analysis.conf"] = D.digest(client)
-        spec["artifacts"]["core.conf"] = D.digest(core)
+        spec["artifacts"]["client-analysis.conf"] = nothing
+        spec["artifacts"]["core.conf"] = nothing
         deployment = joinpath(root, "deployment.conf")
         @test A.validate_deployment(spec, deployment, root) === nothing
         # Optional calibrated prefixes retain the ordinary sealed FITS authority.
@@ -164,9 +164,9 @@ end
         save(merge(original, Dict("fits-bindings" => "parameters.conf")))
         @test A.configuration(path, root).fits_bindings == realpath(bindings)
         @test_throws D.DeploymentError A.validate_deployment(spec, deployment, root)
-        spec["artifacts"]["parameters.conf"] = D.digest(bindings)
+        spec["artifacts"]["parameters.conf"] = nothing
         @test_throws D.DeploymentError A.validate_deployment(spec, deployment, root)
-        spec["artifacts"]["background.fits"] = D.digest(fits)
+        spec["artifacts"]["background.fits"] = nothing
         @test A.validate_deployment(spec, deployment, root) === nothing
         mktemp() do outside, io
             C.write_json(
@@ -183,7 +183,7 @@ end
         end
         second_path = joinpath(root, "analysis-other.conf")
         C.write_json(second_path, second)
-        spec["artifacts"]["analysis-other.conf"] = D.digest(second_path)
+        spec["artifacts"]["analysis-other.conf"] = nothing
         other = merge(entry, Dict("name" => "other", "config" => "analysis-other.conf"))
         @test_throws D.DeploymentError A.validate_deployment(
             merge(spec, Dict("analysis" => [entry, other])), deployment, root

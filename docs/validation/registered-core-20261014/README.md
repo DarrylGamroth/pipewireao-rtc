@@ -88,6 +88,6 @@ message is not presented as a successful registry fetch or a scientific result.
 
 Core registration and the registered 0.1.1 suite are complete at the scope in
 [the receipt](REGISTRATION.md). Scientific owner migration and the small Classic
-application have distinct gates in [the migration contract](../../REGISTERED_RTC_MIGRATION.md).
+application have distinct gates in [the migration contract](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/REGISTERED_RTC_MIGRATION.md).
 These checks do not qualify scientific numerics, resource timing, FGN parity,
 Copper/SPIDERS acquisition, warmup/Quit reliability or physical operation.

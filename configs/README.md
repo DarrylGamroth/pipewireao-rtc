@@ -1,9 +1,8 @@
 # Development configurations
 
-These standard relaxed SPA-JSON configurations support development and
-integration workflows. Some profiles depend on external providers or retired
-runners; their presence does not establish current WirePlumber compatibility or
-runtime qualification.
+These relaxed SPA-JSON fixtures exercise development graph and session
+layouts. Some require external providers or a previous runner. They carry
+no runtime qualification.
 
-For the current sealed-package launch workflow, see the
-[repository quickstart](../README.md#launch-a-sealed-session-package).
+Use [instrument definitions](../README.md#deploy-an-instrument-from-its-definitions)
+to deploy the current RTC.

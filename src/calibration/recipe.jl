@@ -205,10 +205,13 @@ Resolve Shack–Hartmann calibration settings and update the simulation plant ma
 function apply_calibration_settings! end
 
 """
-    prepare_bundle_graph(directory)
+    prepare_bundle_graph(directory; validate=nothing)
 
 Prepare a self-contained graph from its verified calibration bundle. Check each
-FITS parameter against the manifest and the typed graph formats. Graph
+FITS parameter against the manifest and the typed graph formats. For a report
+with a `method`, supply `validate(bundle, document, prepared)` to check the
+instrument contract on these same snapshots. The validator must treat all
+arguments as read-only and return `true` to accept the graph. Graph
 compositions reference declarations outside the bundle manifest. The caller
 owns the returned execution and closes it with `FilterGraphPipeWire.close_execution`.
 """

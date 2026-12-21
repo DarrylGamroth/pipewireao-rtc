@@ -3,6 +3,10 @@
 | Engineering question | Verification record |
 | --- | --- |
 | What can a client inspect inside a controller? | [Session topology and Classic payload size](validation/graph-metadata-20261218.md) |
+| What changed in Julia admission and first preparation? | [CPU comparison, checks and preserved records](validation/julia-rtc-simplification-20261216.md) |
+| How does a coupled controller select and verify its calibration? | [Instrument validation and RTC bundle admission](validation/modal-control-20261214.md#graph-ownership) |
+| How do slope rejection, filtered cleanup and saturation interact? | [Modal calibration and CPU graph checks](validation/modal-control-20261214.md) |
+| Which RTC dependencies and accelerator backends were checked on 14 December? | [Package resolutions, device replay and installation](validation/dependency-refresh-20261214.md) |
 | What does the optical configuration workload precompile? | [Instrument startup and graph preparation](validation/optical-configuration-20261215.md) |
 | How did the installed CUDA graph owners handle sustained replay and missed inputs? | [Worker placement and delivery](validation/cuda-workers-20261215.md) |
 | How does admission distinguish pinning from a whole-core reservation? | [CPU isolation and systemd cleanup](validation/cpu-isolation-20261215.md) |

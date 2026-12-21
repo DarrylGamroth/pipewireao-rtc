@@ -1,5 +1,7 @@
 # Standard calibration: source review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261026-standard-calibration/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Reviewed on 2026-10-26. No blocking source-review finding remains in the reviewed
 implementation. Completion of the fresh acquisition, validation, staging and
 rebuild workflows remains a separate primary validation gate. The maintained
@@ -28,17 +30,6 @@ own changes. The primary agent owns its separate diff inspection, data-contract
 tests and final pipeline validation.
 
 ## Scientific and lifecycle assessment
-
-The Shack–Hartmann procedure preserves the original monorepo calibration's flat
-reference/validity measurement, central completion, positive/negative probe
-order, interleaved slope ordering through `vec(permutedims(slopes))`, AOC
-`ZonalPushPull` construction and TSVD inversion. The metre probe is divided by
-the instrument command conversion before forming the interaction matrix. For
-Classic, 10⁻⁸ m / 10⁻⁶ m per wire unit gives the previous 0.01 wire-unit probe;
-the plant still receives the probe in metres. No extra surface-to-OPD factor,
-gain change or HEART-completion fallback was introduced. The controller and
-physical limit semantics remain unchanged by preserving authored limits in
-Float64 before their existing Float32 runtime conversion.
 
 The pyramid procedure's pupil normalization, pupil-RMS weighting, fitted
 tip/tilt coupling, modal projections and AOC inversion are unchanged. Its

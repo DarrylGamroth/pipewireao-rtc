@@ -1,5 +1,7 @@
 # Ordinary systemd session startup checks
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/systemd-session-startup-20261007/README.md) preserves the full context and the original scope of each measurement.
+
 Executed 2026-10-07–08 on rtc-devel, Julia 1.12.7 and systemd 257.13.
 Baseline `6c16609`; isolated implementation branch/worktree and exact source
 hashes are in [the receipt](receipt.json). No scientific source was changed.
@@ -55,12 +57,6 @@ names. These were harness corrections, not changes to scientific controls.
 
 ## Scope
 
-These are deployment software/integration checks. They do not establish new
-numerical equivalence, zero-allocation, exact frame delivery, deadline or tail
-latency results. Existing broader qualification limits remain. HEART's necessary
-controller-PID stage was preserved and independently source-reviewed; HEART,
-Classic, row-block and physical-device deployment were not rerun here.
-
-Logs: [SDK](sdk-tests.log), [unit probe](unit-probe.log),
+Logs: [SDK](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/systemd-session-startup-20261007/sdk-tests.log), [unit probe](unit-probe.log),
 [working paths](unit-paths.log), [removal recovery](removal-recovery.log),
 [FGN session](fgn-session.log), [JFG session](jfg-session.log).

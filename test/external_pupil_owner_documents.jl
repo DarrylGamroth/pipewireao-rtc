@@ -1,4 +1,6 @@
-Base.include(@__MODULE__, joinpath(@__DIR__, "external_optical_documents.jl"))
+# The graph export fixture also loads the shared optical declarations.
+isdefined(@__MODULE__, :external_optical_documents) ||
+    Base.include(@__MODULE__, joinpath(@__DIR__, "external_optical_documents.jl"))
 
 function external_pupil_owner_documents(directory)
     IC = PipeWireAORTC.InstrumentConfiguration

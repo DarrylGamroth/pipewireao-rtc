@@ -1,0 +1,119 @@
+function Calibration.prepare_bundle_graph(calibration::AbstractString; validate = nothing)
+    return prepare_bundle_graph(CalibrationBundles.read_snapshot(calibration); validate)
+end
+
+function prepare_bundle_graph(
+    verified,
+    document = FilterGraphs._parse_spa_json(verified.graph_text);
+    validate = nothing,
+)
+    bundle = verified.bundle
+    isnothing(validate) &&
+        haskey(bundle.report, "method") &&
+        throw(ArgumentError("calibration method requires an instrument validator"))
+    haskey(document, "filter.composition") && throw(
+        ArgumentError(
+            "calibration bundle requires a self-contained graph; composition files are outside its manifest",
+        ),
+    )
+    graph = FilterGraphs.prepare_graph(document; algorithms = FGA.algorithms())
+    try
+        formats = FilterGraphs.parameter_formats(graph)
+        Set(string.(keys(formats))) == Set(bundle.parameter_names) || throw(
+            ArgumentError("calibration runtime parameter manifest differs from graph")
+        )
+        entries = [
+            Owner.FITSBinding(
+                name,
+                PipeWireAORTC.Artifacts.FITSArtifact(
+                    bundle.artifacts[bundle.parameter_files[string(name)]];
+                    axes = length(format.shape) > 1 ?
+                           Tuple(reverse(eachindex(format.shape))) : nothing,
+                ),
+            ) for (name, format) in pairs(formats)
+        ]
+        prepared = Owner.prepare_artifacts(entries, formats)
+        manifest = bundle.report["artifact_sha256"]
+        for (port, artifact) in prepared
+            name = bundle.parameter_files[string(port)]
+            artifact.provenance["original_sha256"] == manifest[name] ||
+                throw(ArgumentError("calibration artifact hash mismatch: $name"))
+        end
+        if !isnothing(validate)
+            validate(bundle, document, prepared) === true ||
+                throw(ArgumentError("instrument rejected the calibration bundle"))
+        end
+        isempty(prepared) || FilterGraphs.replace_parameters!(
+            graph, (port => artifact.data for (port, artifact) in prepared)...
+        )
+        return graph
+    catch
+        FilterGraphPipeWire.close_execution(graph)
+        rethrow()
+    end
+end
+
+function PipeWireAORTC.InstrumentExport.bundle_graph_export(
+    application, destination, template, declaration, dimensions, prefix, validate_bundle
+)
+    D = PipeWireAORTC.DeploymentConfiguration
+    E = PipeWireAORTC.InstrumentExport
+    fields = (
+        "policy",
+        "result",
+        "result_sha256",
+        "bindings",
+        "source_prescription_identity",
+        "source_graph_sha256",
+    )
+    IC.fields(declaration, fields, fields, "calibration-bundle")
+    template_fields = ("node.name", "graph.rate")
+    IC.fields(template, template_fields, template_fields, "calibration graph template")
+    IC._declaration_text(template["node.name"], "calibration graph name")
+    result = D.relative_asset(application, declaration["result"])
+    basename(result) == "result.yaml" ||
+        throw(ArgumentError("expected calibration result.yaml"))
+    root = dirname(result)
+    path = D.relative_asset(application, declaration["bindings"])
+    E.outside(relpath(destination, root)) && E.outside(relpath(path, root)) ||
+        throw(ArgumentError("calibration export would overwrite calibration inputs"))
+    isempty(Owner.bindings(path, D.decode(path, prefix))) ||
+        throw(ArgumentError("calibration export requires empty binding slots"))
+    verified = CalibrationBundles.read_snapshot(root, declaration["result_sha256"])
+    bundle = verified.bundle
+    policy = IC.bounded_yaml(D.relative_asset(application, declaration["policy"]))
+    E.exact_graph_value(bundle.report["recipe"], policy) ||
+        throw(ArgumentError("declared policy differs from the calibration"))
+    for key in ("source_graph_sha256", "source_prescription_identity")
+        declaration[key] == bundle.report[key] ||
+            throw(ArgumentError("calibration differs from declared $key"))
+    end
+    rate = PipeWireAORTC.SessionLaunch.graph_rate(template["graph.rate"])
+    function validate(bundle, document, prepared)
+        return validate_bundle(bundle, document, prepared; dimensions, rate)
+    end
+
+    # Validate the exact graph and typed FITS snapshots before publishing either file.
+    document = FilterGraphs._parse_spa_json(verified.graph_text)
+    graph = prepare_bundle_graph(verified, document; validate)
+    try
+        formats = FilterGraphs.parameter_formats(graph)
+        entries = map(bundle.parameter_names) do name
+            shape = getproperty(formats, Symbol(name)).shape
+            file = bundle.artifacts[bundle.parameter_files[name]]
+            return Dict(
+                "port" => name,
+                "path" => relpath(file, dirname(path)),
+                "sha256" => bundle.report["artifact_sha256"][bundle.parameter_files[name]],
+                "axes" => reverse(collect(eachindex(shape))),
+            )
+        end
+        return (;
+            path,
+            graph = merge(template, document),
+            bindings = Dict("parameters" => entries),
+        )
+    finally
+        FilterGraphPipeWire.close_execution(graph)
+    end
+end

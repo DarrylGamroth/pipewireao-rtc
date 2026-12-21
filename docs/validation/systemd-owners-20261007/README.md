@@ -1,9 +1,11 @@
 # Separate systemd owner services: evidence
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/systemd-owners-20261007/README.md) preserves the full context and the original scope of each measurement.
+
 Status: **selected installed parity gates passed**, 2026-10-07. Scientific
 scope is Copper complete-frame CPU FGN/JFG with CUDA AOS, non-actuating.
 Implementation is `c088103`, based on clean `dde0bf4` in
-`work/systemd-owners-20261007`. See the [design](../../SYSTEMD_OWNER_DESIGN.md),
+`work/systemd-owners-20261007`. See the [design](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/SYSTEMD_OWNER_DESIGN.md),
 [independent review](REVIEW.md) and [sealed evidence](evidence.json).
 
 ## Ownership and changes
@@ -64,16 +66,6 @@ accepted identities. Both installed `deploy.jl` and `systemd_owners.jl` match
 committed source bytes. Full descriptors, provenance, SDK file hashes, per-case
 receipts and journals are archived; bulk frame/command binaries are omitted.
 Baseline prefix hashes are sealed in `evidence.json`.
-
-The required WirePlumber POD-filter capacity fix remains isolated at `4c2648fa`;
-its library is frozen in these packages. No upstream repository is pushed.
-User manager is systemd 257.13, with RT-priority/memlock limits 95/4 GiB.
-`CPUAffinity` and actual per-thread placement are checked; this host does not
-provide an enforced delegated cpuset via `AllowedCPUs`. Whole-process FIFO is
-not enabled. Qualification allows 900 seconds for cold startup; generated units
-retain their 600-second default. No startup-time performance claim follows.
-Existing GUI service `pipewireao-gui-hil-demo-hIo0tX.service` remained active at
-MainPID 1632744; desktop and HEART processes were untouched.
 
 Initial receipts predate the additive final-unit and retention assertions.
 Their `coordinator_sha256` field hashes the on-disk qualification script at case

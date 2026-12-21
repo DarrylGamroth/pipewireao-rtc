@@ -1,5 +1,7 @@
 # Remaining RTC calibration and simulation export scope
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261112-remaining-rtc-scope/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Reviewed RTC `1e1b114`, instrument tools `355c139`, and
 AdaptiveOpticsSimPipeWireHIL `f066db6`. This is a source and caller review.
 The dispositions below are proposed. RTC-ARCH-026 keeps RTC responsible for
@@ -45,16 +47,6 @@ using the existing AdaptiveOpticsCalibration TSVD API and RTC's bundle reader.
 Compare retained rank, projector and reconstruction residuals, parent hashes,
 and typed parameter readback. Compare subspaces when equivalent singular
 vectors differ in sign.
-
-The public [historical completion reader](../../../src/calibration/instrument.jl)
-`heart_completion` has callers in the inspected instrument calibration tests.
-Move it with the historical comparison or retire it after confirming external
-callers. Preserve archived inputs and their checks. The 149-line
-[modal completion](../../../ext/modal_completion.jl) serves the modal campaign
-and `tools/prepare-spiders.jl`. Move its recipe and geometry adapter with those
-callers. Consider moving the array-only operation to AdaptiveOpticsCalibration
-after comparing the coordinate, obstruction and actuator-health semantics.
-Keep runtime command allocation and deployment artifact admission in RTC.
 
 ## RTC-SCOPE-03 — Move the standalone simulation bundle writer
 

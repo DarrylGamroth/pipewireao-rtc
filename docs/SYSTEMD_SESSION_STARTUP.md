@@ -9,6 +9,13 @@ Host profiles can require the RTC to verify the reservation at admission.
 
 ## Startup
 
+Use the generated `Type=notify` session unit with `NotifyAccess=main`,
+its activation digest and the cooperative stop hook. Persistent graph
+services also require readiness notification and cooperative shutdown.
+Reinstall the application after regenerating its export. Restart managed
+owners as a cohort. Keep retained service files until their processes and
+cgroups have exited.
+
 Installation validates the deployment, topology, Julia environment and selected
 executable. It writes `systemd/session-activation.json` and binds its SHA-256
 digest into the generated session unit. The document records the installed
@@ -23,14 +30,16 @@ result in a fresh Julia process using `--compiled-modules=strict`. This
 check runs offline, before the operator selects the service. It starts no
 graph, exercises no simulated input and requires no custom sysimage.
 
-The RTC, its service stop and cleanup commands, and the operator launcher in a
-new fixed installation use strict cache loading.
+A fixed installation uses one launcher with strict cache loading for the
+operator and service hooks. A site-managed service pins its cleanup hook
+to the Julia project selected for that invocation. Changing the site release
+affects subsequent starts.
 If Julia cannot use the required images, the command exits and Julia reports
 which package it could not load. Install a fresh copy under the deployment's
 Julia environment before selecting it. Keep the sources and native artifacts
 from the pinned Manifest available. Static profile settings for
 `JULIA_DEPOT_PATH`, `JULIA_LOAD_PATH` and `JULIA_CPU_TARGET` are checked
-during installation. New strict-cache units default to the active project and
+during installation. Fixed installations default to the active project and
 Julia standard libraries (`JULIA_LOAD_PATH=@:@stdlib`), matching the cache
 verification process. Direct profile settings can override this value. Supply
 manager-level depot and CPU target settings to the installer too.
@@ -75,9 +84,7 @@ connection. The launch receipt goes in the unit's stable runtime directory.
 
 For a managed source, MediaSession starts the private core, confirms its
 socket and retains its identity. It starts the remaining held owners through
-one systemd target. HEART profiles require the actual HEART owner PID in the
-source command, so MediaSession starts and retains that owner first. The
-target preserves independently supervised services. A mixed deployment may
+one systemd target. The target preserves independently supervised services. A mixed deployment may
 attach to an independent provider and still start an invocation-owned
 controller cohort. With a managed cohort, the RTC applies declared
 session-only environment settings after starting the owners and re-executes
@@ -140,6 +147,12 @@ the ports it actually exposes. Julia compositions require a composition-capable
 owner.
 
 ## Keep controller graph services running across an RTC restart
+
+This procedure requires an independent core. For session-controlled graphs,
+configure the [independent core access module](../runtime/README.md#independent-core-permissions)
+before starting the core. Pin the exact session unit and restart that same
+unit on subsequent activations. Sessions without managed graphs need no
+additional access module.
 
 Set the three [independent core and source bindings](HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source) in the installer environment
 and pass `--persistent-graph-owners` when installing the RTC. The installer
@@ -325,10 +338,38 @@ invalid slopes.
 
 ## Timing a Julia controller startup
 
+Use the generated owner command when measuring installed startup. Export
+stages a workload for each recognized Julia graph owner. For supported
+complete-frame CPU graphs the installer builds the workload's package image
+and the [launcher](../src/deployment/graph_startup.jl) loads it before
+`GraphOwner.main`. A direct call to `GraphOwner.main` bypasses this image
+even with a cached RTC package.
+
+Julia checks dependency build IDs when reading compiled images. On installation
+the owner keeps the dependency images Julia used in its own graph depot.
+The shared depot can then evict those images. Package compatibility still
+comes from the Project and the selected environment. Operators need no
+particular precompiled build of a science package. Package sources and
+artifacts must remain available.
+
+A missing or incompatible graph image allows source loading and can add
+compilation time to startup. This fallback neither runs the offline workload
+nor replaces installation qualification. Regenerate and reinstall after
+changing the graph or its environment. Keep qualification checks enabled.
+
+MediaSession starts `ConnectOwners` after discovering the bootstrap Nodes.
+For each owner it waits for Prepared and controller admission, sends Connect
+and waits for the matching Connected reply. These waits overlap. Inspect the
+last owner to become ready before investigating Link negotiation, which
+runs later. See the [mixed CPU measurements](validation/julia-rtc-simplification-20261216.md#graph-owner-startup).
+
 Set `PIPEWIREAORTC_GRAPH_STARTUP_TIMING=1` in the session service environment
 for the activation being measured. The launcher passes it to each Julia
-graph owner. Read that owner's systemd journal for the invocation. Each record
-names the graph, so controllers on the same instrument can be timed separately.
+graph owner. Read that owner's systemd journal for the invocation. Look for
+`Graph startup cache` followed by the owner role and the selected `.ji` path
+or `source fallback`. Check each role separately. A file on disk alone
+cannot tell you whether Julia accepted it. Subsequent phase records name
+the graph.
 
 | Journal phase | Work measured |
 | --- | --- |
@@ -350,7 +391,7 @@ applied correction separately. The timing hooks run during owner startup.
 
 ## Cleanup
 
-On a newly installed unit, `systemctl --user stop` writes the invocation's
+`systemctl --user stop` writes the invocation's
 stop request in its private runtime directory. MediaSession reads the request
 on its control task and submits it to the same HSM that handles operator
 native Quit. The HSM coordinates source hold and outstanding command adoption,
@@ -380,21 +421,7 @@ An interrupted activation, failed shutdown or abrupt exit runs the
 emergency hook. A managed fallback revokes owned ingress before stopping
 consumers, and fences consumer and file cleanup if the ledger is unreadable
 or ownership is uncertain. The direct fallback retires the exact
-invocation's discovery locator. Reinstall the unit to select this handoff.
-Existing installed units use the shutdown hooks from their pinned RTC.
+invocation's discovery locator.
 
-## Implementation and validation
-
-1. Add literal argument/environment unit rendering; retire unused transient
-   coordinator launch and cleanup functions.
-2. Render/install exact invocation fragments, launch core then the owner target,
-   and retain loaded definitions and actual owner identities.
-3. Extend existing cleanup to cancel target and member jobs and remove owned
-   fragments after proven quiescence.
-4. Check unit escaping and discovery, actual systemd argument round trips,
-   selected Copper FGN/JFG startup/native controls/teardown, and obtain an
-   independent review of ordering and uncertainty handling.
-
-These are deployment checks. They do not upgrade previous numerical, timing,
-hardware, Classic, row-block or HEART qualification claims. Validation evidence
-is recorded separately after execution.
+See the [verification index](EVIDENCE_INDEX.md) for tested deployments and
+the limits of the software checks.

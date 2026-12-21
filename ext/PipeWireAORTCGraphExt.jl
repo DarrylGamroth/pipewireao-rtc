@@ -1,18 +1,25 @@
 module PipeWireAORTCGraphExt
 
 import PipeWireAORTC
+import PipeWireAORTC.CalibrationBundles
 import FilterGraphPipeWire
 import FilterGraphs
 import PipeWireAO
 import FilterGraphAlgorithms
 import ThreadPinning
 import Clocks
+using PrecompileTools: @compile_workload
+
+const FGA = FilterGraphAlgorithms
+const IC = PipeWireAORTC.InstrumentConfiguration
+const Calibration = PipeWireAORTC.InstrumentCalibration
 
 const Owner = PipeWireAORTC.GraphOwner
 const Bootstrap = PipeWireAORTC.OwnerBootstrapRuntime
 const Common = PipeWireAORTC.Common
 
 include("analysis.jl")
+include("bundle_graph.jl")
 include("correction_supervision.jl")
 include("correction_priming.jl")
 include("latest_output.jl")
@@ -20,7 +27,6 @@ include("latest_output.jl")
 function PipeWireAORTC.InstrumentConfiguration.controlled_actuators(
     declaration::NamedTuple, selection::AbstractDict, count::Int
 )
-    IC = PipeWireAORTC.InstrumentConfiguration
     E = PipeWireAORTC.InstrumentExport
     D = PipeWireAORTC.DeploymentConfiguration
     prefix = get(ENV, "PIPEWIREAO_PREFIX", "/opt/pipewireao")
@@ -141,6 +147,7 @@ end
 
 function PipeWireAORTC.InstrumentCalibration.controller_graph(application; overrides = Dict())
     entries = Owner.bindings(joinpath(application, "rtc", "parameters.conf"))
+    Owner.check_overrides(entries, overrides)
     return FilterGraphPipeWire.prepare_service_graph(
         joinpath(application, "rtc", "graph.conf");
         initial_parameters = formats -> [
@@ -195,9 +202,6 @@ function Owner.run_owner(options, runtime, entries)
     options.check && throw(ArgumentError("native graph owner cannot run --check"))
     options.session_run_control ||
         throw(ArgumentError("native graph owner requires --session-run-control"))
-    raw_ports = Set(parameter.port for parameter in options.parameters)
-    any(entry -> entry.port in raw_ports, entries) &&
-        throw(ArgumentError("FITS parameter overlaps a legacy raw startup parameter"))
     declarations = FilterGraphPipeWire.algorithm_declarations(;
         packages = options.packages,
         algorithms = options.algorithms,
@@ -745,5 +749,15 @@ function owner_cancelled(error::PipeWireAO.PipeWireError, runtime::Bootstrap.Run
     return Bootstrap.await_controller_revocation(runtime)
 end
 owner_cancelled(error, runtime) = false
+
+# The offline workload constructs and warms a disconnected node. Compile
+# the live entry point without opening a core or starting owner tasks.
+@compile_workload begin
+    precompile(Owner.main, (Vector{String},))
+    runtime = Bootstrap.default_runtime_type()
+    if isconcretetype(runtime)
+        precompile(run_prepared, (Any, runtime, Any, Union{Nothing,Common.StartupTiming}))
+    end
+end
 
 end

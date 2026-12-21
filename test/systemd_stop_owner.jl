@@ -1,5 +1,4 @@
-# Cold native session stand-in for the ExecStop integration test. No science,
-# hardware, links, or CUDA are loaded; production ordering is owned by MediaSession.
+# Native Quit endpoint for the systemd unit reference test.
 using PipeWireAO, PipeWireAORTC
 const Client = PipeWireAORTC.ControlClient
 const Endpoint = PipeWireAORTC.ControlEndpoint
@@ -17,12 +16,12 @@ Client.encode_failure(::Profile.Profile, header, lifecycle) = Envelope.encode_co
     header, SPA.Struct(Pod(""), Pod("request failed"), Pod(SPA.Id(UInt32(lifecycle))))
 )
 
-function main(root, remote, unit, mode)
+function main(root, remote, unit)
     invocation = ENV["INVOCATION_ID"]
     runtime = joinpath(root, invocation)
     mkpath(runtime)
     uuid = "a5555555-5555-4555-8555-555555555555"
-    event(name) = write(joinpath(root, name), string(time_ns()))
+    event(name) = touch(joinpath(root, name))
     loop = ThreadLoop("test-systemd-stop")
     context = core = endpoint = nothing
     try
@@ -60,7 +59,6 @@ function main(root, remote, unit, mode)
         haskey(ENV, "NOTIFY_SOCKET") && S.notify_ready!()
         event("ready")
         while true
-            mode == "exited" && isfile(joinpath(root, "exit-owner")) && break
             Endpoint.poll!(endpoint)
             ticket = Endpoint.take!(endpoint)
             if ticket !== nothing
@@ -71,45 +69,7 @@ function main(root, remote, unit, mode)
                     ticket.header.operation,
                     Int32(0),
                 )
-                if ticket.header.operation == 3
-                    # A stalled science Status must not prevent the stop hook
-                    # from submitting Quit. This ticket deliberately has no reply.
-                    event("status-request")
-                elseif ticket.header.operation == 1
-                    open(joinpath(root, "quit-submissions"), "a") do io
-                        println(io, ticket.header.token)
-                    end
-                    event("quit-entry")
-                    if mode == "fault"
-                        failed = Envelope.ReplyHeader(
-                            ticket.header.controller,
-                            endpoint.instance,
-                            ticket.header.token,
-                            ticket.header.operation,
-                            Int32(-Base.Libc.ESHUTDOWN),
-                        )
-                        Endpoint.complete!(
-                            endpoint, ticket, Client.encode_failure(Profile.Profile(), failed, Codec.Runner.Fault)
-                        )
-                        continue
-                    end
-                    if mode == "unknown"
-                        close(endpoint)
-                        endpoint = nothing
-                        while true
-                            sleep(0.01)
-                        end
-                    end
-                    # Parent gates the adopted command. ExecStop must keep this
-                    # process and its core alive throughout the in-flight interval.
-                    while !isfile(joinpath(root, "adopt-command"))
-                        Endpoint.check_ticket(endpoint, ticket)
-                        sleep(0.002)
-                    end
-                    event("command-adopted")
-                    event("graph-stopped")
-                    event("links-withdrawn")
-                    event("report-written")
+                if ticket.header.operation == 1
                     Endpoint.retain_controller!(endpoint, ticket)
                     Endpoint.complete!(
                         endpoint,

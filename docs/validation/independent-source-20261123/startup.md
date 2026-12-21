@@ -126,30 +126,4 @@ startup, the measured costs are the first calls in the RTC and helpers and
 their competition for the session leader CPU. The published time-to-Ready
 criterion still requires current process, placement, Link and native status
 evidence after each replacement.
-[Reproducer, process counters, native receipts and journal](startup-attribution.tar.gz)
-
-## HEART reference
-
-Four retained loopback runs used the native HEART executor, a 4 × 4 WFS,
-a two-actuator mirror and ordinary Linux scheduling. From the first timestamp
-inside `hrtRtc`, the successful READY acknowledgement occurred within these
-wall-clock bounds.
-
-| Run | READY request sent | Subsequent LOOP request sent |
-| --- | ---: | ---: |
-| 10 Hz, first | 122.077 ms | 164.023 ms |
-| 10 Hz, second | 121.967 ms | 165.337 ms |
-| 100 Hz, first | 123.908 ms | 168.978 ms |
-| 100 Hz, second | 116.900 ms | 158.695 ms |
-
-The executor logged startup, configuration, matrix loading and the READY
-reply. Its reply line has no timestamp. The harness waits for successful
-acknowledgement and completion before sending LOOP, which gives the upper
-bound. These intervals omit process creation before the first log. WFS
-publication starts later. HEART READY starts configured open-loop processing.
-The systemd CAL2 measurement starts at the service request and its Ready
-precedes the command to start its execution groups. These observations
-establish the scale of the delay but cannot establish a speed ratio for
-matched instruments.
-[Archived HEART runs](https://github.com/DarrylGamroth/AdaptiveOpticsSimPipeWireHIL.jl/tree/fc5bd72f965f786bc12662868337baa2bac8d8da/docs/evidence/heart-timing-20261107)
-· [Sequential HEART test commands](https://github.com/DarrylGamroth/AdaptiveOpticsSimPipeWireHIL.jl/blob/fc5bd72f965f786bc12662868337baa2bac8d8da/test/heart_executor.jl)
+[Reproducer, process counters, native receipts and journal](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/independent-source-20261123/startup-attribution.tar.gz)

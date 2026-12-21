@@ -8,14 +8,7 @@ import ..SessionCodec
 export Profile
 
 const Codec = SessionCodec
-const CAP_NAMES = (
-    "pipewireao.rtc.session.version",
-    "pipewireao.rtc.session.instance",
-    "pipewireao.rtc.session.owner-pid",
-    "pipewireao.rtc.session.lifecycle",
-    "pipewireao.rtc.session.last-token",
-    "pipewireao.rtc.session.controllers",
-)
+const CAP_NAMES = ControlClient.capability_keys("pipewireao.rtc.session")
 
 struct Profile <: ControlClient.AbstractProfile end
 ControlClient.profile_name(::Profile) = Codec.PROFILE

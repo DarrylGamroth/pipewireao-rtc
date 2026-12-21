@@ -82,6 +82,7 @@ end
     persistent, persistent_args = GraphOwner.arguments([argv; "--persistent"])
     @test persistent.persistent
     @test persistent_args == graph
+    @test_throws "forbids --parameter" GraphOwner.arguments([argv; "--parameter"; "gain=raw"])
     @test_throws ArgumentError GraphOwner.arguments([argv; "--persistent=true"])
     @test_throws ArgumentError GraphOwner.arguments([argv; "--persistent"; "--persistent"])
     @test graph ==
@@ -346,6 +347,19 @@ end
         @test only(GraphOwner.bindings(relaxed)).source.axes == (2, 1)
         formats = (; reference = (; element_type = Float32, shape = (3, 2)))
         updates = GraphOwner.prepare_bindings(entries, formats)
+        pinned = PipeWireAORTC.Common.read_json(manifest)
+        reference = only(pinned["parameters"])
+        reference["sha256"] = PipeWireAORTC.Common.sha256_file(path)
+        @test GraphOwner.prepare_bindings(GraphOwner.bindings(manifest, pinned), formats) ==
+            updates
+        reference["sha256"] = repeat("0", 64)
+        @test_throws r"FITS snapshot hash mismatch" GraphOwner.prepare_bindings(
+            GraphOwner.bindings(manifest, pinned), formats
+        )
+        for invalid in ("bad", nothing, true)
+            reference["sha256"] = invalid
+            @test_throws ArgumentError GraphOwner.bindings(manifest, pinned)
+        end
         @test only(updates).first === :reference
         @test only(updates).second == permutedims(values)
         @test only(updates).second isa Matrix{Float32}
@@ -488,8 +502,17 @@ end
         mkpath(source)
         observation = joinpath(package, "observed-calibration")
         calibration = joinpath(package, "calibration")
+        # The installer can reuse a dependency that disappears from the
+        # shared depot before the next service activation.
+        shared = mkdir(joinpath(package, "shared"))
+        write(joinpath(workload, "GraphDependency.jl"), "module GraphDependency end")
+        julia = Base.julia_cmd().exec[1]
+        run(addenv(`$julia --startup-file=no -e "using GraphDependency"`,
+            "JULIA_LOAD_PATH" => workload, "JULIA_DEPOT_PATH" => shared))
+        settings = Dict("JULIA_DEPOT_PATH" => shared)
         write(joinpath(source, "ExportedGraphWarmup.jl"), """
             module ExportedGraphWarmup
+            using GraphDependency
             function qualify(args)
                 args in (["--graph", "controller.conf"],
                          ["--graph", "controller.conf", "--qualify-at-install"]) ||
@@ -498,17 +521,21 @@ end
             end
             end
             """)
-        julia = Base.julia_cmd().exec[1]
-        owner = Dict("role" => "controller", "argv" => [julia, "-e", startup.ENTRY, "--"])
-        push!(owner["argv"], "--graph", "controller.conf")
+        owner = Dict(
+            "role" => "controller",
+            "argv" => [
+                julia, "--startup-file=no", "-e", startup.ENTRY, "--",
+                "--graph", "controller.conf",
+            ],
+        )
         for (revision, flags) in (("first", String[]), ("replacement", ["--qualify-at-install"]))
             append!(owner["argv"], flags)
             write(calibration, revision)
-            startup.precompile!(julia, package, package, [owner])
+            startup.precompile!(julia, package, package, [owner]; settings)
             @test read(observation, String) == revision
         end
         cache = joinpath(startup.cache_depot(workload), "compiled", "v$(VERSION.major).$(VERSION.minor)")
-        image = only(filter(path -> endswith(path, ".ji"), readdir(cache; join = true)))
+        image = joinpath(cache, "ExportedGraphWarmup.ji")
         identity = PipeWireAORTC.SessionLaunch.graph_file_identity(image)
         argv = copy(owner["argv"])
         startup.configure_owner!(argv, package, owner)
@@ -516,10 +543,26 @@ end
         argv[index] = replace(
             argv[index], startup.ENTRY => "Base.root_module(Base.PkgId(\"ExportedGraphWarmup\"))"
         )
-        run(addenv(
-            Cmd(argv), "JULIA_DEPOT_PATH" => join(DEPOT_PATH, ':'), "JULIA_LOAD_PATH" => "@:@stdlib",
-        ))
+        command = addenv(
+            Cmd(argv),
+            "JULIA_DEPOT_PATH" => mkdir(joinpath(package, "runtime")),
+            "JULIA_LOAD_PATH" => "@:@stdlib",
+            "PIPEWIREAORTC_GRAPH_STARTUP_TIMING" => "1",
+        )
+        function startup_report()
+            log = IOBuffer()
+            run(pipeline(command; stderr = log))
+            return String(take!(log))
+        end
+        @test occursin("Graph startup cache controller $image", startup_report())
         @test PipeWireAORTC.SessionLaunch.graph_file_identity(image) == identity
+
+        # The installed cache accelerates startup. A missing dependency image
+        # still allows source loading without running offline qualification.
+        rm(joinpath(cache, "GraphDependency.ji"))
+        write(calibration, "not qualified")
+        @test occursin("Graph startup cache controller source fallback", startup_report())
+        @test read(observation, String) == "replacement"
 
         owner["argv"][end] = "--qualify-at-install=true"
         redirect_stderr(devnull) do

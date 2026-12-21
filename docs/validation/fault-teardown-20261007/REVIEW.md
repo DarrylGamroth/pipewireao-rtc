@@ -1,5 +1,7 @@
 # Independent source fault teardown review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/fault-teardown-20261007/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-10-07. Reviewer: independent Astra agent
 `fault_shutdown_design_review`. Baseline: `5282c93`; production correction:
 `781daf3`; source and evidence hashes: [checks.json](checks.json).
@@ -48,9 +50,3 @@ new live processes, and independently verified:
   All six receipts record complete owned cleanup. Fresh runs confirm normal
   shutdown, native identities different from the failed deployments, held
   controls and reset/resume after optional observer death.
-
-No fault-time pause acknowledgement, source-revocation latency, camera-rate,
-full-trajectory scientific equivalence, link/process ownership transfer,
-general multiple-endpoint AOS or physical actuation was qualified. Existing
-algorithms, calibration artifacts, Rust runner bytes and unchanged HEART were
-preserved.

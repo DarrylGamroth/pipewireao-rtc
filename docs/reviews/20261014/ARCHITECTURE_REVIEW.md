@@ -1,5 +1,7 @@
 # Headless RTC package and application architecture review
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261014/ARCHITECTURE_REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-10-14. Reviewer: independent Astra architecture pass. Status: review complete; findings and design recommendations are **proposed**, pending primary-agent/user adjudication. No production code changed. No tests, Julia sessions, services, or benchmarks were run.
 
 ## Decision summary
@@ -191,7 +193,6 @@ The root RTC module exports no top-level names. The following are submodule expo
 | CalibrationAcquisition | Plan, Timeouts, acquire!, acquire, read_plan, document, Cancelled | Reusable acquisition client; AOC still owns estimates/solvers |
 | CalibrationCLI | run/main and bounded evidence journal | Thin entry point plus separate evidence implementation |
 | Common / RuntimeExport / ScienceExport | JSON/process/file helpers; Parameter and artifact validation/export; resource roots | Internal helpers; replace SDK staging and split artifact/config concerns |
-| REVOLTRTC | Reexports shared module bindings and instrument exporter/campaign/HEART modules | Application migration source; retain legacy exporter/HEART compatibility until replacement verified |
 | FGPW | PipeWireNode; connect!/run!/quit!/close; prepare!, replace_parameters!, prepare_replacement/replace_graph! | Scientific graph transport adapter, separate package or optional extension |
 | AOS HIL | PipeWireHILConfiguration, PreparedPipeWireHIL/Calibration, prepare/exchange/reset, exposure/probe/model-time/provenance/stream APIs | Scientific plant transport adapter, separate package or optional extension |
 
@@ -265,8 +266,6 @@ Source-copy helpers and compatibility aliases should disappear only after caller
 ## Coverage and limits
 
 This was a static architecture review. Deep reads covered the RTC package entry point, Project, source-copy/config/runtime validators, protocol profile surface, session client facade, systemd record boundary, native parameter file path, CLI/install/launch structure, selected tests, REVOLT module/Project/export/environment/template/artifact/catalog code, simulator preparation/bootstrap includes, Classic geometry/graph/HIL presets, FGPW module/types/export surface and graph callback/constructor locations, HIL module/configuration/exchange/calibration preparation and cleanup boundaries, and GUI dependencies/client boundary. Source declarations were inventoried across RTC source; the hotspot scan covered RTC/REVOLT source breadth.
-
-Partial coverage: complete native client/endpoint concurrency, every HIL callback, graph scheduling details, HEART scientific integration and every CLI failure path were not re-proven here. Relevant files were sampled for boundary evidence; the independent control review owns the deeper correctness pass. The simulator owner's dirty source-control integration was read as working source, not treated as a validated release. HIL/JFG dirty changes were inspected for API architecture, not fully reviewed line by line. Classic mathematical outputs, physical geometry validity and calibration quality were not re-audited.
 
 No runtime reflection was used because runtime activity was excluded by this source-only assignment. No builds/tests/service operations were performed. Registry evidence is the local registry snapshot; remote availability and clean-depot resolution were not tested. Assertions about fresh installation, memory-only FGN parameters, extension loading and scientific equivalence are required future validation, not results. No performance conclusion is drawn from file size, types, allocations visible in source or prior reports.
 

@@ -14,9 +14,6 @@ const MIRROR_PROPERTY = "device.mirror.description"
 const D = DeploymentConfiguration
 digest(json::AbstractString) = bytes2hex(SHA.sha256(codeunits(json)))
 scientific_identity(@nospecialize(value)) = "sha256:" * digest(Common.metadata_json(value))
-published_pupil_registration(value) = nothing
-published_pupil_registration(value::AbstractDict) =
-    haskey(value, "rotation_deg") ? value : nothing
 
 function read_object(json)
     document = Common.parse_json(json)
@@ -576,78 +573,6 @@ function mirror_properties(options, name::Symbol)
         throw(ArgumentError("mirror and instrument layouts differ for $name"))
     return Dict(MIRROR_PROPERTY => json)
 end
-
-"Validate the scientific package and one-DM/one-WFS transport before execution."
-function verify_plant(options, plant_module)
-    options.instrument === nothing && return nothing
-    definition = load(options.instrument).document
-    isdefined(plant_module, :instrument_definition) ||
-        throw(ArgumentError("selected plant has no instrument definition API"))
-    scientific = Base.invokelatest(
-        getproperty(plant_module, :instrument_definition), options.plant.settings
-    )
-    definition["scientific_identity"] == scientific_identity(scientific) || throw(
-        ArgumentError("scientific instrument definition differs from the selected RTC")
-    )
-    definition["id"] == scientific.id ||
-        throw(ArgumentError("instrument identity differs from the selected plant"))
-    definition["calibration_identity"] == options.calibration_identity || throw(
-        ArgumentError("instrument calibration identity differs from the selected plant")
-    )
-    mirrors, sensors = definition["deformable_mirrors"], definition["wavefront_sensors"]
-    length(mirrors) == length(sensors) == 1 ||
-        throw(ArgumentError("this AOS boundary requires one DM and one WFS"))
-    dm, wfs = only(values(mirrors)), only(values(sensors))
-    length(dm["layout"]["command_positions"]) == options.command_count ||
-        throw(DimensionMismatch("instrument DM command count differs"))
-    Tuple(wfs["layout"]["detector_shape"]) == options.frame_shape ||
-        throw(DimensionMismatch("instrument WFS detector shape differs"))
-    wfs["layout"]["expected_schema"] == options.frame_schema ||
-        throw(ArgumentError("instrument WFS schema differs"))
-    Float32(dm["command_scale_m"]) == options.command_scale ||
-        throw(ArgumentError("instrument DM command scale differs"))
-    # Compare actual scientific fields as well as the fingerprint: a valid
-    # identity must not authorize independently changed operational geometry.
-    source = Common.parse_json(JSON.json(scientific))
-    for (name, mirror) in mirrors
-        original = source["deformable_mirrors"][name]
-        mirror["layout"] == original["layout"] ||
-            throw(ArgumentError("instrument DM source-grid layout differs"))
-        mirror["shape_control"] == get(original, "shape_control", nothing) ||
-            throw(ArgumentError("instrument DM basis declaration differs"))
-        get(mirror, "pupil_coordinates", nothing) ==
-        get(original, "pupil_coordinates", nothing) ||
-            throw(ArgumentError("instrument pupil coordinates differ"))
-        registration = get(original, "pupil_registration", nothing)
-        published_registration = published_pupil_registration(registration)
-        get(mirror, "pupil_registration", nothing) == published_registration ||
-            throw(ArgumentError("instrument pupil registration differs"))
-        get(mirror, "clear_aperture", nothing) ==
-        get(original, "clear_aperture", nothing) ||
-            throw(ArgumentError("instrument mirror clear aperture differs"))
-        telescope = get(source, "telescope", Dict())
-        pupil = if haskey(original, "pupil")
-            original["pupil"]
-        elseif haskey(telescope, "central_obstruction_ratio")
-            Dict(
-                "outer_radius" => 1.0,
-                "inner_radius" => telescope["central_obstruction_ratio"],
-            )
-        else
-            nothing
-        end
-        get(mirror, "pupil", nothing) == pupil ||
-            throw(ArgumentError("instrument optical pupil differs"))
-    end
-    for (name, sensor) in sensors
-        original = source["wavefront_sensors"][name]["layout"]
-        all(get(sensor["layout"], key, nothing) == value for (key, value) in original) ||
-            throw(ArgumentError("instrument WFS geometry differs"))
-    end
-    mirror_properties(options)
-    return nothing
-end
-
 
 "Verify a configuration-built plant against its sealed RTC publication."
 function verify_declaration(options)

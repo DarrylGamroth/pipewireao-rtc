@@ -10,30 +10,11 @@ identity checks, source hold/release, bounded waits and cleanup requirements in
 RTC-DEV-002/003/004/009/012/013/021/022/030/031. Historical results retain their
 original providers and qualification scope.
 
-### Current implementation selection — 2026-11-04
-
-The user selected Julia `MediaSession` using PipeWireAO.jl directly, removing
-both the Lua policy and libwireplumber dependency. RTC-ARCH-026 remains the
-single application authority. A separately configured WirePlumber process may
-provide site/device policy when a profile declares it; it does not own RTC
-admission, lifecycle or declared application Links. This replacement is under
-implementation and is not ready or qualified. See the
-[migration record](SESSION_POLICY_MIGRATION.md) and
-[current roadmap](roadmap.md#current-work). All dated libwireplumber design,
-implementation and verification details below retain their original selection
-and evidence scope; they do not qualify the Julia implementation.
-
-Upstream WirePlumber may manage separately configured site/device policy. No
-AO-specific device policy is currently defined or qualified. The ordinary Git
-fork is a contribution vehicle for upstream patches. Device policy does not
-decide RTC scientific readiness,
-reset/update sequencing or the lifetime of declared RTC links. A private
-simulated RTC needs no device session manager. Hardware profiles may require
-one for their devices; hardware and access-policy qualification remain deferred.
-
-This boundary separates a device session manager from an application, as in a
-DAW. It does not change PipeWire's graph scheduler or create a scientific
-scheduler in the RTC.
+The Julia `MediaSession` module owns session policy. Independent WirePlumber
+may supply site or device policy. A simulated private session needs no device
+manager. See the [architecture](architecture.md#accepted-workstation-integration-boundary)
+for the ownership boundary and the [roadmap](roadmap.md#current-work) for
+qualification status.
 
 ## Owners and interfaces
 
@@ -56,18 +37,8 @@ flowchart LR
     Systemd -->|process lifetime| Science
 ```
 
-The selected Julia application uses PipeWireAO.jl's public discovery, proxy,
-Link and main-loop interfaces. It does not load libwireplumber, Lua policy or
-desktop/device-policy configuration. The older libwireplumber API selection
-and its identity/configuration constraints are retained in the dated historical
-sections below.
-
-The former Lua-policy migration plan retained one serialized session authority
-and one native public endpoint while moving its code under `runtime/`. That
-provider selection is superseded: the Julia `MediaSession` module now owns the
-serialized policy in the RTC process, and production export does not stage Lua
-or libwireplumber assets. Historical Link/SI API details below describe the
-former implementation only.
+MediaSession uses PipeWireAO.jl's public discovery, proxy, Link and main-loop
+interfaces. It runs under systemd and owns the native session endpoint.
 
 Scientific owners still apply values and report adoption. The RTC coordinates
 operations while preserving request deadlines, correlation and unknown outcomes;
@@ -103,28 +74,6 @@ Independent device/mode-group closure needs an explicit allocation and feedback
 policy; disabling a device after integration would allow hidden state buildup.
 Separate clear/flat operations, bumpless transfer and device fault policies are
 not delivered by the Boolean hold/resume contract.
-
-The inspected HEART core revision `02c85a6490f33b057f1d0410a6c9db1564ae57b0`
-and GPI source revision `973b20af778949e62bd048c219cb872e8bb09d2b` establish:
-
-- `hrtBlock.c` permits READY → RUNNING → CORRECTING → RUNNING. GPI calls
-  `scaoTemplate_main`, which installs the legacy template command handler.
-- In `hrtTemplateCmds.c`, `CORRECT` selects configured WFS/DM/TT masks;
-  `LOOP_HO` and `LOOP_LO` accept subsets and preserve the other WFS path.
-  Closure requires a WFS and at least one DM or TT output. `LOOP_OPEN` sends RUN.
-- CLWC applies pending PDM and TT enables at frame boundaries and gates their
-  output triggers independently. CORRECTING therefore does not inherently mean
-  every device is enabled. There is no prescribed stage → woofer → tweeter
-  sequence, and selected correctors receive vectors rather than sequential
-  actuator enables.
-- CLWC normally clears its VDM integrator on entry to CORRECTING unless
-  `enableNotClearingIntg` is set. Its exit callback is a no-op; this does not
-  establish automatic flattening on opening. TFC has no enter/exit-CORRECTING
-  callbacks, so automatic temporal-filter reset is not demonstrated.
-- The newer `hrtApi_LOOP.yaml` describes richer RUNNING/CONTROLLING/CORRECTING
-  and reset behavior. Its inspected C handler maps both nonzero states to
-  legacy CORRECT and does not read the reset argument. Those documented
-  semantics must not be copied as if fully implemented.
 
 CACAO's [modal filter implementation](https://github.com/cacao-org/cacao/blob/dev/AOloopControl/modalfilter.c)
 separates `loopON` (opening freezes correction), `loopZERO` (explicitly clears
@@ -318,14 +267,37 @@ frames, stale evidence and intervening updates cannot authorize that close from
 cached proof. Successful first close disarms the guard; later ordinary nonzero
 hold/resume keeps its original behavior.
 
-Headless Julia clients retain their exact native connection:
+For the first guarded close, the runner's native `properties_set` request
+(operation 13) carries a third SPA Struct after the graph name and property
+rows. Four Longs identify the owner instance, request token, scientific
+recovery generation and adopted release property generation. One to sixteen
+ordered Structs follow. Each contains a controller name (String) and its
+expected property generation (Long). A partial close includes the entire
+scope, including controllers already closed by this operation.
+
+MediaSession compares these fields against a fresh Props snapshot while
+holding the serialized session ticket. Both requested and active generations
+must match. A stale or missing precondition prevents submission. Only the
+requested Boolean properties reach the graph. An older two-field decoder
+rejects the extended request. The client never retries without the guard.
+[Native graph permissions](#managed-graph-permissions) prevent clients from
+bypassing this check with a direct graph write.
+
+Keep the same native connection and use absolute monotonic deadlines in
+nanoseconds. After the first call reaches Holding, close only on explicit
+operator intent.
 
 ```julia
-recovery = PipeWireAORTC.CorrectionRecovery.protective_open!(connection, graph;
-    deadline=time_ns() / 1e9 + 5)
-# Recovery has reached Holding; it does not close automatically.
-PipeWireAORTC.CorrectionRecovery.resume!(recovery;
-    deadline=time_ns() / 1e9 + 5)
+import Clocks
+
+clock = Clocks.SystemNanoClock()
+recovery = PipeWireAORTC.CorrectionRecovery.protective_open!(
+    connection, graph; deadline = Clocks.time_nanos(clock) + 5_000_000_000
+)
+# On explicit authorization, give resume its own deadline.
+PipeWireAORTC.CorrectionRecovery.resume!(
+    recovery; deadline = Clocks.time_nanos(clock) + 5_000_000_000
+)
 ```
 
 Every phase is bounded and owner/token/generation fenced. Unknown effects are
@@ -378,7 +350,7 @@ The native session remains the only command admission authority. In particular,
 an expected refusal must occur before `operation.effects_issued` and the owner
 `set_param` call. Throwing from the Julia graph setter is not a normal refusal:
 the current native adapter treats a negative setter result as an owner fault.
-Direct writes that bypass the RTC are outside this admission contract.
+PipeWire rejects direct writes to a managed graph before its setter runs.
 
 This diagram shows the existing command path and the added status feedback:
 
@@ -473,6 +445,44 @@ Implementation order and acceptance evidence:
    checks. Generation equality proves plan adoption, not a physical response or
    a transition frame; this increment makes neither claim.
 
+## Managed graph permissions
+
+MediaSession is the sole external writer for runner-owned graphs and for
+external graphs with `run-control = session`. The graph host retains its own
+execution and state. On an RTC-owned core the launcher renders `access.socket`,
+claims the manager connection and unlinks its socket before starting any
+graph or source. PipeWire takes ownership of a close-on-exec duplicate.
+The normal socket remains available for discovery and control clients.
+
+On an independent core the [site access module](../runtime/README.md#independent-core-permissions)
+matches a single connection to the pinned user service's current MainPID.
+MediaSession verifies both the Core declaration and its native Client
+credentials and access label before publishing its endpoint. The daemon
+releases that connection's authority on disconnect. Other clients can
+publish their own Nodes even while the RTC is absent.
+
+On an RTC-owned core new clients wait for MediaSession to grant permissions.
+MediaSession checks the daemon's socket and UID, tracks Client IDs with their
+object serials and sets permissions on individual globals. New objects start
+with no grant. Clients can publish their own Nodes through `client-node` and
+inspect Node, Port, Link and Client information. They have no Link factory.
+This policy applies to every peer on the managed core, including diagnostic
+clients and hosts that share it with application-controlled Nodes.
+Read access alone prevents native parameter enumeration and subscription as
+well as mutation. Execute would also permit destruction through the Registry.
+
+An admitted controller marker with a matching daemon-reported PID gives its
+client read, write and execute access to the session endpoint only. That
+grant ends when the client loses its last admitted marker. Use native Status
+and session commands for live control. The generation checks on recovery
+Close still apply to requests from authorized clients.
+
+This deployment trusts the private runtime directory, the launching account,
+the daemon, the systemd user manager, its unit definitions and graph hosts.
+An independent core without the pinned policy cannot host managed graphs.
+The native permission boundary does not isolate mutually untrusted programs
+running under the same account.
+
 ## Current naming and deployment
 
 | Surface | Meaning and authority |
@@ -493,117 +503,5 @@ the native session endpoint and core/source-first cleanup remain in force. An
 independent device-policy process must not own or reconnect the RTC's declared
 application Links.
 
-## Superseded 2026-10-21 implementation and acceptance plan
-
-The following implementation plan selected libwireplumber and Lua. It is kept
-as historical rationale and is superseded by the Julia/PipeWireAO migration
-above. Current implementation and acceptance gates are in the
-[migration record](SESSION_POLICY_MIGRATION.md) and
-[roadmap current work](roadmap.md#current-work).
-
-1. Move the application modules, Lua policy and tests without rewriting their
-   scientific or lifecycle semantics. Add a small library-based native host;
-   distinguish acknowledged Quit from initialization/Core failure.
-2. Switch configuration, export/staging, registered-package assets, systemd and
-   discovery to the new process. Update callers directly, with no second provider.
-3. Verify native hooks, exact port selection, pending retirement, journal and
-   policy fault behavior. Run Julia configuration/deployment/discovery tests.
-4. On an isolated CPU-only PipeWire core, demonstrate that the headless
-   application owns the observed links, transfers arrays, withdraws the exact
-   cohort, and leaves unrelated objects intact. Verify process/client metadata
-   and the existing native controls. Independently review the final ownership
-   and cleanup boundaries.
-
-The live workstation simulation remains stopped and the GPU remains available
-for other work. CPU software checks do not establish GPU, hardware, sustained
-cadence, tail-latency or all-instrument qualification. Deployment/release is a
-separate action; this increment is developed in the existing isolated
-`codex/wireplumber-reuse` worktrees, preserving prior relevant changes.
-
-## Standard link APIs — 2026-10-21
-
-The application constructs ordinary `WpLink` objects through the upstream Lua
-`Link` constructor and activates their public features. Exact endpoint IDs,
-passive/non-lingering properties and cohort paths use ordinary PipeWire factory
-properties. There is no `link.exact`, selected-port SessionItem context or custom
-library withdrawal method. Deployment loads no SessionItem factories for RTC
-application connections. RTC-ARCH-026 ownership and all scientific/cleanup
-requirements remain unchanged.
-
-Lua's binding does not expose the public C activation-abort/disposal operations.
-A narrow binding in the existing RTC native control module retires an owned
-Link on the application main loop. Lua waits for both activation callbacks and
-native retirement completion, then performs its existing Core sync and exact
-registry-absence proof. A deadline leaves an unknown fault; it never proves
-cleanup or permits automatic readmission. No new public command protocol or
-second connection-policy owner is introduced.
-
-The former custom Link Format getter is also removed. The RTC reads the public
-`pw_link_info` via `wp_pipewire_object_get_native_info`, copies its Format, and
-observes public PipeWire Link info events. Format-only changes remain visible;
-an invalid update cannot be hidden by a later valid update.
-
-The native RTC and libwireplumber build use `libpipewire-ao-0.3` and
-`libspa-ao-0.2`. This is upstream Link/SI API use with PipeWireAO's ABI and formats,
-not a claim that ordinary PipeWire implements NDArray transport. The generic Lua/POD bindings were separately inventoried at this stage and
-are removed in the RTC-owned binding increment below. Genuine
-component-loader, POD-filter-capacity and event-property defects are separate
-from the removed interface extensions.
-
-Acceptance reuses the existing exact endpoint/format/provenance tests, all
-pending-retirement stages, malformed/passive/lifetime checks, the real native
-Status test and the CPU NDArray/coexistence test. API-specific former tests map
-to the corresponding caller invariant or an explicit no-longer-applicable
-surface; they must not disappear without a disposition. The library build must
-lack the removed symbols and match upstream Link/SI sources. Dynamic dependency
-inspection must show PipeWireAO and no regular PipeWire or GPU runtime.
-
-## RTC-owned Lua bindings — 2026-10-21
-
-RTC-ARCH-026 continues to use upstream libwireplumber as its application library.
-Application Lua modules use the existing `GLib.get_monotonic_time` binding for
-absolute deadlines. The redundant downstream Core clock binding is removed.
-
-A small RTC-native `ao-lua` plugin and its local Lua module expose the remaining
-public C operations missing from stock Lua: selected-feature ObjectManager
-construction, POD child/property inspection and copying, and native event
-construction with epoch properties. The plugin is a library binding; it owns no
-application lifecycle, routing decision, frame processing or external command
-protocol. Native event hooks and ordinary Link objects remain upstream.
-
-Discovery constructs a fresh upstream ObjectManager, requests only its declared
-features, adds interests and installs it through the standard interface. It must
-not construct the stock all-feature Lua manager and attempt to remove features
-afterwards. Selective subscriptions protect external scientific owners from
-unrequested property/parameter activation.
-
-POD bindings preserve types and full integer values. Property IDs and flags come
-from bounded traversal of the public SPA Object, rather than libwireplumber's
-private property wrapper. Returned child values have independent ownership;
-iteration preserves duplicates so existing validation can reject them. Metadata
-conversion cannot replace the typed values used for scientific/control checks.
-No global Lua class or constructor is monkeypatched.
-
-The library under test must be upstream source with only build dependency
-selection for `libpipewire-ao-0.3` and `libspa-ao-0.2`. Any genuine upstream bug
-fix is a separate patch and validation cohort. API relocation must not conceal
-failed upstream behavior or weaken identity, Format, cancellation, deadlines,
-source-first fault handling, pending callback accounting or cleanup proof.
-
-## Standard SPA-JSON generation — 2026-10-21
-
-The existing configuration writer emits conventional SPA-JSON objects with
-`key = value`, whitespace-separated array entries and conservative bare simple
-strings. JSON3 supplies quoted-string escaping and scalar serialization; the
-PipeWireAO dependency's standard parser verifies the completed document before
-the destination is created or replaced. Ambiguous primitive-looking strings
-remain quoted. Invalid UTF-8, NUL and representations the native parser cannot
-roundtrip are rejected without changing the destination.
-
-This removes the generated configuration's dependence on the component-loader
-string patch. Upstream JSON syntax remains valid SPA-JSON; the selected relaxed
-spelling avoids the upstream 0.5.18 component loader's quoted-dependency behavior.
-No alternate parser or configuration language is introduced, and artifact/journal
-JSON remains unchanged. The loader source is restored to upstream. The separate
-POD-filter and Lua event-property fixes are preserved independently; the tested
-RTC dependency is the clean upstream library built against PipeWireAO.
+The [former host and bindings](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/HEADLESS_RTC_DESIGN.md#superseded-2026-10-21-implementation-and-acceptance-plan)
+have their own historical acceptance criteria.

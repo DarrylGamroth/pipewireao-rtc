@@ -149,9 +149,11 @@ Midrun control/report processing remains outside the qualified zero-allocation
 guarantee; `lifecycle` mode keeps that failed gate visible.
 
 The historical [finite calibration validation](CALIBRATION_COMPLETION_VALIDATION.md)
-refers to older raw telemetry. Large historical `.tel` files now live in that
-campaign's `historical-telemetry-archive-20261005/` as lossless zstd blobs.
-Its `manifest.json` and `restore.py` reproduce the original relative paths and
-verify contents; restore the required cohort before running its original
-verifiers. Calibration arrays, reports and current sustained recordings were
-not removed.
+refers to older raw telemetry. The local validation data lives under
+`${XDG_DATA_HOME:-$HOME/.local/share}/pipewireao-rtc/validation-data`. The
+`rtc-calibration-completion-20261003/historical-telemetry-archive-20261005/`
+directory contains the lossless zstd blobs, their original manifest and the
+restore utility. Run `restore.py --path RELATIVE_PATH --destination COPY_ROOT`
+to restore and verify the required files into an isolated evidence copy before
+running the historical verifiers. The original receipts record the cache paths
+used by the sealed verification environment.

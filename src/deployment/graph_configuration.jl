@@ -277,28 +277,10 @@ function selected_calibration_graphs(application, configuration)
         throw(ArgumentError("invalid selected optical calibration index"))
     graphs, branches = get(selection, "graphs", nothing), get(index, "branches", nothing)
     validate_selected_graph_branches(graphs, branches)
-    Calibration = getfield(parentmodule(@__MODULE__), :InstrumentCalibration)
     result = Dict{String,Any}()
     for (name, path) in graphs
-        validate_selected_branch_graph(name, path)
-        entry = branches[name]
-        validate_selected_branch_path(entry, name)
-        branch = D.relative_asset(
-            application, relpath(joinpath(directory, name, "result.yaml"), application)
-        )
-        Common.sha256_file(branch) == get(entry, "result_sha256", nothing) ||
-            throw(ArgumentError("calibrated branch result hash differs"))
-        bundle = Calibration.read_bundle(dirname(branch))
-        report = bundle.report
-        get(report, "status", nothing) == "accepted" &&
-        get(report, "built_application_calibration", false) === true &&
-        get(report, "deployable", false) === true &&
-        get(report, "diagnostic", true) === false &&
-        get(get(report, "held_out", Dict()), "accepted", false) === true &&
-        get(report, "calibration_identity", nothing) == identity &&
-        get(report, "branch", nothing) == name || throw(
-            ArgumentError("selected graph requires an accepted matched branch calibration"),
-        )
+        path isa String || throw(ArgumentError("invalid calibrated branch graph"))
+        bundle = accepted_branch(directory, index, name)
         graphpath = D.relative_asset(application, path)
         outside(relpath(graphpath, directory)) || throw(
             ArgumentError("executed graph must not overwrite selected calibration files"),
@@ -336,6 +318,9 @@ function append_observation_outputs!(graph, declarations)
     return added
 end
 
+# Implemented by the standard graph extension. Load it only for graph work.
+function bundle_graph_export end
+
 "Materialize declared source graphs before sealing; never read or modify a live session."
 function prepare_graph_configurations!(
     application,
@@ -346,6 +331,7 @@ function prepare_graph_configurations!(
     mirror_controls::AbstractDict = Dict(),
     calibration::AbstractDict = Dict(),
     configuration = nothing,
+    validate_bundle = nothing,
 )
     InstrumentDefinition.array_value(declarations) ||
         throw(ArgumentError("graph-configurations must be an array"))
@@ -354,9 +340,11 @@ function prepare_graph_configurations!(
     isempty(declarations) && selected === nothing && return observation_outputs
     instrument = Common.read_json(D.relative_asset(application, instrumentpath))
     paths = Set{String}()
+    bundle_bindings = Dict{String,Any}()
     prepared = map(declarations) do entry
         InstrumentDefinition.object_value(entry) &&
-        Set(keys(entry)) ⊆ Set(["path", "source", "observation-outputs"]) &&
+        Set(keys(entry)) ⊆
+        Set(["path", "source", "observation-outputs", "calibration-bundle"]) &&
         haskey(entry, "path") || throw(ArgumentError("invalid graph-configurations entry"))
         path = D.relative_asset(application, entry["path"])
         path in paths && throw(ArgumentError("duplicate graph configuration path"))
@@ -364,7 +352,31 @@ function prepare_graph_configurations!(
         context = graph_context(instrument; dimensions, mirror_controls, calibration)
         source = get(entry, "source", entry["path"])
         sourcepath = D.relative_asset(application, source)
-        graph = resolve_graph_configuration(D.decode(sourcepath, prefix), context)
+        template = D.decode(sourcepath, prefix)
+        graph = if haskey(entry, "calibration-bundle")
+            isnothing(selected) ||
+                throw(ArgumentError("conflicting calibration selections"))
+            isnothing(validate_bundle) && throw(
+                ArgumentError("a calibration bundle requires an instrument validator"),
+            )
+            Base.require(Main, :FilterGraphPipeWire)
+            resolved = Base.invokelatest(
+                bundle_graph_export,
+                application,
+                path,
+                template,
+                entry["calibration-bundle"],
+                dimensions,
+                prefix,
+                validate_bundle,
+            )
+            haskey(bundle_bindings, resolved.path) &&
+                throw(ArgumentError("multiple graphs target the same FITS bindings"))
+            bundle_bindings[resolved.path] = resolved.bindings
+            resolved.graph
+        else
+            resolve_graph_configuration(template, context)
+        end
         added = append_observation_outputs!(graph, get(entry, "observation-outputs", []))
         if !isempty(added)
             name = graph["node.name"]
@@ -382,6 +394,12 @@ function prepare_graph_configurations!(
     all(
         entry -> entry.sourcepath == entry.path || !(entry.sourcepath in paths), prepared
     ) || throw(ArgumentError("graph destination must not overwrite another graph's source"))
+    any(
+        entry ->
+            haskey(bundle_bindings, entry.path) ||
+            haskey(bundle_bindings, entry.sourcepath),
+        prepared,
+    ) && throw(ArgumentError("bundle bindings overlap a graph source or destination"))
     exports = Dict{String,Any}()
     if selected !== nothing
         expected = Set(keys(selected.graphs))
@@ -403,6 +421,13 @@ function prepare_graph_configurations!(
                 "added_outputs" => added,
             )
         end
+    end
+    for (path, bindings) in bundle_bindings
+        ScienceExport.write_spa_config(
+            path,
+            bindings;
+            header = "Generated from the declared calibration bundle. Rebuild the instrument to regenerate.",
+        )
     end
     for entry in prepared
         ScienceExport.write_spa_config(entry.path, entry.graph; header = entry.header)
@@ -554,22 +579,6 @@ function validate_selected_graph_branches(graphs::AbstractDict, branches::Abstra
 end
 validate_selected_graph_branches(graphs, branches) =
     throw(ArgumentError("selected graphs must name every calibrated branch"))
-
-function validate_selected_branch_graph(name::String, path::String)
-    occursin(r"^[a-z][a-z0-9-]{0,31}$", name) ||
-        throw(ArgumentError("invalid calibrated branch graph"))
-    return nothing
-end
-validate_selected_branch_graph(name, path) =
-    throw(ArgumentError("invalid calibrated branch graph"))
-
-function validate_selected_branch_path(entry::AbstractDict, name)
-    get(entry, "path", nothing) == name ||
-        throw(ArgumentError("calibrated branch path differs"))
-    return nothing
-end
-validate_selected_branch_path(entry, name) =
-    throw(ArgumentError("calibrated branch path differs"))
 
 exact_graph_field(key::String, left, right) = exact_graph_value(left[key], right[key])
 exact_graph_field(key, left, right) = false

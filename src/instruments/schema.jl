@@ -328,9 +328,6 @@ isfinite_positive(value) = false
 ispositive_integer(value::Integer) = value > 0
 ispositive_integer(::Bool) = false
 ispositive_integer(value) = false
-isinteger_value(::Integer) = true
-isinteger_value(::Bool) = false
-isinteger_value(value) = false
 isnonnegative_integer(value::Integer) = value >= 0
 isnonnegative_integer(::Bool) = false
 isnonnegative_integer(value) = false

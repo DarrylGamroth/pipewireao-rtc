@@ -1,5 +1,7 @@
 # Calibration completion evidence review — 2026-10-06
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/copper-main-20261006/CALIBRATION_DIAGNOSTIC_REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Reviewed `ec2fd26` and `ca85db3` in `/tmp/rtc-copper-main-observer`, clean at
 `ca85db3`. Scope is limited to the optional Rust completion journal and Julia
 qualification failure-report retention. No prior Copper qualification was
@@ -11,34 +13,6 @@ Disposition: the bounded diagnostic behavior is acceptable. CCE-001 is corrected
 and independently verified in the follow-up below. No confirmed
 operational correctness defect was found in acquisition/recovery forwarding or
 failure-report retention.
-
-## Accepted behavior
-
-- `--evidence` is optional. Without it, the existing native endpoint acquisition,
-  result emission, and exit status remain unchanged. Plan validation and fresh
-  evidence-file creation/write precede native connection and ownership request.
-  `create_new` preserves existing evidence destinations.
-- The decorator forwards submit/receive/fault results. Returned decoded
-  `CalibrationCompletion` fields are retained before coordinator validation,
-  including invalid batches and stale adoption cursors. Submit run/serial/action
-  entries allow correlation. The journal does not alter accepted evidence or
-  add retries/recovery actions. There is no filesystem write in those three
-  endpoint methods; JSON construction still adds control-path work.
-- Overflow stops retention, preserves existing records and an error marker,
-  and produces an error exit after acquisition/recovery finishes. Ordinary
-  serialization, flush, and sync errors also fail the CLI. Coordinator result
-  output remains available when journal finalization fails. `acquire_calibration`
-  returns `Err` only before ownership, so its early `?` does not discard a
-  post-hold recovery journal on that path.
-- The Julia qualifier retains the owner report before native cleanup on primary
-  failure. Copy errors are separate facts and do not replace the primary error
-  or produce success. If the runtime report subsequently disappears, the saved
-  report hash remains present. No science algorithm, model, calibration matrix,
-  or HEART owner behavior is changed by these commits.
-- Reviewed the focused Rust tests and saved 4/4 passing test log, Clippy log, and
-  Julia retention regression source/log. No test was independently rerun.
-  The Rust logs retain the pre-existing future-compatibility warning for
-  `proc-macro-error2`; no new own-crate warning appears.
 
 ## CCE-001 — fixed JSON charge understates retained object memory
 
@@ -155,12 +129,6 @@ All 578 protected files in the receipt match both source and fresh package
 bytes, including scientific sources, calibration arrays, binaries and owner
 sources. No accidental scientific or owner file differences were found.
 
-The helper retains explicit source and destination hashes and verifies the
-source package after preparation. Its receipt states that the fixture has no
-qualification claim. Retaining detector seed 0 isolates the illumination
-change; this does not reproduce the original recipe's seed82 acquisition or
-the separate seed98 HEART transfer. No blocking preparation findings remain.
-
 ## Independent Classic lamp Collect and Capture evidence review
 
 Disposition: accept the bounded installed functional Collect and Capture
@@ -172,7 +140,7 @@ checked fixture boundary.
 
 ### Collect
 
-Reviewed [the Collect receipt](classic-lamp-collect-v1.json) against actual files
+Reviewed [the Collect receipt](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/copper-main-20261006/classic-lamp-collect-v1.json) against actual files
 in `/tmp/rtc-main-nativecal-classic-lamp-collect-v1`. Recomputed every receipt
 file hash, installed runtime hash, native runner/calibrator hash, descriptor
 hash, and plan hash, plus the referenced recipe and coldproof hashes. All match.
@@ -201,7 +169,7 @@ frozen binary.
 
 ### Capture
 
-Reviewed [the Capture receipt](classic-lamp-capture-v1.json) against actual files
+Reviewed [the Capture receipt](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/validation/copper-main-20261006/classic-lamp-capture-v1.json) against actual files
 in `/tmp/rtc-main-nativecal-classic-lamp-capture-v1`. All receipt file hashes,
 installed runtime hashes, native runner hash, and descriptor hash match. The
 retained manifest and completed owner report exactly match the qualifier's
@@ -225,12 +193,3 @@ native shutdown, and tracked cleanup all agree with the receipt. Launcher and
 child PIDs were absent and the private instance was removed. The parent runtime
 directory retains exactly `control.json`, `deployment.lock`, and `state.json`,
 as explicitly recorded; removal of that parent directory is not claimed.
-
-### Claim boundary
-
-These observations support the declared illumination diagnosis and functional
-native calibration acquisition for this fixture. They do not establish an
-interaction matrix, inverse correctness, scientific or three-way numerical
-equivalence, original recipe/HEART seed reproduction, allocation behavior,
-maximum rate, latency, hardware validation, or a unique physical mechanism.
-The earlier failed dim-fixture Collect remains valid historical evidence.

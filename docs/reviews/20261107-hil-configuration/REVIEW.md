@@ -1,5 +1,7 @@
 # Standalone HIL configuration, first supported product
 
+Selected historical excerpts. The [original record](https://github.com/DarrylGamroth/pipewireao-rtc/blob/6a82af292ffc9a772be0e37bd5f21831f17ad346/docs/reviews/20261107-hil-configuration/REVIEW.md) preserves the full context and the original scope of each measurement.
+
 Date: 2026-11-07. This follows the
 [prepared runner extraction](../20261107-hil-extraction/REVIEW.md) and the user's
 request to run simulation configurations with other RTCs through SPA plugins.
@@ -24,14 +26,6 @@ no duplicated numerical executor. Preparation delegates to AOS's public graph,
 boundary and model-time APIs. The caller retains admission and link authority;
 links use a separate session connection. The runner always closes its transport
 on completion, stopped admission or failure.
-
-Schema version 1 supports resolved **lockstep graphs only**. Prepared
-external-pupil and clocked-optical execution remain available through the
-previous extraction's APIs; their compositions and compiled optical model assets
-are not yet supported by this manifest. Unknown modes and compiled optical
-assets reject rather than creating host-dependent products. This is an initial
-configuration interface, not completion of current-optics configuration or
-HEART interoperability.
 
 | Identifier | Meaning and authority | Scope |
 | --- | --- | --- |
@@ -66,16 +60,6 @@ Independent re-review closed the finding and independently passed all 53
 focused checks. It found no further significant defect in snapshot ownership,
 array representation, bounds, relocation, public AOS reuse, authority or cleanup.
 
-## HEART compatibility finding
-
-Read-only inspection used plugin revision
-`9aeea5334d03874dcfffc6bc29c8187f2774705a` in
-`pipewireao-spa-plugin-heart`. Its `dm-source.c` advertises Header, the retired
-monolithic Acquisition and HeartStdDm metadata; `wfs-sink.c` advertises Header
-and that old Acquisition. Neither advertises current ReferenceTimestamp.
-Its documented UDP protocol does not preserve complete acquisition identity or
-exposure facts. Current lockstep HIL requires those facts to correlate commands.
-
 The WFS sink supports raw/packed UInt16 as well as calibrated Float32; it is not
 UInt16-only. A detector or intensity output cannot acquire calibrated-pixel
 meaning merely by renaming its schema. The command source already converts wire
@@ -96,13 +80,6 @@ unchanged. HIL's new interface is `915717a` and the cadence fix is `060b350`.
 RTC's export is committed as `b846cf3`.
 Versions remain development candidates RTC 0.7.2 / HIL 0.5.1 / AOS 0.3.22;
 no registration or installed deployment is changed.
-
-Verified software evidence includes 53 focused HIL checks plus Aqua, 19
-private-core finite execution/control-teardown checks, and cold RTC export with
-numerical equivalence and an independently loaded relocated product. The native
-check exchanges three actual correlated buffers through a direct ndarray link.
-It does not exercise a HEART plugin. The private-core loop was unchanged by the
-cadence fix; its matching 1 ms graph remains accepted by the new checks.
 
 | Gate | Passing assertions |
 | --- | ---: |
@@ -133,7 +110,3 @@ The native test initially created links on HIL's connection, which existing
 proxy lifetime guards correctly refused to close; the test now gives links
 their separate session connection. None of these is claimed as a production
 protocol defect or hardware finding.
-
-Checks create no installed application or live user session. They do not
-establish hardware correctness, latency, deadlines or full-instrument optical
-configuration/HEART qualification.
