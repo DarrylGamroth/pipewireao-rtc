@@ -2,7 +2,11 @@
 module InstrumentExport
 
 # Export runs once per build on heterogeneous, validated declarations.
-Base.Experimental.@compiler_options compile=min optimize=0
+# Julia line coverage requires compiled code, including cold deployment paths.
+Base.Experimental.@compiler_options optimize=0
+if Base.JLOptions().code_coverage == 0
+    Base.Experimental.@compiler_options compile=min
+end
 
 using TOML
 using YAML

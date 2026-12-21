@@ -43,7 +43,8 @@ jobs:
             Pkg.Registry.add(RegistrySpec(url="https://github.com/DarrylGamroth/PackageRegistry.git"))
             Pkg.instantiate(; workspace=true)'
       - name: Test the RTC and run Aqua
-        run: julia --startup-file=no --code-coverage=@ --project=test test/runtests.jl
+        # Load the deployment modules from source so coverage can compile interpreted paths.
+        run: julia --startup-file=no --compiled-modules=no --code-coverage=@ --project=test test/runtests.jl
       - name: Load session dispatch from the native package image
         run: |
           julia --startup-file=no --threads=1,0 --project=. -e 'using PipeWireAORTC'

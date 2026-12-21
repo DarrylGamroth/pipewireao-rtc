@@ -9,7 +9,7 @@
       "path": "../JuliaFilterGraph.jl"
     },
     {
-      "path": "../calculon-algorithms"
+      "path": "../filtergraph-rs"
     },
     {
       "path": "../PipeWireAO.jl"

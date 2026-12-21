@@ -42,8 +42,8 @@ PipeWireAORTCCalibrationExt = ["FilterGraphAlgorithms", "AdaptiveOpticsSim", "Ad
 PipeWireAORTCGraphExt = ["FilterGraphAlgorithms", "FilterGraphPipeWire", "FilterGraphs"]
 PipeWireAORTCOffsetInputsExt = "AdaptiveOpticsSimPipeWireHIL"
 PipeWireAORTCOffsetsExt = ["AdaptiveOpticsSimPipeWireHIL", "FilterGraphAlgorithms", "FilterGraphPipeWire", "FilterGraphs"]
-PipeWireAORTCOpticsExt = "AdaptiveOpticsSim"
 PipeWireAORTCOpticsAMDGPUExt = ["AdaptiveOpticsSim", "AMDGPU"]
+PipeWireAORTCOpticsExt = "AdaptiveOpticsSim"
 
 [compat]
 AMDGPU = "2.13.1"
