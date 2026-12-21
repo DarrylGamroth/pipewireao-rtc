@@ -346,7 +346,7 @@ function _finish!(gate, ticket, pod)
     _publish!(gate)
 end
 function _cancel!(gate, ticket, message)
-    if ticket.header.operation != STATUS_OPERATION
+    if !(ticket.header.operation in OBSERVATIONS)
         message *= "; effect outcome unknown"
         _emit!(gate, AuthorityFailed(message))
     end

@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| What happens when a UI disappears during a read? | [Ingress and isolated TUI checks](validation/ui-loss-20261220.md) |
 | What can a client inspect inside a controller? | [Session topology and Classic payload size](validation/graph-metadata-20261218.md) |
 | What changed in Julia admission and first preparation? | [CPU comparison, checks and preserved records](validation/julia-rtc-simplification-20261216.md) |
 | How does a coupled controller select and verify its calibration? | [Instrument validation and RTC bundle admission](validation/modal-control-20261214.md#graph-ownership) |
