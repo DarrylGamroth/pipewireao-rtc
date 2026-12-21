@@ -23,7 +23,11 @@ export Request, Prepared, prepare!, cleanup_invocation!
 
 # Service deployment manipulates cold, heterogeneous configuration trees.
 # Keep its compile policy local to deployment, including in the RTC process.
-Base.Experimental.@compiler_options compile=min optimize=0
+# Julia line coverage requires compiled code, including cold deployment paths.
+Base.Experimental.@compiler_options optimize=0
+if Base.JLOptions().code_coverage == 0
+    Base.Experimental.@compiler_options compile=min
+end
 
 const D = PipeWireAORTC.DeploymentConfiguration
 const C = PipeWireAORTC.Common
