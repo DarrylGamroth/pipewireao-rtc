@@ -12,6 +12,10 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ### Julia session and preparation
 
+The shared [mirror reader](architecture.md) accepts ordered row spans
+for large source grids. The sealed instrument continues to use explicit
+command positions. Deployment still requires compatible device readers.
+
 The [CPU integration checks](validation/julia-rtc-simplification-20261216.md#integration-with-main-18-december-2026)
 cover the merged session, graph metadata, recovery, permissions and
 registered installation. The installed test used a software detector.

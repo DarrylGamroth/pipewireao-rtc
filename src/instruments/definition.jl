@@ -453,8 +453,44 @@ function mirror_layout(layout::AbstractDict, count)
 end
 mirror_layout(layout, count) = throw(ArgumentError("mirror layout requires an object"))
 
+# Layout v2 lists inclusive [row, first column, last column] spans in
+# physical command order. Normalize only for geometry and identity checks.
+# The device property retains the compact representation.
+function _expand_layout(layout)
+    get(layout, "schema_version", nothing) === 2 || return layout
+    Set(keys(layout)) == Set((
+        "schema_version", "name", "grid_shape", "axis_labels", "row_spans", "command_order"
+    )) || throw(ArgumentError("expected mirror layout schema version 2"))
+    columns, rows = grid_pair(layout["grid_shape"], (4096, 4096))
+    spans = layout["row_spans"]
+    array_value(spans) && 1 <= length(spans) <= 16384 ||
+        throw(ArgumentError("mirror layout requires ordered row spans"))
+    positions = Vector{Int}[]
+    for span in spans
+        array_value(span) && length(span) == 3 &&
+        all(grid_index.(span, (rows, columns, columns))) ||
+            throw(ArgumentError("invalid mirror row span"))
+        row, start, stop = Int.(span)
+        length(positions) + abs(stop - start) + 1 <= 16384 ||
+            throw(ArgumentError("mirror row spans exceed command limit"))
+        for column in start:(start <= stop ? 1 : -1):stop
+            push!(positions, [column, row])
+        end
+    end
+    expanded = Dict{String,Any}(layout)
+    delete!(expanded, "row_spans")
+    expanded["schema_version"] = 1
+    expanded["command_positions"] = positions
+    return expanded
+end
+
 "Validate intrinsic mirror metadata independently of optical pupil registration."
 function validate_mirror_description(description; command_count = nothing)
+    _validated_mirror_description(description, command_count)
+    return nothing
+end
+
+function _validated_mirror_description(description, command_count = nothing)
     object_value(description) ||
         throw(ArgumentError("mirror description requires a JSON object"))
     bounded(description)
@@ -484,12 +520,14 @@ function validate_mirror_description(description; command_count = nothing)
     layout = description["layout"]
     object_value(layout) ||
         throw(ArgumentError("mirror description requires a layout object"))
+    layout = _expand_layout(layout)
     positions = get(layout, "command_positions", nothing)
     array_value(positions) && 1 <= length(positions) <= 16384 ||
         throw(ArgumentError("mirror description requires a bounded positive command count"))
     count = command_count === nothing ? length(positions) : command_count
     mirror_layout(layout, count)
-    return nothing
+    layout === description["layout"] && return description
+    return merge(description, Dict("layout" => layout))
 end
 
 function _mirror_description(path::AbstractString)
@@ -497,9 +535,9 @@ function _mirror_description(path::AbstractString)
         throw(ArgumentError("mirror description path must be a nonempty valid file path"))
     if lowercase(splitext(path)[2]) in (".yaml", ".yml")
         document = Common.read_yaml(path; maximum = 64 * 1024)
-        validate_mirror_description(document)
         document = Common.json_number(document)
         json = JSON.json(document)
+        document = _validated_mirror_description(document)
         ncodeunits(json) <= 64 * 1024 ||
             throw(ArgumentError("mirror description JSON exceeds 64 KiB"))
         return (; json, document)
@@ -521,8 +559,7 @@ function _mirror_description(path::AbstractString)
     catch error
         throw(_mirror_json_error(error))
     end
-    document = Common.json_number(parsed)
-    validate_mirror_description(document)
+    document = _validated_mirror_description(Common.json_number(parsed))
     return (; json, document)
 end
 
