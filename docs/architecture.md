@@ -1058,6 +1058,20 @@ Shared mirror descriptions are authored in YAML and validated before JSON
 serialization at the device publication boundary. Valid native JSON inputs remain
 supported for package/device transport, with their exact bytes preserved.
 
+A version 1 mirror description may use either nested layout encoding.
+Layout version 1 stores ordered one-based `command_positions` pairs
+`[column, row]`. Layout version 2 replaces that field with `row_spans`.
+Each triple `[row, first_column, last_column]` traverses both endpoints
+in the indicated direction. Concatenate spans in declaration order.
+For example, `[[3,4,3],[1,1,2],[3,1,1]]` expands to
+`[[4,3],[3,3],[1,1],[2,1],[1,3]]`. One column can form a span.
+Repeated rows allow gaps. All positions must be unique and inside
+`grid_shape`. Both encodings allow 1 to 16,384 positions. Keep fixed
+actuators in the physical sequence. The compact device property must fit
+within 64 KiB. Preparation expands it into the existing version 1 geometry
+before computing command-order identities and publishing the sealed
+instrument. No span decoding occurs during a frame.
+
 Shared package `data/simulation/components/` contains reference-only templates
 for existing AOS node types and mirror profiles. A simulation names optical
 components, selects physical mirror/sensor/source references and declares

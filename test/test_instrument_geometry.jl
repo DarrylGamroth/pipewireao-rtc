@@ -425,3 +425,51 @@ end
         @test_throws Exception IC.read_mirror_description(path)
     end
 end
+
+@testset "ordered row spans preserve physical geometry and publication" begin
+    owner = PipeWireAORTC.InstrumentDefinition
+    explicit = mirror_document(; positions = [[4, 3], [3, 3], [1, 1], [2, 1], [1, 3]])
+    compact = deepcopy(explicit)
+    layout = compact["layout"]
+    delete!(layout, "command_positions")
+    layout["schema_version"] = 2
+    layout["row_spans"] = [[3, 4, 3], [1, 1, 2], [3, 1, 1]]
+    mktempdir() do directory
+        reference = write_mirror(joinpath(directory, "explicit.json"), explicit)
+        path = joinpath(directory, "compact.json")
+        yaml = joinpath(directory, "compact.yaml")
+        write(path, JSON.json(compact))
+        PipeWireAORTC.Common.write_yaml(yaml, compact)
+        for file in (path, yaml)
+            observed = IC.read_mirror_description(file)
+            @test IC.json_value(observed) == explicit
+            @test IC.source_grid_coordinates(observed) == IC.source_grid_coordinates(reference)
+            @test JSON.parse(owner.mirror_description_json(file)) == compact
+            @test IC.command_count(observed) == 5
+        end
+        @test owner.mirror_description_json(path) == read(path, String)
+        @test_throws ArgumentError owner.validate_mirror_description(compact; command_count = 4)
+        @test !haskey(layout, "command_positions")
+        for spans in (
+            [], [[1, 1]], [[4, 5, 1]], [[5, 1, 1]], [[0, 1, 2]], [[1, 2, 0]],
+            [[1, 1, 2], [1, 3, 2]], [[1, 2, 3, 4]], [[1.0, 2.0, 3.0]], [Any[true, 2, 3]],
+        )
+            invalid = deepcopy(compact)
+            invalid["layout"]["row_spans"] = spans
+            @test_throws ArgumentError write_mirror(path, invalid)
+        end
+        for change in (
+            Dict("schema_version" => 1), Dict("command_positions" => [[1, 1]]),
+            Dict("schema_version" => 3),
+        )
+            invalid = deepcopy(compact)
+            merge!(invalid["layout"], change)
+            @test_throws ArgumentError write_mirror(path, invalid)
+        end
+        layout["grid_shape"] = [4096, 5]
+        layout["row_spans"] = [[row, 1, 4096] for row in 1:4]
+        @test isnothing(owner.validate_mirror_description(compact; command_count = 16384))
+        push!(layout["row_spans"], [5, 1, 1])
+        @test_throws ArgumentError owner.validate_mirror_description(compact)
+    end
+end
