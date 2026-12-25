@@ -1,6 +1,6 @@
 name = "PipeWireAORTC"
 uuid = "a3e2c7da-f73f-4284-8482-36ac422b34e6"
-version = "0.10.1"
+version = "0.10.2"
 authors = ["Darryl Gamroth <dgamroth@rubus.ca>"]
 
 [workspace]
@@ -48,7 +48,7 @@ PipeWireAORTCOpticsExt = "AdaptiveOpticsSim"
 [compat]
 AMDGPU = "2.13.1"
 AdaptiveOpticsCalibration = "0.18.1"
-AdaptiveOpticsSim = "0.4.2"
+AdaptiveOpticsSim = "0.4.2, 0.5"
 AdaptiveOpticsSimPipeWireHIL = "0.6.1"
 Agent = "0.4.1"
 CUDA = "6.5.1"
