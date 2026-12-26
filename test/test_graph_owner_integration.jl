@@ -480,6 +480,30 @@ filter.graph = {
                 last(only(arrays[]))[1] = -1
                 @test checked.nodes[1].prepared.plan.background[1] == 1
                 @test FilterGraphs.parameter_formats(graph).background.shape == (8, 6)
+                if execution == "complete-frame" && hasproperty(options, :parameter_layouts)
+                    extension = Base.get_extension(PipeWireAORTC, :PipeWireAORTCGraphExt)
+                    function construct(port)
+                        opts = PipeWireAORTC.GraphOwner.graph_options(
+                            FilterGraphPipeWire,
+                            [
+                                "--graph", graph_path, "--rate", "500", "--name", "test.layout",
+                                "--boundary-layout", "row-major", "--parameter-layout", port, "column-major",
+                            ],
+                            String[], 1000, String[], nothing, nothing, (; at_install = false),
+                        )
+                        return extension.graph_node(opts, graph, Int64(1)).node
+                    end
+                    @test_throws "unknown Parameter Port" construct("raw")
+                    node = construct("background")
+                    try
+                        @test node.owner.parameter_bindings.background isa
+                            FilterGraphPipeWire.PortBinding{Float32,2,ColumnMajorLayout}
+                        @test node.owner.parameter_bindings.flat isa
+                            FilterGraphPipeWire.PortBinding{Float32,2,RowMajorLayout}
+                    finally
+                        close(node)
+                    end
+                end
                 outputs = (; calibrated = zeros(Float32, 2, 6))
                 inputs = (; raw = fill(UInt16(100), 2, 6))
                 for block in 0:3

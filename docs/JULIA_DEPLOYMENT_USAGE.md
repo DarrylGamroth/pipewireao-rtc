@@ -273,6 +273,21 @@ the instrument definitions if the inventory contains checksums or the export
 already contains an installed launcher. Installation validates the registered
 environment and generates the launcher, activation record and service units.
 
+## Live parameter layout
+
+For a Julia graph owner with FilterGraphPipeWire support for per-port
+layouts, pass `--boundary-layout row-major --parameter-layout matrix
+column-major` to accept a column-major calibration on the external
+`matrix` parameter port. Repeat the override for other parameters as
+needed. Frame ports retain the shared boundary layout.
+
+Declare `layout = "COLUMN_MAJOR"` on the matching session ports. The
+installer writes `column-major` in the source record. Ensure an external
+publisher offers that layout too. A row-major peer needs a row-major
+contract. Keep logical shape, schema, FITS axes, coefficient ordering
+and adoption checks unchanged. Replace the session to change a declared
+layout.
+
 ## FITS parameter preloads
 
 Set the destination port in the session's `parameters` map. For a 2 × 3
