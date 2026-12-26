@@ -1,4 +1,6 @@
 # Pass the directory containing libpipewire-module-rtc-access.so.
+# With an installed session template, --discovery-only checks SDK bootstrap
+# without trying to create a transient instance of the installed unit.
 using PipeWireAO, PipeWireAORTC, Test, UUIDs
 import Clocks
 include(joinpath(@__DIR__, "..", "control_private_core.jl"))
@@ -41,7 +43,7 @@ function manage(socket, directory, pid, unit)
     end
 end
 
-function check_site(modules)
+function check_site(modules; discovery_only = false)
     unit = "pipewireao-session@access-$(first(string(uuid4()), 8)).service"
     with_control_private_core(; remote_name = "unrestricted") do socket, dir, daemon
         chmod(dirname(socket), 0o700)
@@ -77,7 +79,13 @@ function check_site(modules)
                 node_id(graph) != typemax(UInt32)
             end
             id = node_id(graph)
+            # The bootstrap client and MediaSession must agree on the SDK factory.
+            factories = filter(PipeWireAO.globals(registry)) do item
+                item.type == "PipeWire:Interface:Factory"
+            end
+            @test RTC.visible_object(only(factories))
             @test find_global(registry, id) === nothing
+            discovery_only && return
             for round in 1:2
                 julia = Base.julia_cmd().exec[1]
                 project = dirname(Base.active_project())
@@ -119,6 +127,10 @@ end
 
 if first(ARGS) == "--manager"
     manage(ARGS[2], ARGS[3], parse(Int, ARGS[4]), ARGS[5])
+elseif first(ARGS) == "--discovery-only"
+    @testset "Independent SDK client-node discovery" begin
+        check_site(only(ARGS[2:end]); discovery_only = true)
+    end
 else
     @testset "Independent graph write authority across RTC restarts" check_site(only(ARGS))
 end
