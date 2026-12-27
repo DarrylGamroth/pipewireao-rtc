@@ -8,6 +8,56 @@ const R = PipeWireAORTC.RunnerCodec
 const S = PipeWireAORTC.MediaSession
 const CLI = PipeWireAORTC.RunnerCommands
 
+@testset "Native scalar proposals have no publication or adoption receipt" begin
+    controller = E.ControllerIdentity(UInt32(3), UInt64(4), Int64(5))
+    cmd = CLI.parse(["srtc-property", "science", "loop:gain", "select", "2"])
+    op = R.operation_id(cmd)
+    @test op == UInt32(19)
+    header = E.RequestHeader(controller, Int64(1), Int64(2), op, Int64(1_000_000))
+    @test R.decode_request(R.encode_request(header, cmd))[2].args == cmd.args
+    request = S.Request(op; payload = cmd.args, controller = S.Identity(3, 4, 5, 42))
+    forwarded = S.parameter_request(request)
+    @test forwarded.property && forwarded.controller == controller
+    @test P.Client.decode_request(P.PROFILE, P.Client.encode_request(P.PROFILE, header, forwarded)) ==
+        (header, forwarded)
+    for x in (-0.25f0, -0.25)
+        reply = E.ReplyHeader(controller, Int64(1), Int64(2), op, Int32(0))
+        encode(v) = P.Client.encode_completion(P.PROFILE, reply, "science", "loop:gain",
+            Int64(0), false, false, "", v)
+        @test P.Client.decode_completion(P.PROFILE, encode(x)).proposal === x
+        @test_throws ArgumentError encode(nothing)
+        @test_throws ArgumentError encode(NaN)
+    end
+    row = Dict("graph" => "science", "property" => "loop:gain", "type" => "Float32",
+        "minimum" => -0.5, "maximum" => -0.01, "srtc" => Dict("provider" => "Provider"))
+    slot = only(P.property_slots([row]))
+    @test P.check_proposal(slot, -0.5f0) === -0.5f0
+    for bad in (0.0f0, NaN32, Inf32, -0.6f0, -0.25)
+        @test_throws ArgumentError P.check_proposal(slot, bad)
+    end
+    @test_throws ArgumentError P.property_slots([row, row])
+    mktempdir() do dir
+        launch = PipeWireAORTC.SessionLaunch
+        write(joinpath(dir, "client.conf"), "{}")
+        spec = Dict("client" => Dict("rtc" => "client.conf"))
+        session = Dict("srtc-properties" => [row], "graphs" => [Dict("node.name" => "science")])
+        function generate(name)
+            return launch.write_parameter_config!(joinpath(dir, name), dir, spec, session,
+                [], Dict{String,String}(), [])
+        end
+        properties = P.PropertySlot[]
+        @test isempty(P.read_declarations(generate("scalar"), Base.Event(true); properties))
+        @test only(properties).property == "loop:gain"
+        @test only(properties).lower === -0.5f0
+        empty!(session["graphs"])
+        @test_throws launch.LaunchError generate("missing")
+    end
+    for (key, value) in (("graph", "@source"), ("property", "gain"), ("type", "Bool"),
+        ("minimum", 1), ("maximum", Inf), ("extra", true))
+        @test_throws ArgumentError P.property_slots([merge(row, Dict(key => value))])
+    end
+end
+
 @testset "SRTC command and parameter declarations" begin
     controller = E.ControllerIdentity(UInt32(3), UInt64(4), Int64(5))
     command = P.SRTCRequest("project", "matrix", "elevated", 1)

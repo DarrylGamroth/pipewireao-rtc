@@ -212,7 +212,10 @@ end
         row = (; node_name = SOURCE, graph = SINK, inlet = "reference",
             element_type = "F32_LE", shape = SHAPE, layout = "row-major", schema = SCHEMA,
             srtc = (; provider = "TestSRTCProvider", settings = (; receipt)))
-        PipeWireAORTC.Common.write_json(config, (; version = 2, sources = [row]))
+        config_rows = Dict{String,Any}("version" => 2, "sources" => [row])
+        config_rows["srtc-properties"] = [Dict("graph" => SINK, "property" => "loop:gain",
+            "type" => "Float32", "minimum" => -0.5, "maximum" => -0.01, "srtc" => row.srtc)]
+        PipeWireAORTC.Common.write_json(config, config_rows)
         project = dirname(Base.active_project())
         code = "using PipeWireAORTC; PipeWireAORTC.ParameterSource.main(ARGS)"
         command = `$(Base.julia_cmd()) --startup-file=no --threads=2,0 --project=$project
@@ -236,11 +239,49 @@ end
                 denied = Client.request!(other, Parameter.SRTCRequest(SINK, "reference", "new", 0);
                     deadline = deadline(), check)
                 @test !denied.submitted && occursin("admitted session", denied.message)
+                denied_scalar = Client.request!(other,
+                    Parameter.SRTCRequest(SINK, "loop:gain", "new", 4; property = true);
+                    deadline = deadline(), check)
+                @test denied_scalar.proposal === nothing && occursin("admitted session", denied_scalar.message)
             finally
                 close(other)
             end
             control = Client.connect(Parameter.PROFILE, socket, CONTROL, getpid(child), 52;
                 controller = bootstrap.client, deadline = deadline(), check)
+            function proposal(recipe, controller = nothing)
+                request = Parameter.SRTCRequest(SINK, "loop:gain", recipe, 4, controller;
+                    property = true)
+                return Client.request!(control, request; deadline = deadline(), check)
+            end
+            @test proposal("new", retired).header.result < 0
+            for invalid in ("wrong-type", "wrong-sign", "unknown")
+                refused = proposal(invalid)
+                @test refused.header.result < 0 && refused.proposal === nothing
+            end
+            accepted = proposal("new")
+            @test accepted.proposal === -0.3f0
+            @test !accepted.submitted && !accepted.active_adoption_observed
+            expired = Parameter.SRTCRequest(SINK, "loop:gain", "expire", 4; property = true)
+            @test_throws Client.UnknownOutcome Client.request!(
+                control, expired; deadline = deadline(0.5), check)
+            @test isfile(receipt * ".scalar-expire")
+            expired_token = control.last_token
+            touch(receipt * ".scalar-expire.release")
+            close(control)
+            control = Client.connect(Parameter.PROFILE, socket, CONTROL, getpid(child), 52;
+                controller = bootstrap.client, deadline = deadline(), check)
+            # Reconnecting can precede completion of the expired worker call.
+            # Observe retirement before submitting a different recipe.
+            wait_proof(10, "expired scalar retirement"; check) do
+                with_thread_loop_lock(control.loop) do _
+                    observed = control.observation.completion
+                    observed !== nothing && observed.value.header.token == expired_token
+                end
+            end
+            late = with_thread_loop_lock(_ -> control.observation.completion.value, control.loop)
+            @test late.header.result == -Base.Libc.ETIMEDOUT
+            @test late.proposal === nothing
+            @test proposal("new").proposal === -0.3f0
             with_parameter_sink(socket) do loop, registry, receipts
                 request(recipe, previous) = Client.request!(control,
                     Parameter.SRTCRequest(SINK, "reference", recipe, previous);
@@ -316,6 +357,7 @@ end
                 wait_proof(() -> process_exited(child), 15, "SRTC service exit")
                 @test success(child)
                 @test readlines(receipt) == ["released"]
+                @test isfile(receipt * ".scalar")
             end
         finally
             control === nothing || close(control)

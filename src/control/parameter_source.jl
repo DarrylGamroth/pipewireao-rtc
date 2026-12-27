@@ -75,8 +75,9 @@ struct NdArrayParameter{P<:Runner.ParameterNdArray}
     controller::Envelope.ControllerIdentity
 end
 
-public SRTCWorker, SRTCRequest
+public SRTCWorker, SRTCRequest, SRTCPropertyWorker
 include("srtc_worker.jl")
+include("srtc_properties.jl")
 
 const ParameterCommand = Union{Command,NdArrayParameter,SRTCRequest}
 const Arguments = Tuple{String,String,String,Vector{UInt32},String,String}
@@ -109,11 +110,12 @@ end
 function Client.decode_request(
     ::Profile, header::Envelope.RequestHeader, payload::SPA.Struct
 )
-    if header.operation == SRTC_OPERATION && length(payload.values) == 4
-        return SRTCRequest(Runner.decode_request(header, payload).args...)
+    property = header.operation == Runner.SRTC_PROPERTY_OPERATION
+    if (property || header.operation == SRTC_OPERATION) && length(payload.values) == 4
+        return SRTCRequest(Runner.decode_request(header, payload).args...; property)
     end
     header.operation == 14 && return Runner.decode_request(header, payload)
-    header.operation in (Runner.PARAMETER_NDARRAY_OPERATION, SRTC_OPERATION) &&
+    header.operation in (Runner.PARAMETER_NDARRAY_OPERATION, SRTC_OPERATION, Runner.SRTC_PROPERTY_OPERATION) &&
         length(payload.values) == 5 ||
         throw(ArgumentError("unknown parameter owner request"))
     base = Runner.decode_request(header, SPA.Struct(payload.values[1:4]))
@@ -122,7 +124,8 @@ function Client.decode_request(
         Runner._id(identity[1]), reinterpret(UInt64, Runner._long(identity[2])),
         Runner._long(identity[3]),
     )
-    header.operation == SRTC_OPERATION && return SRTCRequest(base.args..., controller)
+    (property || header.operation == SRTC_OPERATION) &&
+        return SRTCRequest(base.args..., controller; property)
     return NdArrayParameter(base.args..., controller)
 end
 
@@ -130,7 +133,8 @@ end
 
 `sequence` identifies submission to the named graph inlet. `submitted` records
 transport submission; this source cannot establish active graph adoption, so
-`active_adoption_observed` is always false for a valid encoded reply.
+`active_adoption_observed` is always false for a valid encoded reply. A
+successful scalar computation returns only a `proposal`, with no submission.
 """
 struct Completion
     header::Envelope.ReplyHeader
@@ -140,7 +144,10 @@ struct Completion
     submitted::Bool
     active_adoption_observed::Bool
     message::String
+    proposal::Union{Nothing,PropertyValue}
 end
+Completion(header, graph, inlet, sequence, submitted, active, message) =
+    Completion(header, graph, inlet, sequence, submitted, active, message, nothing)
 """Rejected parameter request with its correlation header, lifecycle and reason."""
 struct Rejection
     header::Envelope.ReplyHeader
@@ -173,7 +180,19 @@ function Client.encode_completion(
     submitted::Bool,
     active::Bool,
     message::AbstractString,
+    proposal::Union{Nothing,PropertyValue} = nothing,
 )
+    if header.operation == Runner.SRTC_PROPERTY_OPERATION
+        header.controller !== nothing && header.result <= 0 && !submitted && !active &&
+            iszero(sequence) && (header.result == 0) == !isnothing(proposal) &&
+            (isnothing(proposal) || isfinite(proposal)) ||
+            throw(ArgumentError("invalid scalar proposal"))
+        return Envelope.encode_completion(header, _struct(
+            Pod(_string(graph; maximum = 16 * 1024)), Pod(_string(inlet; maximum = 16 * 1024)),
+            Pod(proposal), Pod(_string(message; empty = true)),
+        ); endpoint = :lifecycle)
+    end
+    proposal === nothing || throw(ArgumentError("unexpected scalar proposal"))
     header.controller !== nothing &&
         header.operation in (14, Runner.PARAMETER_NDARRAY_OPERATION, SRTC_OPERATION) && header.result <= 0 ||
         throw(ArgumentError("invalid parameter completion header"))
@@ -197,6 +216,18 @@ function Client.encode_completion(
 end
 function Client.decode_completion(profile::Profile, input::Union{Pod,AbstractVector{UInt8}})
     header, payload = Envelope.decode_completion(input; endpoint = :lifecycle)
+    if header.operation == Runner.SRTC_PROPERTY_OPERATION
+        graph, name, pod, message = Runner._arity(payload.values, 4)
+        kind = pod_type(pod)
+        proposal = kind == SPA.POD_NONE ? nothing : kind == SPA.POD_FLOAT ?
+            _scalar(pod, SPA.POD_FLOAT, Float32) : _scalar(pod, SPA.POD_DOUBLE, Float64)
+        value = Completion(header, _text(graph; maximum = 16 * 1024),
+            _text(name; maximum = 16 * 1024), 0, false, false,
+            _text(message; empty = true), proposal)
+        Client.encode_completion(profile, header, value.graph, value.inlet, value.sequence,
+            false, false, value.message, proposal)
+        return value
+    end
     length(payload.values) == 6 || throw(ArgumentError("wrong parameter completion arity"))
     graph, inlet, sequence, submitted, active, message = payload.values
     value = Completion(
@@ -286,16 +317,12 @@ end
 
 _declaration_config(config) = throw(ArgumentError("invalid parameter source configuration"))
 function _declaration_config(config::AbstractDict)
-    Set(keys(config)) == Set(("version", "sources")) ||
+    haskey(config, "sources") && haskey(config, "version") &&
+        keys(config) ⊆ ("version", "sources", "srtc-properties") ||
         throw(ArgumentError("invalid parameter source configuration"))
     config["version"] === 2 || throw(ArgumentError("invalid parameter source configuration"))
     return nothing
 end
-_declaration_rows(rows) =
-    throw(ArgumentError("parameter source count must be between 1 and 32"))
-_declaration_rows(rows::AbstractVector) =
-    1 <= length(rows) <= MAX_SOURCES ||
-    throw(ArgumentError("parameter source count must be between 1 and 32"))
 _declaration_fields(row, fields) =
     throw(ArgumentError("invalid parameter declaration fields"))
 _declaration_fields(row::AbstractDict, fields) =
@@ -334,7 +361,7 @@ _initial_payload(::Nothing, declaration; check) =
 
 Read saved JSON declarations, checking all mappings before opening any artifact.
 
-The root object has exactly `version=2` and `sources`. Each source declares
+The root object has `version=2`, `sources` and optional `srtc-properties`. Each source declares
 `node_name`, `graph`, `inlet`, `element_type="F32_LE"`, positive `shape`,
 `layout` (`row-major` or `column-major`), `schema` (empty means absent), and
 an optional `initial_artifact` with a FITS `path`, one-based `hdu` and `axes`.
@@ -342,9 +369,12 @@ Relative paths resolve from the configuration directory. Multidimensional
 images require explicit axes. Omit the artifact to start without publication.
 For an SRTC producer, supply `srtc` with a provider package name and optional
 settings instead of an artifact. No private staging slot is allocated.
-At most 32 mappings share the packed payload budget (512 MiB by default).
+Pass an empty `properties` vector to collect scalar worker slots. At most
+32 mappings are admitted in total. Only arrays consume the packed payload
+budget (512 MiB by default).
 """
-function read_declarations(path::AbstractString, wake::Base.Event; check = () -> nothing)
+function read_declarations(path::AbstractString, wake::Base.Event;
+    check = () -> nothing, properties = PropertySlot[])
     Base.ENDIAN_BOM == 0x04030201 ||
         throw(ArgumentError("parameter owner requires a little-endian host"))
     config = Common.read_json(path; maximum = 1024 * 1024)
@@ -354,7 +384,10 @@ function read_declarations(path::AbstractString, wake::Base.Event; check = () ->
         "PIPEWIREAO_RTC_PARAMETER_LIVE_BYTES", (1 + SOURCE_BUFFERS) * Runner.DEFAULT_PARAMETER_BYTES
     )
     rows = config["sources"]
-    _declaration_rows(rows)
+    isempty(properties) || throw(ArgumentError("expected empty property storage"))
+    slots = property_slots(get(config, "srtc-properties", []))
+    rows isa AbstractVector && 1 <= length(rows) + length(slots) <= MAX_SOURCES ||
+        throw(ArgumentError("expected 1 to 32 total SRTC and parameter declarations"))
     declarations = []
     mappings = Set{Tuple{String,String}}()
     names = Set{String}()
@@ -467,6 +500,7 @@ function read_declarations(path::AbstractString, wake::Base.Event; check = () ->
             ),
         )
     end
+    append!(properties, slots)
     return sources
 end
 
@@ -739,7 +773,7 @@ function precompile_parameter_timer!(timer_type)
     return nothing
 end
 
-function _completion!(endpoint, ticket, source, result::Int32, message)
+function _completion!(endpoint, ticket, source, result::Int32, message; proposal = nothing)
     graph, inlet = parameter_address(ticket.command)
     sequence, submitted =
         source === nothing ? (Int64(0), false) :
@@ -752,7 +786,7 @@ function _completion!(endpoint, ticket, source, result::Int32, message)
         result,
     )
     completion = Client.encode_completion(
-        PROFILE, header, graph, inlet, sequence, submitted, false, message
+        PROFILE, header, graph, inlet, sequence, submitted, false, message, proposal
     )
     previous = endpoint.completion
     try
@@ -855,11 +889,16 @@ function stage_publication!(source::Source, endpoint, ticket)
     return nothing
 end
 
-function stage_parameter!(runtime, endpoint, active, sources, session_controller)
+function stage_parameter!(runtime, endpoint, active, sources, session_controller, properties)
     selected = nothing
     staged = false
     try
         graph, inlet = parameter_address(active.command)
+        if active.command isa SRTCRequest && active.command.property
+            active.header.controller == session_controller ||
+                throw(ArgumentError("SRTC property requires the admitted session controller"))
+            return _propose_property!(runtime, endpoint, active, properties)
+        end
         selected = parameter_source(sources, graph, inlet)
         with_thread_loop_lock(endpoint.loop) do _
             selected.phase == IDLE || throw(
@@ -924,7 +963,7 @@ function precompile_parameter_dispatch!(runtime_type, endpoint_type, ticket_type
     precompile(Endpoint.take!, (endpoint_type,))
     precompile(Endpoint.check_ticket, (endpoint_type, ticket_type))
     precompile(stage_parameter!, (runtime_type, endpoint_type, ticket_type, Vector{Source},
-        Envelope.ControllerIdentity))
+        Envelope.ControllerIdentity, Vector{PropertySlot}))
     for storage in (Vector{Float32}, Runner.ParameterStream)
         precompile(receive_parameter!, (
             runtime_type, endpoint_type, ticket_type, Source, Envelope.ControllerIdentity, storage,
@@ -1027,11 +1066,12 @@ function run_owner(
     endpoint = listener = timer = nothing
     sources = Source[]
     active = selected = nothing
+    properties = PropertySlot[]
     failures = Exception[]
     try
         timer = parameter_timer(transport.loop, wake)
         sources = read_declarations(
-            options.config, wake; check = () -> Bootstrap.preparation_check!(runtime)
+            options.config, wake; properties, check = () -> Bootstrap.preparation_check!(runtime)
         )
         all(
             source ->
@@ -1041,6 +1081,9 @@ function run_owner(
         ) || throw(
             ArgumentError("parameter data and control endpoint names must be distinct")
         )
+        for slot in properties
+            _start_property!(slot, () -> Bootstrap.preparation_check!(runtime))
+        end
         for source in sources
             source.srtc === nothing || _start_worker!(source, source.srtc,
                 () -> Bootstrap.preparation_check!(runtime))
@@ -1119,7 +1162,7 @@ function run_owner(
                     delay = max(1, Common.remaining_ns(active.deadline, at)) / 1e9
                     update_timer!(timer; delay)
                     selected = stage_parameter!(
-                        runtime, endpoint, active, sources, connect_ticket.header.controller,
+                        runtime, endpoint, active, sources, connect_ticket.header.controller, properties,
                     )
                     if selected === nothing
                         update_timer!(timer; delay = nothing)
@@ -1194,6 +1237,13 @@ function run_owner(
         for source in Iterators.reverse(sources)
             try
                 source.srtc === nothing || _stop_worker!(source.srtc)
+            catch error
+                push!(failures, error)
+            end
+        end
+        for slot in Iterators.reverse(properties)
+            try
+                _stop_worker!(slot)
             catch error
                 push!(failures, error)
             end

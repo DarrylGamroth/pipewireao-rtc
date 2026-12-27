@@ -1000,8 +1000,9 @@ function validate_application(value::AbstractDict, path, prefix)
     validate_execution_groups(session, links)
     if publisher_placement
         require(
-            any(is_runtime_parameter, get(session, "sources", [])),
-            "parameter publisher placement requires a declared runtime parameter source",
+            any(is_runtime_parameter, get(session, "sources", [])) ||
+                haskey(session, "srtc-properties"),
+            "parameter placement requires a runtime parameter or SRTC property",
         )
     end
     if haskey(value, "node-owners")

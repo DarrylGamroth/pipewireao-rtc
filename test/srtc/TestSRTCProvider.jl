@@ -2,6 +2,26 @@ module TestSRTCProvider
 
 using PipeWireAORTC: ParameterSource
 
+function build_srtc_property_worker(contract, settings, check)
+    check()
+    contract.property == "loop:gain" && contract.type === Float32 || error("wrong contract")
+    function solve(recipe, check)
+        check()
+        recipe == "wrong-type" && return -0.3
+        recipe == "wrong-sign" && return 0.3f0
+        if recipe == "expire"
+            path = settings["receipt"] * ".scalar-expire"
+            touch(path)
+            timedwait(() -> isfile(path * ".release"), 5) == :ok || error("solve timed out")
+            return -0.1f0
+        end
+        recipe == "new" && return -0.3f0
+        error("unknown recipe")
+    end
+    return ParameterSource.SRTCPropertyWorker(solve;
+        shutdown = () -> touch(settings["receipt"] * ".scalar"))
+end
+
 function build_srtc_worker(contract, settings, check)
     contract.format.shape == (2,) || error("wrong output contract")
     contract.schema == "test/reference-f32/1" || error("wrong schema")

@@ -935,6 +935,20 @@ end
     @test received.result.details.sequence == 5
     @test !received.result.details.active_adoption_observed
     @test gate.pending === nothing && Hsm.current(m) === :Running
+    scalar = R.RunnerCommand(:srtc_property, "science", "loop:gain", "select", Int64(4))
+    header = C.RequestHeader(controller, gate.instance, Int64(8), R.operation_id(scalar), SECOND)
+    S.Ingress.receive!(gate, S.SessionCodec.encode_request(header, scalar), Int64(0))
+    ticket = something(gate.pending)
+    S.submit!(m, S.Request(ticket, UInt64(18)))
+    @test m.effect.effect.payload ==
+        S.ParameterSource.SRTCRequest(scalar.args..., controller; property = true)
+    row = Pod(S.policy_struct(Pod("loop"), Pod(Int64(5)), Pod(Int64(5))))
+    acknowledge!(m, S.policy_struct(Pod("science"), Pod(S.policy_struct(row)), Pod(true)))
+    S.Ingress.complete!(gate, ticket, S.reply_pod(ticket, only(S.take_replies!(m))))
+    received = S.SessionCodec.decode_completion(gate.completion)
+    @test received.result.outcome == R.Active
+    @test only(received.result.details.generations).active == 5
+    @test gate.pending === nothing && Hsm.current(m) === :Running
 end
 
 @testset "Explicit effect parameter types survive ticket storage" begin
@@ -1095,7 +1109,7 @@ end
     @test length(m.replies) == 2
     @test_throws ArgumentError S.submit!(m, S.Request(S.SetParameter()))
     @test m.effect === ticket && length(m.replies) == 2
-    @test_throws ArgumentError S.Request(19)
+    @test_throws ArgumentError S.Request(20)
     @test_throws ArgumentError S.Machine(0)
 end
 

@@ -899,6 +899,11 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
             Tuple{String,String,String,Int64},
             SubmitParameter{ParameterSource.SRTCRequest},
         ),
+        (
+            ComputeProperty,
+            Tuple{String,String,String,Int64},
+            SubmitParameter{ParameterSource.SRTCRequest},
+        ),
     )
     for (command, payload, effect) in controls
         Base.precompile(submit!, (fieldtype(T, :machine), Request{command,payload}))

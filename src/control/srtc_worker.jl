@@ -19,11 +19,13 @@ end
 SRTCWorker(solve, write!; shutdown = () -> nothing) = SRTCWorker(solve, write!, shutdown)
 
 """
-    SRTCRequest(graph, inlet, recipe, previous)
+    SRTCRequest(graph, inlet, recipe, previous; property = false)
 
 Request a declared worker recipe if the last submitted sequence equals
 `previous` (zero initially). A completion confirms queueing only. Check the
-graph's active generation separately. Never replay an unknown outcome.
+graph's active generation separately. For a scalar proposal use `property = true`,
+the qualified property name and its active generation. Only MediaSession
+can apply the proposal. Never replay an unknown outcome.
 """
 struct SRTCRequest
     graph::String
@@ -31,21 +33,27 @@ struct SRTCRequest
     recipe::String
     previous::Int64
     controller::Union{Nothing,Envelope.ControllerIdentity}
-    function SRTCRequest(graph, inlet, recipe, previous::Integer, controller = nothing)
+    property::Bool
+    function SRTCRequest(
+        graph, inlet, recipe, previous::Integer, controller = nothing; property::Bool = false,
+    )
         !(previous isa Bool) && 0 <= previous < typemax(Int64) ||
             throw(ArgumentError("invalid previous sequence"))
         return new(_string(graph; maximum = 16 * 1024), _string(inlet; maximum = 16 * 1024),
-            _string(recipe; maximum = 128), previous, controller)
+            _string(recipe; maximum = 128), previous, controller, property)
     end
 end
 
 const SRTC_OPERATION = Runner.SRTC_OPERATION
-Client.operation_id(::Profile, ::SRTCRequest) = SRTC_OPERATION
+Client.operation_id(::Profile, request::SRTCRequest) =
+    request.property ? Runner.SRTC_PROPERTY_OPERATION : SRTC_OPERATION
 parameter_address(request::SRTCRequest) = (request.graph, request.inlet)
 
 function Client.encode_request(::Profile, header::Envelope.RequestHeader, request::SRTCRequest)
-    header.operation == SRTC_OPERATION || throw(ArgumentError("wrong SRTC operation"))
-    command = Runner.RunnerCommand(:srtc, request.graph, request.inlet, request.recipe, request.previous)
+    header.operation == Client.operation_id(PROFILE, request) ||
+        throw(ArgumentError("wrong SRTC operation"))
+    command = Runner.RunnerCommand(request.property ? :srtc_property : :srtc,
+        request.graph, request.inlet, request.recipe, request.previous)
     request.controller === nothing && return Runner.encode_request(header, command)
     return _forward_request(header, command, request.controller)
 end
@@ -87,7 +95,7 @@ function _start_worker!(source, slot::SRTCSlot, check)
     return nothing
 end
 
-function _stop_worker!(slot::SRTCSlot)
+function _stop_worker!(slot)
     worker = slot.worker
     slot.worker = nothing
     worker === nothing || Base.invokelatest(worker.shutdown)

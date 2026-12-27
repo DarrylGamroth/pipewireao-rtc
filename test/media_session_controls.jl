@@ -997,6 +997,52 @@ end
     )
     @test length(runtime.submitted) == 1
 end
+@testset "SRTC scalar computation uses the admitted native property writer" begin
+    profile = ParameterSource.PROFILE
+    original = CC.ControllerIdentity(UInt32(12), UInt64(13), Int64(14))
+    target = "controller:gain"
+    recipe = ParameterSource.SRTCRequest("graph", target, "select", 2, original; property = true)
+    declaration = Dict("graph" => "graph", "property" => target, "type" => "Float32",
+        "minimum" => 0.01, "maximum" => 0.5, "srtc" => Dict("provider" => "TestSRTCProvider"))
+    info = Pod(PipeWireAO.prop_info_param(SPA.PropInfo(target, Pod(Float32(1)))))
+    props(generation, gain) = Pod(PipeWireAO.props_param(SPA.Props([
+        "controller:requested-generation" => Pod(Int64(generation)),
+        "controller:active-generation" => Pod(Int64(generation)),
+        target => Pod(Float32(gain)),
+    ])))
+    function service(initial, current; kind = "Float32")
+        owner = Owner(profile, ControlClient.Observation(profile, Int64(17), UInt32(19)),
+            UInt64(1), UInt32(19), Int64(17), false)
+        completion = ControlClient.encode_completion(profile,
+            CC.ReplyHeader(IDENTITY, Int64(17), Int64(1), UInt32(19), Int32(0)),
+            "graph", target, Int64(0), false, false, "", 0.3f0)
+        return Runtime([[props(initial, 0.1)], [capability(profile)],
+                [capability(profile), completion], [info], [props(current, 0.1)],
+                [props(3, 0.3)]];
+            configuration = Dict("session" => Dict("srtc-properties" => [merge(declaration, Dict("type" => kind))],
+                "links" => [])), parameters = owner,
+            properties = Dict("pipewireao.rtc-control.protocol" => ControlClient.PROTOCOL,
+                "pipewireao.rtc-control.profile" => ControlClient.profile_name(profile),
+                "pipewireao.rtc-control.instance" => "17",
+                "pipewireao.rtc-control.owner-pid" => "19"))
+    end
+    runtime = service(2, 2)
+    @test submit_parameter!(runtime, job(runtime; origin = ReadyOrigin()), recipe) isa ParameterRefusal
+    @test isempty(runtime.submitted)
+    receipt = submit_parameter!(runtime, job(runtime), recipe)
+    @test policy_bool(receipt.values[3])
+    @test length(runtime.submitted) == 2
+    @test last(ControlClient.decode_request(profile, first(runtime.submitted))) == recipe
+    @test PipeWireAO.pod_value(Float32, named_values(last(runtime.submitted))[target]) === 0.3f0
+    mismatch = service(2, 2; kind = "Float64")
+    @test submit_parameter!(mismatch, job(mismatch), recipe) isa ParameterRefusal
+    @test isempty(mismatch.submitted)
+    for (initial, current, count) in ((3, 3, 0), (2, 3, 1))
+        runtime = service(initial, current)
+        @test submit_parameter!(runtime, job(runtime), recipe) isa ParameterRefusal
+        @test length(runtime.submitted) == count
+    end
+end
 @testset "property admission follows the effect ticket origin" begin
     info = Pod(PipeWireAO.prop_info_param(SPA.PropInfo("controller:gain", Pod(Float32(1)))))
     props(generation, gain) = Pod(

@@ -31,7 +31,7 @@ end
 function install_direct_parameters!(package, prefix, project, spec, session, external, julia; site_runtime = nothing)
     sources = filter(D.is_runtime_parameter,
         session["sources"])
-    isempty(sources) && return nothing
+    isempty(sources) && !haskey(session, "srtc-properties") && return nothing
     any(owner -> owner["role"] == "parameters", spec["owners"]) &&
         fail("parameter transport role conflicts with a declared owner")
     runtime = joinpath(package, "systemd")

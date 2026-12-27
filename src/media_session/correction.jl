@@ -441,7 +441,9 @@ function set_conditions!(runtime, job, origin, properties)
     return policy_struct(PolicyPod("@source"), PolicyPod(policy_struct(row)), PolicyPod(true))
 end
 
-function update_properties!(runtime, job, origin::AbstractOrigin, payload::Tuple)
+function update_properties!(runtime, job, origin::AbstractOrigin, payload::Tuple;
+    generation = nothing,
+)
     name, properties = payload
     expected = get(payload, 3, nothing)
     name == "@source" && return set_conditions!(runtime, job, origin, properties)
@@ -467,6 +469,11 @@ function update_properties!(runtime, job, origin::AbstractOrigin, payload::Tuple
             throw(ArgumentError("undeclared, read-only or incompatible property: $key"))
     end
     before = named_properties!(runtime, job, handle)
+    if generation !== nothing
+        current_property_generation(before, only(names), generation) ||
+            return ParameterRefusal("SRTC property generation changed during computation")
+        check_parameter_correction(before)
+    end
     check_correction!(runtime, origin, name, before, updates, declarations, expected)
     baseline = property_baseline(origin, before, names)
     setparam!(
@@ -518,9 +525,49 @@ update_properties!(runtime, job, command::RunnerCodec.RunnerCommand{:properties_
 submit_parameter!(runtime, job, payload::Tuple) =
     submit_parameter!(runtime, job, RunnerCodec.RunnerCommand(:parameter, payload...))
 
+function current_property_generation(values, node, generation)
+    return correction_long(values, node * ":requested-generation") == generation &&
+           correction_long(values, node * ":active-generation") == generation
+end
+
+# The worker never sees a graph handle. A proposal is still reversible until
+# update_properties! applies the ordinary session policy and writes Props.
+function submit_property!(runtime, job, command::ParameterSource.SRTCRequest)
+    job.ticket.origin isa RunningOrigin ||
+        return ParameterRefusal("SRTC property requires Running")
+    name, property = ParameterSource.parameter_address(command)
+    session = runtime.configuration["session"]
+    slots = ParameterSource.property_slots(get(session, "srtc-properties", []))
+    index = findfirst(s -> s.graph == name && s.property == property, slots)
+    index === nothing && return ParameterRefusal("undeclared SRTC property")
+    slot = slots[index]
+    handle = get(runtime.graphs, name, UInt64(0))
+    handle != 0 && runtime.parameters !== nothing ||
+        return ParameterRefusal("missing graph or SRTC owner")
+    node = first(split(property, ':'))
+    before = named_properties!(runtime, job, handle)
+    haskey(before, property) &&
+        PipeWireAO.pod_type(before[property]) == PipeWireAO.pod_type(PolicyPod(slot.lower)) ||
+        return ParameterRefusal("missing or incompatible SRTC property")
+    current_property_generation(before, node, command.previous) ||
+        return ParameterRefusal("stale or pending SRTC property generation")
+    check_parameter_correction(before)
+    reply = request_owner!(runtime, job, runtime.parameters, command)
+    reply.graph == name && reply.inlet == property && !reply.submitted &&
+        !reply.active_adoption_observed && iszero(reply.sequence) ||
+        throw(ArgumentError("invalid SRTC property reply"))
+    reply.header.result == 0 || return ParameterRefusal(reply.message)
+    value = ParameterSource.check_proposal(slot, reply.proposal)
+    scalar = RunnerCodec._scalar_value(PolicyPod(value); finite = true)
+    return update_properties!(runtime, job, job.ticket.origin,
+        (name, Dict(property => scalar)); generation = command.previous)
+end
+
 function submit_parameter!(runtime, job, command::Union{
     RunnerCodec.RunnerCommand{:parameter},ParameterSource.NdArrayParameter,ParameterSource.SRTCRequest,
 })
+    command isa ParameterSource.SRTCRequest && command.property &&
+        return submit_property!(runtime, job, command)
     name, inlet = ParameterSource.parameter_address(command)
     handle = get(runtime.graphs, name, UInt64(0))
     handle != 0 || throw(ArgumentError("undeclared scientific graph"))
