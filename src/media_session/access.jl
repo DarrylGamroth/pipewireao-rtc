@@ -56,15 +56,12 @@ function verify_site_manager(access, registry, info, client_id)
     return verify_manager(access, client.properties)
 end
 
-# PW_CLIENT_NODE_FACTORY in the PipeWireAO 5 SDK (extensions/client-node.h).
-const CLIENT_NODE_FACTORY = "client-node-v8"
-
 # Never grant wildcard access. In particular, read permission on a Factory
 # permits creating objects. Client nodes are needed for the controller marker.
 function visible_object(object, endpoint = nothing)
     object.id == endpoint && return false
     object.type == "PipeWire:Interface:Factory" &&
-        return get(object.properties, "factory.name", "") == CLIENT_NODE_FACTORY
+        return get(object.properties, "factory.name", "") == PipeWireAO.CLIENT_NODE_FACTORY
     return object.type in (
         "PipeWire:Interface:Client", "PipeWire:Interface:Node",
         "PipeWire:Interface:Port", "PipeWire:Interface:Link",
