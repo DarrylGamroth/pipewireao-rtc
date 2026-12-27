@@ -86,9 +86,6 @@ function independent_camera_configuration(directory; closed)
                         "command_limits" => [-1, 1],
                         "slew_limit" => nothing,
                         "initial_current" => nothing,
-                        "quantization_origin" => nothing,
-                        "quantization_step" => nothing,
-                        "dither_seed" => nothing,
                     ),
                 ),
                 command_map(

@@ -72,7 +72,7 @@ end
 function analysis_endpoint(registry, endpoint, direction)
     nodes = PipeWireAO.find_globals(
         registry;
-        interface = "PipeWire:Interface:Node",
+        interface = PipeWireAO.NODE_INTERFACE,
         properties = ("node.name" => endpoint.node,),
     )
     length(nodes) <= 1 || error("Ambiguous analysis node $(endpoint.node)")
@@ -80,7 +80,7 @@ function analysis_endpoint(registry, endpoint, direction)
     node = only(nodes)
     ports = PipeWireAO.find_globals(
         registry;
-        interface = "PipeWire:Interface:Port",
+        interface = PipeWireAO.PORT_INTERFACE,
         properties = (
             "node.id" => string(node.id),
             "port.name" => endpoint.port,
@@ -278,7 +278,7 @@ function analysis_connections(
                 )
                 PipeWireAO.create_object(
                     core,
-                    "spa-node-factory",
+                    PipeWireAO.SPA_NODE_FACTORY,
                     PipeWireAO.Node;
                     on_error = (_, _, error) -> native_error(error),
                     properties,
@@ -346,7 +346,7 @@ function analysis_connections(
                 ) || error("Analysis endpoint changed before linking")
                 PipeWireAO.create_object(
                     core,
-                    "link-factory",
+                    PipeWireAO.LINK_FACTORY,
                     PipeWireAO.Link;
                     on_info = analysis_link_observer(link_state, output, input),
                     properties = Dict(

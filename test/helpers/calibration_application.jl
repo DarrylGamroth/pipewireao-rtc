@@ -13,8 +13,7 @@ function write_calibration_controller(application, background)
                   config = { image_size = [ $rows $columns ] initial_flat = null initial_background = null } }
                 { name = conditioner type = ndarray label = pdm-command-f32
                   config = { actuator_count = 2 command_limits = [ -1 1 ] slew_limit = null
-                             initial_current = null quantization_origin = null
-                             quantization_step = null dither_seed = null } }
+                             initial_current = null } }
             ]
             links = []
             inputs = [ "pixels:raw" "pixels:background" "conditioner:requested" ]

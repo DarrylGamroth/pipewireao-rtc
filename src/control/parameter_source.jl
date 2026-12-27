@@ -36,7 +36,18 @@ const Endpoint = ControlEndpoint
 const Runner = RunnerCodec
 const Bootstrap = OwnerBootstrapRuntime
 const SPA = PipeWireAO.SPA
-const MAX_BYTES = 512 * 1024 * 1024
+const SOURCE_BUFFERS = 2
+
+# File and inline sources need a staging copy. Workers write into the pool.
+function _admit_source_bytes(total, extent, payload_limit, live_limit;
+    live = Base.checked_mul(total, 1 + SOURCE_BUFFERS), copies = 1 + SOURCE_BUFFERS,
+)
+    extent <= payload_limit - total ||
+        throw(ArgumentError("aggregate parameter payload exceeds $payload_limit bytes"))
+    extent <= (live_limit - live) ÷ copies ||
+        throw(ArgumentError("staged parameters and requested pool exceed $live_limit bytes"))
+    return total + extent
+end
 const MAX_SOURCES = 32
 const IDLE = UInt8(0)
 const PENDING = UInt8(1)
@@ -64,7 +75,10 @@ struct NdArrayParameter{P<:Runner.ParameterNdArray}
     controller::Envelope.ControllerIdentity
 end
 
-const ParameterCommand = Union{Command,NdArrayParameter}
+public SRTCWorker, SRTCRequest
+include("srtc_worker.jl")
+
+const ParameterCommand = Union{Command,NdArrayParameter,SRTCRequest}
 const Arguments = Tuple{String,String,String,Vector{UInt32},String,String}
 Client.profile_name(::Profile) = "pipewireao.rtc.parameter-source/1"
 const CAP_NAMES = Client.capability_keys("pipewireao.rtc.parameter-source")
@@ -80,9 +94,12 @@ function Client.encode_request(
     base = Runner.RunnerCommand(:parameter_ndarray, command.graph, command.inlet, command.parameter)
     header.operation == Client.operation_id(profile, command) ||
         throw(ArgumentError("parameter owner operation differs from command"))
+    return _forward_request(header, base, command.controller)
+end
+
+function _forward_request(header, base, controller)
     Runner._preflight_request(base, sizeof(Envelope.encode_request(header, _struct())))
     fields = Runner._request_fields(base, base.args).values
-    controller = command.controller
     push!(fields, Pod(_struct(
         Pod(SPA.Id(controller.global_id)), Pod(reinterpret(Int64, controller.serial)),
         Pod(controller.instance),
@@ -92,8 +109,12 @@ end
 function Client.decode_request(
     ::Profile, header::Envelope.RequestHeader, payload::SPA.Struct
 )
+    if header.operation == SRTC_OPERATION && length(payload.values) == 4
+        return SRTCRequest(Runner.decode_request(header, payload).args...)
+    end
     header.operation == 14 && return Runner.decode_request(header, payload)
-    header.operation == Runner.PARAMETER_NDARRAY_OPERATION && length(payload.values) == 5 ||
+    header.operation in (Runner.PARAMETER_NDARRAY_OPERATION, SRTC_OPERATION) &&
+        length(payload.values) == 5 ||
         throw(ArgumentError("unknown parameter owner request"))
     base = Runner.decode_request(header, SPA.Struct(payload.values[1:4]))
     identity = Runner._arity(Runner._fields(payload.values[5]), 3)
@@ -101,6 +122,7 @@ function Client.decode_request(
         Runner._id(identity[1]), reinterpret(UInt64, Runner._long(identity[2])),
         Runner._long(identity[3]),
     )
+    header.operation == SRTC_OPERATION && return SRTCRequest(base.args..., controller)
     return NdArrayParameter(base.args..., controller)
 end
 
@@ -153,7 +175,7 @@ function Client.encode_completion(
     message::AbstractString,
 )
     header.controller !== nothing &&
-        header.operation in (14, Runner.PARAMETER_NDARRAY_OPERATION) && header.result <= 0 ||
+        header.operation in (14, Runner.PARAMETER_NDARRAY_OPERATION, SRTC_OPERATION) && header.result <= 0 ||
         throw(ArgumentError("invalid parameter completion header"))
     sequence >= 0 && (!submitted || sequence > 0) && !active ||
         throw(ArgumentError("parameter source cannot claim active adoption"))
@@ -236,7 +258,7 @@ struct Publication{E<:Endpoint.Endpoint,T<:Endpoint.Ticket}
     ticket::T
 end
 
-"One immutable declared mapping and one privately owned preallocated payload slot."
+"One declared mapping with either a private staging slot or a mapped worker."
 mutable struct Source
     node_name::String
     graph::String
@@ -245,10 +267,11 @@ mutable struct Source
     schema::String
     format::NdArrayFormat
     bytes::Vector{UInt8}
+    srtc::Union{Nothing,SRTCSlot}
     initial::Bool
     initial_provenance::Union{Nothing,Dict{String,Any}}
     buffer::StreamBuffer
-    stride::Int32
+    stride::Int64
     phase::UInt8                 # ThreadLoop lock, including native callbacks
     initial_pending::Bool        # Explicit preload, which has no controller ticket
     publication::Union{Nothing,Publication}
@@ -278,7 +301,7 @@ _declaration_fields(row, fields) =
 _declaration_fields(row::AbstractDict, fields) =
     fields ⊆ Set(keys(row)) &&
     Set(keys(row)) ⊆
-    union(fields, Set(("initial_artifact",))) ||
+    union(fields, Set(("initial_artifact", "srtc"))) ||
     throw(ArgumentError("invalid parameter declaration fields"))
 _declaration_shape(dimensions) = throw(ArgumentError("invalid parameter shape"))
 function _declaration_shape(dimensions::AbstractVector)
@@ -317,19 +340,25 @@ The root object has exactly `version=2` and `sources`. Each source declares
 an optional `initial_artifact` with a FITS `path`, one-based `hdu` and `axes`.
 Relative paths resolve from the configuration directory. Multidimensional
 images require explicit axes. Omit the artifact to start without publication.
-At most 32 mappings may occupy a combined 512 MiB of packed storage.
+For an SRTC producer, supply `srtc` with a provider package name and optional
+settings instead of an artifact. No private staging slot is allocated.
+At most 32 mappings share the packed payload budget (512 MiB by default).
 """
 function read_declarations(path::AbstractString, wake::Base.Event; check = () -> nothing)
     Base.ENDIAN_BOM == 0x04030201 ||
         throw(ArgumentError("parameter owner requires a little-endian host"))
     config = Common.read_json(path; maximum = 1024 * 1024)
     _declaration_config(config)
+    payload_limit = Runner._parameter_limit()
+    live_limit = Runner._byte_limit(
+        "PIPEWIREAO_RTC_PARAMETER_LIVE_BYTES", (1 + SOURCE_BUFFERS) * Runner.DEFAULT_PARAMETER_BYTES
+    )
     rows = config["sources"]
     _declaration_rows(rows)
     declarations = []
     mappings = Set{Tuple{String,String}}()
     names = Set{String}()
-    total = 0
+    total = live = 0
     fields = Set((
         "node_name", "graph", "inlet", "element_type", "shape", "layout", "schema"
     ))
@@ -346,14 +375,11 @@ function read_declarations(path::AbstractString, wake::Base.Event; check = () ->
         dimensions = row["shape"]
         _declaration_shape(dimensions)
         shape = UInt32.(dimensions)
-        extent = 4
-        for dimension in shape
-            extent = Base.checked_mul(extent, Int(dimension))
-            extent <= MAX_BYTES || throw(ArgumentError("parameter payload exceeds 512 MiB"))
-        end
-        total = Base.checked_add(total, extent)
-        total <= MAX_BYTES ||
-            throw(ArgumentError("aggregate parameter payload exceeds 512 MiB"))
+        extent = Runner._parameter_bytes(shape, payload_limit)
+        srtc = _srtc_slot(row)
+        copies = SOURCE_BUFFERS + Int(srtc === nothing)
+        total = _admit_source_bytes(total, extent, payload_limit, live_limit; live, copies)
+        live += copies * extent
         layout = if row["layout"] == "row-major"
             NdArray.ROW_MAJOR
         elseif row["layout"] == "column-major"
@@ -389,12 +415,14 @@ function read_declarations(path::AbstractString, wake::Base.Event; check = () ->
         push!(names, name)
         push!(mappings, (graph, inlet))
         format = NdArrayFormat(NdArray.F32_LE, shape; layout)
-        push!(declarations, (; name, graph, inlet, shape, schema, initial, format, extent))
+        push!(declarations, (; name, graph, inlet, shape, schema, initial, format, extent, srtc))
     end
     sources = Source[]
     for declaration in declarations
         check()
-        bytes, provenance = _initial_payload(declaration.initial, declaration; check)
+        slot = declaration.srtc
+        bytes, provenance = slot === nothing ?
+            _initial_payload(declaration.initial, declaration; check) : (UInt8[], nothing)
         if provenance !== nothing
             provenance["publication_storage_order"] =
                 declaration.format.layout == NdArray.ROW_MAJOR ? "row-major" :
@@ -404,9 +432,11 @@ function read_declarations(path::AbstractString, wake::Base.Event; check = () ->
         check()
         axis =
             declaration.format.layout == NdArray.ROW_MAJOR ? length(declaration.shape) : 1
-        stride = Int32(4 * Int(declaration.shape[axis]))
+        stride = 4 * Int64(declaration.shape[axis])
         parameters = (
-            Pod(buffers_param(buffers = 2, blocks = 1, size = length(bytes))),
+            Pod(buffers_param(; buffers = SOURCE_BUFFERS, blocks = 1, size = declaration.extent,
+                (slot === nothing ? (;) : (; data_types = 1 << Int(SPA.DATA_MEM_FD),
+                    metadata_types = 1 << Int(SPA.META_HEADER)))...)),
             Pod(header_metadata_param()),
         )
         push!(
@@ -419,6 +449,7 @@ function read_declarations(path::AbstractString, wake::Base.Event; check = () ->
                 declaration.schema,
                 declaration.format,
                 bytes,
+                slot,
                 declaration.initial !== nothing,
                 provenance,
                 StreamBuffer(),
@@ -507,7 +538,7 @@ function _publication_valid!(source::Source)
             authority = something(source.publication)
             Endpoint.check_ticket(authority.endpoint, authority.ticket)
             command = authority.ticket.command
-            if command isa NdArrayParameter
+            if command isa NdArrayParameter || (command isa SRTCRequest && command.controller !== nothing)
                 parameter_controller(something(authority.endpoint.registry), command.controller)
             end
         end
@@ -598,6 +629,10 @@ function _prepare_source!(source::Source, transport, runtime::Bootstrap.Runtime)
         ),
         on_process = Process(source),
         on_buffer_added = (stream, _buffer) -> (_publish_pending!(source, stream); nothing),
+        on_buffer_removed = (_, _) -> begin
+            source.srtc === nothing || (source.srtc.pool += 1)
+            nothing
+        end,
         on_state_changed = (stream, old, current, message) -> begin
             if current == PipeWireAO.LibPipeWire.PW_STREAM_STATE_ERROR || (
                 current == PipeWireAO.LibPipeWire.PW_STREAM_STATE_UNCONNECTED &&
@@ -621,10 +656,13 @@ function _prepare_source!(source::Source, transport, runtime::Bootstrap.Runtime)
             nothing
         end,
         on_param_changed = (stream, id, parameter) -> begin
-            id == SPA.PARAM_FORMAT && parameter !== nothing || return nothing
+            id == SPA.PARAM_FORMAT || return nothing
+            source.srtc === nothing || (source.srtc.negotiated = false)
+            parameter === nothing && return nothing
             try
                 _validate_format(parameter, source.format, source.schema)
                 update_params!(stream, source.parameters)
+                source.srtc === nothing || (source.srtc.negotiated = true)
             catch error
                 source.failure = error
             end
@@ -645,7 +683,8 @@ function _prepare_source!(source::Source, transport, runtime::Bootstrap.Runtime)
     connect!(
         source.stream,
         :output;
-        flags = STREAM_MAP_BUFFERS | STREAM_INACTIVE | STREAM_DONT_RECONNECT |
+        flags = (source.srtc === nothing ? STREAM_MAP_BUFFERS : UInt32(0)) |
+                STREAM_INACTIVE | STREAM_DONT_RECONNECT |
                 STREAM_NO_CONVERT,
         params = (
             ndarray_format(
@@ -782,7 +821,7 @@ end
 
 function parameter_controller(registry, controller::Envelope.ControllerIdentity)
     object = parameter_global(
-        registry, controller.global_id, controller.serial, "PipeWire:Interface:Node",
+        registry, controller.global_id, controller.serial, PipeWireAO.NODE_INTERFACE,
     )
     # MediaSession proved the original controller profile and instance from
     # bound NodeInfo. Its authenticated forward pins that Node incarnation.
@@ -790,7 +829,7 @@ function parameter_controller(registry, controller::Envelope.ControllerIdentity)
     client_id !== nothing && client_id != 0 ||
         throw(ArgumentError("parameter controller client is unavailable"))
     client = PipeWireAO.find_global(registry, client_id)
-    client !== nothing && client.type == "PipeWire:Interface:Client" &&
+    client !== nothing && client.type == PipeWireAO.CLIENT_INTERFACE &&
         tryparse(UInt64, get(client.properties, "object.serial", "")) !== nothing ||
         throw(ArgumentError("parameter controller client incarnation is unavailable"))
     return client_id
@@ -827,6 +866,12 @@ function stage_parameter!(runtime, endpoint, active, sources, session_controller
                 ArgumentError("parameter publication already pending")
             )
         end
+        if active.command isa SRTCRequest
+            active.header.controller == session_controller ||
+                throw(ArgumentError("SRTC update requires the admitted session controller"))
+            return _compute_parameter!(runtime, endpoint, active, selected, active.command)
+        end
+        selected.srtc === nothing || throw(ArgumentError("SRTC port requires a worker request"))
         read_parameter!(runtime, endpoint, active, selected, active.command, session_controller)
         with_thread_loop_lock(endpoint.loop) do _
             stage_publication!(selected, endpoint, active)
@@ -951,7 +996,7 @@ function prepare_parameter_ndarrays!(runtime, endpoint_type, ticket_type, source
         # slot. This source has no bootstrap authority or native output stream.
         source = Source(
             "", command.graph, command.inlet, collect(format.shape), something(parameter.schema, ""),
-            format, zeros(UInt8, sizeof(Float32)), false, nothing, StreamBuffer(), Int32(4),
+            format, zeros(UInt8, sizeof(Float32)), nothing, false, nothing, StreamBuffer(), Int32(4),
             IDLE, false, nothing, nothing, nothing, Int64(0), nothing, nothing,
             (Pod(nothing), Pod(nothing)), wake,
         )
@@ -996,6 +1041,10 @@ function run_owner(
         ) || throw(
             ArgumentError("parameter data and control endpoint names must be distinct")
         )
+        for source in sources
+            source.srtc === nothing || _start_worker!(source, source.srtc,
+                () -> Bootstrap.preparation_check!(runtime))
+        end
         with_thread_loop_lock(transport.loop) do _
             for source in sources
                 _prepare_source!(source, transport, runtime)
@@ -1141,6 +1190,13 @@ function run_owner(
             end
         catch error
             push!(failures, error)
+        end
+        for source in Iterators.reverse(sources)
+            try
+                source.srtc === nothing || _stop_worker!(source.srtc)
+            catch error
+                push!(failures, error)
+            end
         end
     end
     isempty(failures) ||

@@ -910,6 +910,33 @@ end
     @test isempty(S.take_replies!(m))
 end
 
+@testset "Session routes a recipe and returns its correlated submission sequence" begin
+    identity = S.Identity(21, 22, 23, 24)
+    controller = C.ControllerIdentity(UInt32(21), UInt64(22), Int64(23))
+    gate = S.Ingress.Gate(1; clock = zero_clock(), owner_pid = 2)
+    S.Ingress.controllers!(gate, [S.Ingress.Controller(identity, "recipe selection")])
+    S.Ingress.state!(gate, R.Running)
+    S.Ingress.take_actions!(gate)
+    command = R.RunnerCommand(:srtc, "science", "reference", "nominal", Int64(4))
+    header = C.RequestHeader(controller, gate.instance, Int64(7), R.operation_id(command), SECOND)
+    S.Ingress.receive!(gate, S.SessionCodec.encode_request(header, command), Int64(0))
+    ticket = something(gate.pending)
+    m = running()
+    S.submit!(m, S.Request(ticket, UInt64(17)))
+    @test m.effect.deadline == SECOND
+    @test m.effect.effect.payload == S.ParameterSource.SRTCRequest(command.args..., controller)
+    details = S.policy_struct(Pod("science"), Pod("reference"), Pod(Int64(5)), Pod(false))
+    acknowledge!(m, details)
+    reply = only(S.take_replies!(m))
+    S.Ingress.complete!(gate, ticket, S.reply_pod(ticket, reply))
+    received = S.SessionCodec.decode_completion(gate.completion)
+    @test received.header.token == 7 && received.header.controller == controller
+    @test received.result.outcome == R.Submitted
+    @test received.result.details.sequence == 5
+    @test !received.result.details.active_adoption_observed
+    @test gate.pending === nothing && Hsm.current(m) === :Running
+end
+
 @testset "Explicit effect parameter types survive ticket storage" begin
     parameter = first(R.parameter_ndarray_workload(1))
     controller = S.ControlCodec.ControllerIdentity(UInt32(21), UInt64(22), Int64(23))
@@ -934,10 +961,14 @@ end
         S.SetParameterNdArray(); token = 7, deadline = SECOND,
         payload = ("science", "reference", parameter), controller,
     )
+    recipe = S.Request(
+        S.ComputeParameter(); token = 8, deadline = SECOND,
+        payload = ("science", "reference", "nominal", Int64(0)), controller,
+    )
     refusal = S.ParameterRefusal("parameter transfer rejected")
-    for (admit, state) in ((ready, :Ready), (running, :Running))
+    for (admit, state) in ((ready, :Ready), (running, :Running)), candidate in (request, recipe)
         m = admit()
-        S.submit!(m, request)
+        S.submit!(m, candidate)
         acknowledge!(m, refusal)
         reply = only(S.take_replies!(m))
         @test reply.outcome === :Failed && reply.error == refusal.reason && !reply.unknown
@@ -1064,7 +1095,7 @@ end
     @test length(m.replies) == 2
     @test_throws ArgumentError S.submit!(m, S.Request(S.SetParameter()))
     @test m.effect === ticket && length(m.replies) == 2
-    @test_throws ArgumentError S.Request(18)
+    @test_throws ArgumentError S.Request(19)
     @test_throws ArgumentError S.Machine(0)
 end
 

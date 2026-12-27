@@ -179,9 +179,6 @@ end
             command_limits = (-limit, limit),
             slew_limit = nothing,
             initial_current = nothing,
-            quantization_origin = nothing,
-            quantization_step = nothing,
-            dither_seed = nothing,
             limiter_schema...,
         ),
     )

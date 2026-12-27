@@ -2,6 +2,28 @@ import PipeWireAO
 using Test, PipeWireAORTC, Sockets
 using PipeWireAORTC: SessionConfiguration
 
+@testset "SDK directories and native library resolve together" begin
+    D = PipeWireAORTC.DeploymentConfiguration
+    for relative in ("lib", "lib64", joinpath("lib", "platform"))
+        mktempdir() do prefix
+            directory = joinpath(prefix, relative)
+            mkpath(joinpath(directory, "pipewire-ao-5.0"))
+            mkpath(joinpath(directory, "spa-ao-5.0"))
+            mkpath(joinpath(prefix, "bin"))
+            touch(joinpath(prefix, "bin", "pipewire-ao"))
+            touch(joinpath(prefix, "bin", "pwao-spa-json-dump"))
+            library = touch(joinpath(directory, "libpipewire-ao-5.0.so"))
+            paths = D.installed_paths(prefix)
+            @test D.sdk_library(paths["library"]) == library
+            @test paths["modules"] == joinpath(directory, "pipewire-ao-5.0")
+            @test paths["spa"] == joinpath(directory, "spa-ao-5.0")
+            duplicate = mkpath(joinpath(prefix, "lib", "duplicate"))
+            touch(joinpath(duplicate, "libpipewire-ao-5.0.so"))
+            @test_throws D.DeploymentError D.installed_paths(prefix)
+        end
+    end
+end
+
 @testset "graph run control determines whether exclusive access is required" begin
     deployment = PipeWireAORTC.DeploymentConfiguration
     graph = Dict("node.name" => "test.graph")

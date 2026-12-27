@@ -69,7 +69,7 @@ function install_direct_parameters!(package, prefix, project, spec, session, ext
     push!(files, path)
     service = Dict("fragment" => path, "sha256" => C.sha256_file(path),
         "argv" => argv, "environment" => env,
-        "pipewire-library" => realpath(joinpath(paths["library"], "libpipewire-ao-0.3.so")))
+        "pipewire-library" => realpath(D.sdk_library(paths["library"])))
     site_runtime === nothing || (service["site-runtime"] = site_runtime)
     return (; unit = replace(template, "@." => "@%i."), owner, placement, files, service)
 end

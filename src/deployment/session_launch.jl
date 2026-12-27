@@ -12,6 +12,7 @@ Observed retained PID, invocation, or cgroup mismatches fence cleanup.
 module SessionLaunch
 
 import Clocks
+import PipeWireAO
 import PipeWireAO_jll
 
 import ..PipeWireAORTC
@@ -528,6 +529,10 @@ function write_parameter_config!(directory, package, spec, session, declared_lin
             "layout" => layout == "ROW_MAJOR" ? "row-major" : "column-major",
         )
         initial = get(get(session, "parameters", Dict()), string(target), nothing)
+        if haskey(source, "srtc")
+            initial === nothing || fail("SRTC source cannot preload a file")
+            row["srtc"] = PipeWireAORTC.ParameterSource.srtc_declaration(source["srtc"])
+        end
         if initial !== nothing
             initial isa AbstractDict && haskey(initial, "path") &&
                 keys(initial) ⊆ ("path", "hdu", "axes") ||

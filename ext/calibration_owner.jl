@@ -323,11 +323,11 @@ function calibration_endpoint(registry, node, direction, name)
     length(nodes) <= 1 || error("initial calibration node is ambiguous")
     isempty(nodes) && return nothing
     current = only(nodes)
-    current.type == "PipeWire:Interface:Node" ||
+    current.type == PipeWireAO.NODE_INTERFACE ||
         error("initial calibration endpoint is not a node")
     ports = find_globals(
         registry;
-        interface = "PipeWire:Interface:Port",
+        interface = PipeWireAO.PORT_INTERFACE,
         properties = ("node.id" => string(current.id), "port.direction" => direction),
     )
     name === nothing ||
@@ -358,7 +358,7 @@ function calibration_link(
         ) || error("initial calibration endpoint changed before linking")
         create_object(
             core,
-            "link-factory",
+            PipeWireAO.LINK_FACTORY,
             PipeWireAO.Link;
             on_info,
             on_removed,
@@ -1129,7 +1129,7 @@ recover_invalid_calibration_evidence(::ArgumentError) = nothing
 recover_invalid_calibration_evidence(error) = rethrow(error)
 
 calibration_nodes(registry, node::AbstractString) = find_globals(
-    registry; interface = "PipeWire:Interface:Node", properties = ("node.name" => node,)
+    registry; interface = PipeWireAO.NODE_INTERFACE, properties = ("node.name" => node,)
 )
 function calibration_nodes(registry, node)
     id = node_id(node)

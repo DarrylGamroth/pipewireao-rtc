@@ -60,8 +60,7 @@ function transport_test(socket, directory, daemon)
 { filter.graph = {
     nodes = [{ name = pdm label = pdm-command-f32 type = ndarray
         config = { actuator_count = 2 command_limits = [-0.5 0.5]
-            slew_limit = null initial_current = null quantization_origin = null
-            quantization_step = null dither_seed = null } }]
+            slew_limit = null initial_current = null } }]
     inputs = ["pdm:requested"]
     outputs = ["pdm:demanded" "pdm:constraint-feedback"]
 } }

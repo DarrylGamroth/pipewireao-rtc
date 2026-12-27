@@ -229,9 +229,9 @@ function request_owner!(runtime, job, owner::Owner, command)
                 )
                 reply === nothing && return nothing
                 result = reply.header.result
-                # Only the ndarray publisher reports a definitive refusal after forwarding.
+                # A definitive refusal means no parameter was submitted.
                 result == 0 || (
-                    command isa ParameterSource.NdArrayParameter &&
+                    command isa Union{ParameterSource.NdArrayParameter,ParameterSource.SRTCRequest} &&
                     reply isa ParameterSource.Completion &&
                     result == -Base.Libc.EINVAL && !reply.submitted
                 ) || throw(

@@ -11,9 +11,6 @@ function prepare_command(count; demanded_schema = DEMANDED_PDM_COMMAND_V1)
         "command_limits" => [-1, 1],
         "slew_limit" => nothing,
         "initial_current" => nothing,
-        "quantization_origin" => nothing,
-        "quantization_step" => nothing,
-        "dither_seed" => nothing,
     )
     if demanded_schema != DEMANDED_PDM_COMMAND_V1
         config["demanded_schema"] = demanded_schema

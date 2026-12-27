@@ -6,6 +6,28 @@ const Codec = PipeWireAORTC.ControlCodec
 const Parameter = PipeWireAORTC.ParameterSource
 const Session = PipeWireAORTC.SessionCodec
 
+@testset "Parameter payload and source storage admission" begin
+    limit = (Int64(1) << 32) + 4
+    shape = (UInt32(1), UInt32(limit ÷ 4))
+    key = "PIPEWIREAO_RTC_PARAMETER_BYTES"
+    withenv(key => string(limit)) do
+        @test Runner._parameter_bytes(shape) == limit
+        @test PipeWireAORTC.RunnerCommands._dimensions("1x1073741825") == collect(shape)
+        @test_throws ArgumentError Runner._parameter_bytes((1, 1073741826))
+        format = NdArrayFormat(NdArray.F32_LE, shape; layout = NdArray.ROW_MAJOR)
+        stream = Runner.ParameterStream(UInt32(30), UInt64(31), UInt32(32), UInt64(33))
+        @test Runner.ParameterNdArray(format, nothing, stream).data == stream
+        @test Parameter._admit_source_bytes(4, limit - 4, limit, 3limit) == limit
+        @test_throws ArgumentError Parameter._admit_source_bytes(4, limit, limit, 4limit)
+        @test_throws ArgumentError Parameter._admit_source_bytes(0, limit, limit, 3limit - 1)
+    end
+    for invalid in ("0", "-1", "invalid", "9223372036854775808")
+        withenv(key => invalid) do
+            @test_throws ArgumentError Runner._parameter_limit()
+        end
+    end
+end
+
 @testset "Native parameter ndarray codec" begin
     format = NdArrayFormat(NdArray.F32_LE, (2, 3); layout = NdArray.COLUMN_MAJOR)
     controller = Codec.ControllerIdentity(UInt32(9), UInt64(11), Int64(13))
@@ -38,17 +60,41 @@ const Session = PipeWireAORTC.SessionCodec
     @test_throws ArgumentError Runner.ParameterNdArray(format, nothing, Float32[1, 2])
     @test_throws ArgumentError Runner.ParameterNdArray(format, nothing, fill(Float32(NaN), 6))
 
-    large_format = NdArrayFormat(NdArray.F32_LE, (134_217_728,); layout = NdArray.ROW_MAJOR)
-    large = Runner.ParameterNdArray(
-        large_format, nothing,
-        Runner.ParameterStream(UInt32(30), UInt64(31), UInt32(32), UInt64(33)),
-    )
-    @test payload_size(large.format) == 512 * 1024 * 1024
-    @test length(Session.encode_request(header, Runner.RunnerCommand(:parameter_ndarray, "graph", "reference", large)).data) < 1024
-    @test_throws ArgumentError Runner.ParameterNdArray(
-        NdArrayFormat(NdArray.F32_LE, (134_217_729,); layout = NdArray.ROW_MAJOR),
-        nothing, large.data,
-    )
+    @testset "Streamed Float32 parameter admission" begin
+        key = "PIPEWIREAO_RTC_PARAMETER_BYTES"
+        stream = Runner.ParameterStream(UInt32(30), UInt64(31), UInt32(32), UInt64(33))
+        for limit in (2^29, 2^31, 2^32)
+            withenv(key => (limit == 2^29 ? nothing : string(limit))) do
+                @test Runner._parameter_limit() == limit
+                for bytes in (limit - 4, limit, limit + 4)
+                    shape = (bytes ÷ sizeof(Float32),)
+                    format = NdArrayFormat(
+                        NdArray.F32_LE, shape; layout = NdArray.ROW_MAJOR,
+                    )
+                    if bytes > limit
+                        @test_throws ArgumentError Runner.ParameterNdArray(
+                            format, nothing, stream,
+                        )
+                        @test_throws ArgumentError Parameter._admit_source_bytes(
+                            0, bytes, limit, 3bytes,
+                        )
+                        continue
+                    end
+                    parameter = Runner.ParameterNdArray(format, nothing, stream)
+                    @test Parameter._admit_source_bytes(0, bytes, limit, 3limit) == bytes
+                    command = Runner.RunnerCommand(
+                        :parameter_ndarray, "graph", "reference", parameter,
+                    )
+                    request = Session.encode_request(header, command)
+                    @test length(request.data) < 1024
+                    received = last(Runner.decode_request(request)).args[3]
+                    @test payload_size(received.format) == bytes
+                    @test received.data == stream
+                end
+            end
+        end
+    end
+
     oversized_inline = Runner.ParameterNdArray(
         NdArrayFormat(NdArray.F32_LE, (4096,); layout = NdArray.ROW_MAJOR),
         nothing, zeros(Float32, 4096),

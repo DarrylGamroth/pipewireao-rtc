@@ -7,7 +7,6 @@ using ..RunnerCodec
 export parse, render
 
 const MAX_ARGUMENTS = 128
-const MAX_PARAMETER_BYTES = 512 * 1024 * 1024
 
 _string(value) = throw(ArgumentError("runner command fields must be Strings"))
 function _string(value::String)
@@ -57,12 +56,7 @@ function _dimensions(value::String)
         push!(dimensions, dimension)
     end
     isempty(dimensions) && throw(ArgumentError("parameter dimensions must not be empty"))
-    bytes = UInt64(4)
-    for dimension in dimensions
-        bytes <= UInt64(MAX_PARAMETER_BYTES) ÷ dimension ||
-            throw(ArgumentError("declared parameter exceeds 536870912 bytes"))
-        bytes *= dimension
-    end
+    RunnerCodec._parameter_bytes(dimensions)
     return dimensions
 end
 
@@ -97,6 +91,12 @@ function _command(fields::Vector{String})
             values[name] = _scalar(fields[i+1], fields[i+2])
         end
         return RunnerCommand(:properties_set, fields[2], values)
+    end
+    if n == 5 && fields[1] == "srtc"
+        previous = tryparse(Int64, fields[5])
+        previous !== nothing && 0 <= previous < typemax(Int64) ||
+            throw(ArgumentError("invalid previous SRTC sequence"))
+        return RunnerCommand(:srtc, fields[2], fields[3], fields[4], previous)
     end
     if n == 7 && fields[1] == "parameter"
         return RunnerCommand(
@@ -241,6 +241,17 @@ function _render_result(result::RunnerResult{:properties_set}, ::Lifecycle)
             Dict("node" => g.node, "requested" => g.requested, "active" => g.active) for
             g in d.generations
         ],
+    )
+end
+
+function _render_result(result::RunnerResult{:srtc}, ::Lifecycle)
+    d = result.details
+    return Dict(
+        "outcome" => _outcome(result.outcome),
+        "graph" => d.graph,
+        "parameter" => d.parameter,
+        "sequence" => d.sequence,
+        "active_adoption_observed" => false,
     )
 end
 

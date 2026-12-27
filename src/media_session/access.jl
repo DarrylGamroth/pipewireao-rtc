@@ -51,7 +51,7 @@ function verify_site_manager(access, registry, info, client_id)
     get(info.properties, DeploymentConfiguration.MANAGER_UNIT_KEY, nothing) == access.unit ||
         throw(ArgumentError("independent core has no access policy for $(access.unit)"))
     client = PipeWireAO.find_global(registry, client_id)
-    client !== nothing && client.type == "PipeWire:Interface:Client" ||
+    client !== nothing && client.type == PipeWireAO.CLIENT_INTERFACE ||
         throw(ArgumentError("independent core refused MediaSession manager access"))
     return verify_manager(access, client.properties)
 end
@@ -60,11 +60,11 @@ end
 # permits creating objects. Client nodes are needed for the controller marker.
 function visible_object(object, endpoint = nothing)
     object.id == endpoint && return false
-    object.type == "PipeWire:Interface:Factory" &&
+    object.type == PipeWireAO.FACTORY_INTERFACE &&
         return get(object.properties, "factory.name", "") == PipeWireAO.CLIENT_NODE_FACTORY
     return object.type in (
-        "PipeWire:Interface:Client", "PipeWire:Interface:Node",
-        "PipeWire:Interface:Port", "PipeWire:Interface:Link",
+        PipeWireAO.CLIENT_INTERFACE, PipeWireAO.NODE_INTERFACE,
+        PipeWireAO.PORT_INTERFACE, PipeWireAO.LINK_INTERFACE,
     )
 end
 
@@ -116,7 +116,7 @@ function update!(session, event::AccessAdded)
     if object.id == endpoint
         authorize_controllers!(session, access)
         return
-    elseif object.type == "PipeWire:Interface:Client"
+    elseif object.type == PipeWireAO.CLIENT_INTERFACE
         props = object.properties
         if object.id == session.client_id
             return verify_manager(access, props)

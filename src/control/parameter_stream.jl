@@ -3,10 +3,10 @@
 function parameter_output(registry, controller, output::Runner.ParameterStream)
     client = parameter_controller(registry, controller)
     node = parameter_global(
-        registry, output.node, output.node_serial, "PipeWire:Interface:Node",
+        registry, output.node, output.node_serial, PipeWireAO.NODE_INTERFACE,
     )
     port = parameter_global(
-        registry, output.port, output.port_serial, "PipeWire:Interface:Port",
+        registry, output.port, output.port_serial, PipeWireAO.PORT_INTERFACE,
     )
     get(node.properties, "client.id", "") == string(client) &&
         get(port.properties, "node.id", "") == string(output.node) &&
@@ -18,7 +18,7 @@ end
 function parameter_input_port(registry, stream)
     node = node_id(stream)
     node in (UInt32(0), typemax(UInt32)) && return nothing
-    inputs = filter(find_globals(registry; interface = "PipeWire:Interface:Port")) do port
+    inputs = filter(find_globals(registry; interface = PipeWireAO.PORT_INTERFACE)) do port
         get(port.properties, "node.id", "") == string(node) &&
             get(port.properties, "port.direction", "") == "in"
     end
@@ -28,7 +28,7 @@ function parameter_input_port(registry, stream)
 end
 
 parameter_input_links(registry, port) =
-    filter(find_globals(registry; interface = "PipeWire:Interface:Link")) do link
+    filter(find_globals(registry; interface = PipeWireAO.LINK_INTERFACE)) do link
         get(link.properties, "link.input.port", "") == string(port)
     end
 
@@ -54,7 +54,7 @@ function verify_parameter_withdrawal!(runtime, endpoint, active, prefix)
     registry = something(endpoint.registry)
     with_thread_loop_lock(endpoint.loop) do _
         for (interface, key) in (
-            ("PipeWire:Interface:Node", "node.name"), ("PipeWire:Interface:Link", "object.path"),
+            (PipeWireAO.NODE_INTERFACE, "node.name"), (PipeWireAO.LINK_INTERFACE, "object.path"),
         )
             objects = find_globals(registry; interface)
             any(object -> startswith(get(object.properties, key, ""), prefix), objects) &&
@@ -92,7 +92,8 @@ function map_parameter_payload(data, extent, stride)
     seals >= 0 && seals & F_SEAL_SHRINK != 0 ||
         throw(ArgumentError("parameter ndarray buffer must be sealed against shrinking"))
     backing = stat(Base.RawFD(fd))
-    isfile(backing) && Int64(data_map_offset(data)) + capacity(data) <= backing.size ||
+    offset = data_map_offset(data)
+    isfile(backing) && offset <= backing.size && capacity(data) <= backing.size - offset ||
         throw(ArgumentError("parameter ndarray exceeds its backing extent"))
     return map_data(data), Int(chunk.offset)
 end
@@ -124,7 +125,7 @@ function receive_parameter!(
     format_ready = Ref(false)
     buffer_generation = Ref(UInt64(0))
     input_buffers = Pod(buffers_param(
-        buffers = 2, blocks = 1, size = length(source.bytes),
+        buffers = SOURCE_BUFFERS, blocks = 1, size = length(source.bytes),
         data_types = 1 << Int(SPA.DATA_MEM_FD),
     ))
     buffer = StreamBuffer()
@@ -197,7 +198,7 @@ function receive_parameter!(
             isempty(parameter_input_links(registry, input_port)) ||
                 throw(ArgumentError("parameter input already has a Link"))
             link = create_object(
-                core, "link-factory", PipeWireAO.Link;
+                core, PipeWireAO.LINK_FACTORY, PipeWireAO.Link;
                 properties = Dict(
                     "link.output.node" => string(output.node), "link.output.port" => string(output.port),
                     "link.input.node" => string(node_id(stream)),

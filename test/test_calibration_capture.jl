@@ -5,7 +5,7 @@ const PW = PipeWireAO.LibPipeWire
 
 function capture_payload(::Type{T}, count) where {T}
     memory = zeros(UInt8, count * sizeof(T))
-    chunk = Ref(PW.spa_chunk(UInt32(0), UInt32(length(memory)), Int32(sizeof(T)), Int32(0)))
+    chunk = Ref(PW.spa_chunk(UInt64(0), UInt64(length(memory)), Int64(sizeof(T)), Int32(0), UInt32(0)))
     records = MetadataSnapshot((
         MetadataRequirement(SPA.META_HEADER),
         MetadataRequirement(SPA.META_ACQUISITION_IDENTITY),

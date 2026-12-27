@@ -86,7 +86,7 @@ jobs:
           echo "e6992ec9392a65eeafbd05fbfc7b2dcb1caae7b41f6272dc824dd61e49d864fa  $plugin/plugin.c" | sha256sum -c
           sdk=$(julia --startup-file=no --project=test -e 'using PipeWireAO; print(PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir)')
           touch "$plugin/config.h"
-          cc -shared -fPIC -O2 -I"$plugin" -I"$sdk/include/spa-ao-0.2" "$plugin/plugin.c" -o "$plugin/ndarray-example.so" -pthread -lm
+          cc -shared -fPIC -O2 -I"$plugin" -I"$sdk/include/spa-ao-5.0" "$plugin/plugin.c" -o "$plugin/ndarray-example.so" -pthread -lm
           julia --startup-file=no --code-coverage=@ --threads=1,0 --project=test test/integration/portable_managed_prepare.jl "$plugin/ndarray-example.so"
       - name: Install the checked-out RTC and operator CLI from a disposable registry
         run: julia --startup-file=no --code-coverage=@ --project=. test/runtime_install_registry.jl --direct-session runtime-install.info

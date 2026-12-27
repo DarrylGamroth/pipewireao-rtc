@@ -260,9 +260,6 @@ end
                     "command_limits" => [-1, 1],
                     "slew_limit" => nothing,
                     "initial_current" => nothing,
-                    "quantization_origin" => nothing,
-                    "quantization_step" => nothing,
-                    "dither_seed" => nothing,
                 ),
             ) for name in keys(counts)
         ]
@@ -402,8 +399,7 @@ end
             filter.graph = {
                 nodes = [ { type = ndarray name = dm label = pdm-command-f32
                     config = { actuator_count = 1 command_limits = [-1 1] slew_limit = null
-                               initial_current = null quantization_origin = null
-                               quantization_step = null dither_seed = null } } ]
+                               initial_current = null } } ]
                 links = [] inputs = ["dm:requested"] outputs = ["dm:demanded"]
             }
             """)

@@ -557,7 +557,7 @@ end
 function candidate(client::Client, name)
     matches = find_globals(
         something(client.registry);
-        interface = "PipeWire:Interface:Node",
+        interface = PipeWireAO.NODE_INTERFACE,
         properties = ("node.name" => name,),
     )
     length(matches) <= 1 || throw(UnknownOutcome("node name is ambiguous"))
@@ -744,6 +744,9 @@ bind_owner(registry, owner, client, observation) = bind(
 Discover one exact private-core owner and export one unique inactive no-port
 controller on this connection. Return only after its actual registry incarnation
 is verified and appears in the bounded retained capability. No operation is sent.
+To bind another endpoint to the same controller, pass the owning live client
+as `controller`. Keep that client open for the lifetime of the dependent
+connection. The bound proxy is independently verified and closed here.
 All discovery/subscription/admission steps share one absolute monotonic deadline.
 Pass an `Int64` deadline in nanoseconds from `clock::Clocks.AbstractNanoClock`.
 The `Float64` seconds signature is retained as an entry compatibility boundary;
@@ -758,6 +761,7 @@ function connect(
     deadline::Union{Int64,Float64},
     check = NO_CHECK,
     controller_instance::Union{Nothing,Integer} = nothing,
+    controller::Union{Nothing,Client} = nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     trace::Union{Nothing,Trace} = nothing,
 )
@@ -777,9 +781,17 @@ function connect(
     current >= started || throw(UnknownOutcome("native client clock regressed"))
     deadline_check(deadline, NO_CHECK, current)
     _check_controller_instance(controller_instance)
-    instance =
-        controller_instance === nothing ? next_instance() : Int64(controller_instance)
-    marker_name = "$(CONTROLLER_NODE_PREFIX)julia.$(getpid()).$instance"
+    if controller === nothing
+        instance = controller_instance === nothing ? next_instance() : Int64(controller_instance)
+        marker_name = "$(CONTROLLER_NODE_PREFIX)julia.$(getpid()).$instance"
+    else
+        controller_instance === nothing ||
+            throw(ArgumentError("shared controller already has an instance"))
+        controller.marker !== nothing || throw(ArgumentError("expected an owning controller"))
+        with_thread_loop_lock(_ -> healthy(controller), controller.loop)
+        instance = controller.marker_instance
+        marker_name = controller.marker_name
+    end
     observation = Observation(
         profile, Int64(expected_instance), UInt32(expected_pid); trace
     )
@@ -818,20 +830,22 @@ function connect(
             bound_registry = Registry(core)
             client.registry = bound_registry
             client.registry_listener = listen_registry!(bound_registry, client)
-            filter = Filter(
-                core,
-                marker_name;
-                properties = Dict(
-                    "node.name" => marker_name,
-                    "media.class" => "Control",
-                    "pipewireao.rtc-control.protocol" => PROTOCOL,
-                    "pipewireao.rtc-control.profile" => CONTROLLER_PROFILE,
-                    "pipewireao.rtc-control.instance" => string(instance),
-                    "pipewireao.rtc-control.owner-pid" => string(getpid()),
-                ),
-            )
-            client.marker = filter
-            connect!(filter; flags = FILTER_ASYNC | FILTER_INACTIVE)
+            if controller === nothing
+                filter = Filter(
+                    core,
+                    marker_name;
+                    properties = Dict(
+                        "node.name" => marker_name,
+                        "media.class" => "Control",
+                        "pipewireao.rtc-control.protocol" => PROTOCOL,
+                        "pipewireao.rtc-control.profile" => CONTROLLER_PROFILE,
+                        "pipewireao.rtc-control.instance" => string(instance),
+                        "pipewireao.rtc-control.owner-pid" => string(getpid()),
+                    ),
+                )
+                client.marker = filter
+                connect!(filter; flags = FILTER_ASYNC | FILTER_INACTIVE)
+            end
             return bound_registry
         end
         start!(client.loop)
@@ -844,6 +858,8 @@ function connect(
             client.identity = Envelope.ControllerIdentity(
                 marker.id, serial(marker.properties, marker_name), instance
             )
+            controller === nothing || client.identity == controller.identity ||
+                throw(UnknownOutcome("shared controller incarnation changed"))
             trace === nothing || (trace.controller = client.identity)
             client.marker_node = bind_marker(registry, marker, client)
         end

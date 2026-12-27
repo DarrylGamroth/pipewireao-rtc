@@ -66,7 +66,7 @@ function graph_asset_inventory(package, spec, project, executables, paths, gener
         joinpath(project, "Manifest.toml");
         executables;
         paths["daemon"];
-        joinpath(paths["library"], "libpipewire-ao-0.3.so");
+        D.sdk_library(paths["library"]);
         generated;
     ]
     return Dict(
@@ -278,7 +278,7 @@ function install_persistent_graphs!(package, prefix, spec, external;
                 "PIPEWIREAO_REMOTE", "PIPEWIRE_REMOTE", "PIPEWIREAO_RUNTIME_DIR",
                 "PIPEWIRE_RUNTIME_DIR",
             )),
-            "pipewire-library" => realpath(joinpath(paths["library"], "libpipewire-ao-0.3.so")),
+            "pipewire-library" => realpath(D.sdk_library(paths["library"])),
         )
         if site_runtime !== nothing
             entries[role]["site-runtime"] = site_runtime
@@ -310,7 +310,7 @@ function reference_persistent_graphs(installation, package, prefix, spec, extern
     selected == supplied && spec["environment"] == provider_spec["environment"] ||
         fail("referenced graph owner declarations differ from the selected deployment")
     inventory = verify_graph_assets!(data["assets"], data["asset-sha256"])
-    native_library = realpath(joinpath(D.installed_paths(prefix)["library"], "libpipewire-ao-0.3.so"))
+    native_library = realpath(D.sdk_library(D.installed_paths(prefix)["library"]))
     provider_session = D.decode(D.relative_asset(provider, provider_spec["session"]), prefix)
     session = D.decode(D.relative_asset(package, spec["session"]), prefix)
     for (role, item) in data["owners"]

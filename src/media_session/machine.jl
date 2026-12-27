@@ -144,6 +144,10 @@ operation(::SetParameterNdArray) = PARAMETER_NDARRAY_OPERATION
 
 _command(::Val{PARAMETER_NDARRAY_OPERATION}) = SetParameterNdArray()
 
+struct ComputeParameter <: AbstractCommand end
+operation(::ComputeParameter) = RunnerCodec.SRTC_OPERATION
+_command(::Val{RunnerCodec.SRTC_OPERATION}) = ComputeParameter()
+
 
 struct InspectWarmup <: AbstractCommand end
 
@@ -307,7 +311,9 @@ end
 # require a separately allocated AbstractEffect. Other effects retain their
 # original object, including adapter-specific payload types.
 const NativeProperties = Dict{String,V} where {V<:RunnerCodec.RunnerScalar}
-const NdArraySubmission = SubmitParameter{<:ParameterSource.NdArrayParameter}
+const RefusableSubmission = Union{
+    SubmitParameter{<:ParameterSource.NdArrayParameter},SubmitParameter{ParameterSource.SRTCRequest},
+}
 const EffectData = Union{Nothing,NativeProperties,Vector{UInt32},RunnerCodec.ParameterContents}
 
 struct EffectStorage
@@ -1036,7 +1042,7 @@ _expiry_reason(m) = m.lifecycle === RunnerCodec.Configuring || m.mutated ?
         return Hsm.transition!(m, :Ready)
     elseif outcome === :Lifecycle
         _finish!(m, outcome)
-    elseif result isa ParameterRefusal && kind <: NdArraySubmission
+    elseif result isa ParameterRefusal && kind <: RefusableSubmission
         m.mutated = false
         _refuse_operation!(m, result.reason)
     elseif outcome !== nothing
@@ -1166,7 +1172,7 @@ _event(::Start) = :StartRequested
 _event(::SourceEnded) = :SourceEndedRequested
 _event(::Reset) = :ResetRequested
 _event(::SetProperties) = :SetPropertiesRequested
-_event(::Union{SetParameter,SetParameterNdArray}) = :SetParameterRequested
+_event(::Union{SetParameter,SetParameterNdArray,ComputeParameter}) = :SetParameterRequested
 _event(::Quit) = :QuitRequested
 
 function _not_admitted!(m, event, r)
@@ -1266,12 +1272,13 @@ end
 end
 
 parameter_request(r::Request{SetParameter}) = r.payload
-function parameter_request(r::Request{SetParameterNdArray})
+function parameter_request(r::Union{Request{SetParameterNdArray},Request{ComputeParameter}})
     controller = r.controller
-    controller !== nothing || throw(ArgumentError("parameter ndarray requires a native controller"))
+    controller !== nothing || throw(ArgumentError("forwarded parameter requires a native controller"))
     origin = ControlCodec.ControllerIdentity(
         controller.global_id, controller.serial, Int64(controller.instance),
     )
+    r isa Request{ComputeParameter} && return ParameterSource.SRTCRequest(r.payload..., origin)
     return ParameterSource.NdArrayParameter(r.payload..., origin)
 end
 
