@@ -29,8 +29,8 @@ Send managed graph writes through MediaSession. Keep historical calibration
 readers with the instrument fixtures. The RTC no longer reads the archived
 extrapolator format.
 
-RTC 0.10.4 requires PipeWireAO 0.10 and PipeWireAO_jll 5.x. Upgrade
-the daemon, clients, plugins and bindings together. Use HIL 0.6.6 or later
+RTC 0.10.5 requires PipeWireAO 0.10 and PipeWireAO_jll 5.x. Upgrade
+the daemon, clients, plugins and bindings together. Use HIL 0.6.7 or later
 in the 0.6 series for managed simulations. Graph owners require
 FilterGraphAlgorithms 0.14.2, FilterGraphs 0.12.2 and FilterGraphPipeWire
 0.6.2 or later in their respective minor series. See the
