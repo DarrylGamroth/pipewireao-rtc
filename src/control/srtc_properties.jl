@@ -2,7 +2,9 @@
     SRTCPropertyWorker(solve; shutdown = () -> nothing)
 
 Propose a scalar for one declared graph property. Return the exact declared
-`Float32` or `Float64` from `solve(recipe, check)`. Call `check()` between
+`Float32` or `Float64` from `solve(recipe, check)`. For a calibrated
+magnitude binding, return a nonnegative value in the declared bounds.
+MediaSession applies the polarity. Call `check()` between
 bounded steps. The parameter owner serializes solves and calls `shutdown()`
 once on exit. Only MediaSession can write the graph and confirm adoption.
 """
@@ -19,6 +21,7 @@ mutable struct PropertySlot
     property::String
     lower::PropertyValue
     upper::PropertyValue
+    polarity::Union{Nothing,Int8}
     provider::Symbol
     settings::Dict{String,Any}
     worker::Union{Nothing,SRTCPropertyWorker}
@@ -29,8 +32,9 @@ function property_slots(rows)
         throw(ArgumentError("invalid SRTC property list"))
     slots = PropertySlot[]
     for row in rows
-        row isa AbstractDict && Set(keys(row)) ==
-            Set(("graph", "property", "type", "minimum", "maximum", "srtc")) ||
+        required = ("graph", "property", "type", "minimum", "maximum", "srtc")
+        row isa AbstractDict && required ⊆ keys(row) &&
+            keys(row) ⊆ (required..., "polarity") ||
             throw(ArgumentError("invalid SRTC property declaration"))
         graph = _string(row["graph"]; maximum = 128)
         name = _string(row["property"]; maximum = 256)
@@ -48,8 +52,14 @@ function property_slots(rows)
             T(v)
         end
         lower <= upper || throw(ArgumentError("inverted SRTC property bounds"))
+        polarity = if haskey(row, "polarity")
+            sign = row["polarity"]
+            sign isa Integer && !(sign isa Bool) && sign in (-1, 1) && lower >= 0 ||
+                throw(ArgumentError("expected polarity ±1 and nonnegative magnitude bounds"))
+            Int8(sign)
+        end
         spec = srtc_declaration(row["srtc"])
-        push!(slots, PropertySlot(graph, name, lower, upper,
+        push!(slots, PropertySlot(graph, name, lower, upper, polarity,
             Symbol(spec["provider"]), spec["settings"], nothing))
     end
     return slots
@@ -71,6 +81,15 @@ function check_proposal(slot::PropertySlot, value)
     typeof(value) === typeof(slot.lower) && slot.lower <= value <= slot.upper ||
         throw(ArgumentError("SRTC proposal outside the declared scalar contract"))
     return value
+end
+
+# Providers and the control wire carry the magnitude. Convert exactly once
+# in the session, immediately before the native property transaction.
+function property_value(slot::PropertySlot, proposal)
+    value = check_proposal(slot, proposal)
+    isnothing(slot.polarity) && return value
+    iszero(value) && return zero(value)
+    return slot.polarity == -1 ? -value : value
 end
 
 function _propose_property!(runtime, endpoint, ticket, slots)

@@ -36,11 +36,27 @@ const CLI = PipeWireAORTC.RunnerCommands
         @test_throws ArgumentError P.check_proposal(slot, bad)
     end
     @test_throws ArgumentError P.property_slots([row, row])
+    magnitude = merge(row, Dict("minimum" => 0.0, "maximum" => 0.5, "polarity" => -1))
+    @test P.property_value(slot, -0.25f0) === -0.25f0
+    for T in (Float32, Float64), polarity in (-1, 1)
+        binding = merge(magnitude, Dict("type" => string(T), "polarity" => polarity))
+        calibrated = only(P.property_slots([binding]))
+        @test P.check_proposal(calibrated, T(0.25)) === T(0.25)
+        @test P.property_value(calibrated, T(0.25)) === T(polarity * 0.25)
+        @test P.property_value(calibrated, -zero(T)) === zero(T)
+        for invalid in (T(-0.25), T(0.6), T(NaN), T(Inf))
+            @test_throws ArgumentError P.property_value(calibrated, invalid)
+        end
+    end
+    for polarity in (true, false, 0, 2, -2, -1.0, "1", nothing)
+        @test_throws ArgumentError P.property_slots([merge(magnitude, Dict("polarity" => polarity))])
+    end
+    @test_throws ArgumentError P.property_slots([merge(row, Dict("polarity" => -1))])
     mktempdir() do dir
         launch = PipeWireAORTC.SessionLaunch
         write(joinpath(dir, "client.conf"), "{}")
         spec = Dict("client" => Dict("rtc" => "client.conf"))
-        session = Dict("srtc-properties" => [row], "graphs" => [Dict("node.name" => "science")])
+        session = Dict("srtc-properties" => [magnitude], "graphs" => [Dict("node.name" => "science")])
         function generate(name)
             return launch.write_parameter_config!(joinpath(dir, name), dir, spec, session,
                 [], Dict{String,String}(), [])
@@ -48,7 +64,8 @@ const CLI = PipeWireAORTC.RunnerCommands
         properties = P.PropertySlot[]
         @test isempty(P.read_declarations(generate("scalar"), Base.Event(true); properties))
         @test only(properties).property == "loop:gain"
-        @test only(properties).lower === -0.5f0
+        @test only(properties).lower === 0f0
+        @test only(properties).polarity === Int8(-1)
         empty!(session["graphs"])
         @test_throws launch.LaunchError generate("missing")
     end
