@@ -549,6 +549,11 @@ function submit_property!(runtime, job, command::ParameterSource.SRTCRequest)
     haskey(before, property) &&
         PipeWireAO.pod_type(before[property]) == PipeWireAO.pod_type(PolicyPod(slot.lower)) ||
         return ParameterRefusal("missing or incompatible SRTC property")
+    if !isnothing(slot.polarity)
+        active = PipeWireAO.pod_value(typeof(slot.lower), before[property])
+        isfinite(active) && (iszero(active) || sign(active) == slot.polarity) ||
+            return ParameterRefusal("active property conflicts with calibration polarity")
+    end
     current_property_generation(before, node, command.previous) ||
         return ParameterRefusal("stale or pending SRTC property generation")
     check_parameter_correction(before)
@@ -557,7 +562,7 @@ function submit_property!(runtime, job, command::ParameterSource.SRTCRequest)
         !reply.active_adoption_observed && iszero(reply.sequence) ||
         throw(ArgumentError("invalid SRTC property reply"))
     reply.header.result == 0 || return ParameterRefusal(reply.message)
-    value = ParameterSource.check_proposal(slot, reply.proposal)
+    value = ParameterSource.property_value(slot, reply.proposal)
     scalar = RunnerCodec._scalar_value(PolicyPod(value); finite = true)
     return update_properties!(runtime, job, job.ticket.origin,
         (name, Dict(property => scalar)); generation = command.previous)

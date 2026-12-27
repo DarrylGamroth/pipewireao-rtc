@@ -71,21 +71,34 @@ requesting publication. See the [private-core checks](validation/srtc-worker-202
 
 Use a scalar recipe when the graph already exposes a writable Float32 or
 Float64 property. Declare the graph, qualified property, exact Julia type,
-inclusive range and provider in the session. The following example assumes
-a controller calibrated for positive gain. Choose bounds for the actual
-reconstructor, sign and operating conditions.
+inclusive range and provider in the session. For a loop gain, the application
+should supply the polarity from its verified calibration. For example, the
+following binding describes a reconstructor that estimates residual error.
 
 ```yaml
 srtc-properties:
   - graph: science
     property: correction:gain
     type: Float32
+    polarity: -1
     minimum: 0.01
     maximum: 0.5
     srtc:
       provider: GainPolicy
       settings: {}
 ```
+
+When `polarity` is present, use the integer −1 for residual estimates or +1
+for estimates already expressed as cancelling commands. Bounds and worker
+results are nonnegative magnitudes. A proposal of 0.1 in this example
+becomes −0.1 in the graph. A zero minimum permits zero input gain. The
+worker does not apply a sign. MediaSession rejects an active nonzero
+coefficient with conflicting polarity, applies the calibration sign once
+and verifies the signed readback. Regenerate the binding when calibration
+changes. The caller cannot override polarity in a request.
+
+Omitting `polarity` retains the original direct scalar contract, including
+signed ranges. Ordinary Props reads and writes always use native values.
 
 The parameter owner calls `GainPolicy.build_srtc_property_worker(contract,
 settings, check)` during startup. Return a

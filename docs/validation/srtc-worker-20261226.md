@@ -91,3 +91,15 @@ The [scheduled WFS replay](https://github.com/DarrylGamroth/adaptive-optics-simu
 exercises the complete private session with a separate controller process.
 This is a software test with simulated optics. Installed services, live
 estimation, hardware response and physical deadlines remain unqualified.
+
+### Calibrated magnitude bindings
+
+The follow-up for #90 passed 6,036 assertions using the same CPU settings
+and nine selectors from the list above. Run `test_srtc_worker`,
+`media_session_controls`, `parameter_owner_private_core`, `test_media_session`,
+`media_session_private_core`, `test_persistent_graph_deployment`,
+`test_session_configuration`, `test_runner_codec` and `test_runner_commands`.
+They cover both polarities, zero and invalid proposals, active sign conflicts,
+signed scalar compatibility and generation checks. The
+[optical validation](https://github.com/DarrylGamroth/adaptive-optics-simulations/issues/132)
+checks calibration selection and held-out closed-loop trajectories.

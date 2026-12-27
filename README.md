@@ -239,6 +239,9 @@ Use [FITS parameter preloads](docs/JULIA_DEPLOYMENT_USAGE.md#fits-parameter-prel
 to initialize a sparse parameter port before publication. Live writes use the
 native parameter endpoint. A [slow real-time controller](docs/CONTROL_ENVELOPE.md#scalar-srtc-properties)
 can publish arrays to declared ports or update existing scalar properties.
+For a loop gain, bind the polarity from the selected calibration. The
+provider returns a positive magnitude and MediaSession writes the signed
+coefficient. Zero disables new correction input when the binding allows it.
 For a running graph with a declared scalar recipe, read the node's current
 generation, then pass that generation to the recipe. For example, if the
 requested and active generations are both 4,

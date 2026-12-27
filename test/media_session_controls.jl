@@ -1010,16 +1010,18 @@ end
         "controller:active-generation" => Pod(Int64(generation)),
         target => Pod(Float32(gain)),
     ])))
-    function service(initial, current; kind = "Float32")
+    function service(initial, current; kind = "Float32", polarity = nothing, sign = 1)
+        binding = merge(declaration, Dict("type" => kind))
+        isnothing(polarity) || (binding["polarity"] = polarity)
         owner = Owner(profile, ControlClient.Observation(profile, Int64(17), UInt32(19)),
             UInt64(1), UInt32(19), Int64(17), false)
         completion = ControlClient.encode_completion(profile,
             CC.ReplyHeader(IDENTITY, Int64(17), Int64(1), UInt32(19), Int32(0)),
             "graph", target, Int64(0), false, false, "", 0.3f0)
-        return Runtime([[props(initial, 0.1)], [capability(profile)],
-                [capability(profile), completion], [info], [props(current, 0.1)],
-                [props(3, 0.3)]];
-            configuration = Dict("session" => Dict("srtc-properties" => [merge(declaration, Dict("type" => kind))],
+        return Runtime([[props(initial, sign * 0.1)], [capability(profile)],
+                [capability(profile), completion], [info], [props(current, sign * 0.1)],
+                [props(3, sign * 0.3)]];
+            configuration = Dict("session" => Dict("srtc-properties" => [binding],
                 "links" => [])), parameters = owner,
             properties = Dict("pipewireao.rtc-control.protocol" => ControlClient.PROTOCOL,
                 "pipewireao.rtc-control.profile" => ControlClient.profile_name(profile),
@@ -1034,6 +1036,16 @@ end
     @test length(runtime.submitted) == 2
     @test last(ControlClient.decode_request(profile, first(runtime.submitted))) == recipe
     @test PipeWireAO.pod_value(Float32, named_values(last(runtime.submitted))[target]) === 0.3f0
+    for polarity in (-1, 1)
+        calibrated = service(2, 2; polarity, sign = polarity)
+        reply = submit_parameter!(calibrated, job(calibrated), recipe)
+        @test policy_bool(reply.values[3])
+        written = named_values(last(calibrated.submitted))[target]
+        @test PipeWireAO.pod_value(Float32, written) === polarity * 0.3f0
+    end
+    conflict = service(2, 2; polarity = -1)
+    @test submit_parameter!(conflict, job(conflict), recipe) isa ParameterRefusal
+    @test isempty(conflict.submitted)
     mismatch = service(2, 2; kind = "Float64")
     @test submit_parameter!(mismatch, job(mismatch), recipe) isa ParameterRefusal
     @test isempty(mismatch.submitted)
