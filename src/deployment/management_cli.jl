@@ -7,6 +7,7 @@ module ManagementCLI
 
 using JSON
 import ..ConfigurationStore
+import ..DeploymentConfiguration as D
 import ..ConfigurationStoreCLI
 import ..Artifacts
 
@@ -144,11 +145,12 @@ function unit_texts(
         root,
     ])
     command = executable * " " * join(arguments, " ")
+    library = joinpath(prefix, "lib")
     environment = [
         "PIPEWIREAO_PREFIX" => prefix,
-        "LD_LIBRARY_PATH" => joinpath(prefix, "lib"),
-        "PIPEWIREAO_SPA_PLUGIN_DIR" => joinpath(prefix, "lib", "spa-ao-0.2"),
-        "PIPEWIREAO_MODULE_DIR" => joinpath(prefix, "lib", "pipewire-ao-0.3"),
+        "LD_LIBRARY_PATH" => library,
+        "PIPEWIREAO_SPA_PLUGIN_DIR" => D.sdk_spa(library),
+        "PIPEWIREAO_MODULE_DIR" => D.sdk_modules(library),
         "PIPEWIREAO_CONFIG_DIR" => joinpath(prefix, "share", "pipewire-ao"),
     ]
     service = """

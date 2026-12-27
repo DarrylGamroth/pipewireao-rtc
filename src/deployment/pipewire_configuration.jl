@@ -136,7 +136,7 @@ function validate_telemetry_groups(core)
     groups = Set(
         get(object["args"], "node.group", nothing) for
         object in get(core, "context.objects", []) if
-        get(object, "factory", nothing) == "spa-node-factory" &&
+        get(object, "factory", nothing) == PipeWireAO.SPA_NODE_FACTORY &&
             get(get(object, "args", Dict()), "factory.name", nothing) ==
             "support.node.driver"
     )

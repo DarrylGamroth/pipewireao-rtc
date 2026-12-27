@@ -72,7 +72,7 @@ function verify_external_core(prefix, remote, pid, env; manager_unit = nothing)
     objects = C.parse_json(reply.stdout)
     length(objects) == 1 || fail("independent socket did not report exactly one Core")
     core = only(objects)
-    get(core, "type", nothing) == "PipeWire:Interface:Core" && get(core, "id", nothing) == 0 &&
+    get(core, "type", nothing) == PipeWireAO.CORE_INTERFACE && get(core, "id", nothing) == 0 &&
         string(get(core["info"]["props"], "application.process.id", "")) == string(pid) ||
         fail("private socket does not belong to the declared core service")
     if manager_unit !== nothing

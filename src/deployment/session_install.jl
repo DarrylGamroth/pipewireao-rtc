@@ -274,7 +274,7 @@ function install_activation!(
     files = [joinpath(package, name) for name in names]
     append!(files, [julia, joinpath(project, "Project.toml"), joinpath(project, "Manifest.toml"),
                     D.session_executable(spec, package, prefix), launcher, paths["parser"],
-                    paths["daemon"], joinpath(paths["library"], "libpipewire-ao-0.3.so")])
+                    paths["daemon"], D.sdk_library(paths["library"])])
     sysimage === nothing || push!(files, sysimage)
     document = Dict(
         "version" => 1, "package" => package, "prefix" => prefix, "launcher" => launcher,
@@ -596,7 +596,7 @@ function prepare_site_runtime(project; julia = Base.julia_cmd().exec[1],
     load = ScienceExport.rtc_command(julia, project; entrypoint = prepare)
     verify = ScienceExport.rtc_command(julia, project; site_cache = true, entrypoint = code)
     if prefix !== nothing
-        library = joinpath(D.installed_paths(prefix)["library"], "libpipewire-ao-0.3.so")
+        library = D.sdk_library(D.installed_paths(prefix)["library"])
         verify[end - 1] *= """
             Base.samefile(PipeWireAORTC.SessionLaunch.PipeWireAO_jll.libpipewire_ao_path, only(ARGS)) ||
                 error("site runtime uses a different native PipeWireAO library from the installed prefix")

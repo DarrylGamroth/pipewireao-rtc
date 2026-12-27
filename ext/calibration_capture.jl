@@ -97,7 +97,7 @@ function _slot(spec, ::Type{T}, rank) where {T}
         throw(ArgumentError("capture streams require explicit row-major wire layout"))
     Base.ENDIAN_BOM == 0x04030201 ||
         throw(ArgumentError("capture requires a little-endian host"))
-    payload_size(format) <= typemax(Int32) ||
+    payload_size(format) <= typemax(Int64) ||
         throw(ArgumentError("capture payload exceeds SPA buffer range"))
     schema = String(spec.schema)
     isempty(schema) && throw(ArgumentError("capture stream schema must be nonempty"))

@@ -158,10 +158,10 @@ end
 
 # Wire tags are normalized only at registry admission. Runtime behavior uses
 # concrete proxy/info types, including sparse-info merge and state validation.
-_proxy_type(::Val{Symbol("PipeWire:Interface:Node")}) = (Node, NodeInfo)
-_proxy_type(::Val{Symbol("PipeWire:Interface:Port")}) = (Port, PortInfo)
-_proxy_type(::Val{Symbol("PipeWire:Interface:Client")}) = (Client, ClientInfo)
-_proxy_type(::Val{Symbol("PipeWire:Interface:Factory")}) = (Factory, FactoryInfo)
+_proxy_type(::Val{Symbol(PipeWireAO.NODE_INTERFACE)}) = (Node, NodeInfo)
+_proxy_type(::Val{Symbol(PipeWireAO.PORT_INTERFACE)}) = (Port, PortInfo)
+_proxy_type(::Val{Symbol(PipeWireAO.CLIENT_INTERFACE)}) = (Client, ClientInfo)
+_proxy_type(::Val{Symbol(PipeWireAO.FACTORY_INTERFACE)}) = (Factory, FactoryInfo)
 _proxy_type(::Val) = nothing
 function bind_object!(runtime, global_object::Global)
     types = _proxy_type(Val(Symbol(global_object.type)))
@@ -589,8 +589,8 @@ _spa_factory(object::Object) = false
 function _spa_factory(object::Object{P,FactoryInfo}) where {P}
     properties = object_properties(object)
     return !haskey(properties, "client.id") &&
-           get(properties, "factory.name", nothing) == "spa-node-factory" &&
-           get(properties, "factory.type.name", nothing) == "PipeWire:Interface:Node"
+           get(properties, "factory.name", nothing) == PipeWireAO.SPA_NODE_FACTORY &&
+           get(properties, "factory.type.name", nothing) == PipeWireAO.NODE_INTERFACE
 end
 function _core_factory(runtime, object, name, pid)
     declaration = get(runtime.configuration, "core.owner", nothing)
@@ -601,7 +601,7 @@ function _core_factory(runtime, object, name, pid)
         throw(ArgumentError("declared core process differs"))
     id = tryparse(UInt32, get(object_properties(object), "factory.id", ""))
     id === nothing && return nothing
-    factory = bind_object!(runtime, id, "PipeWire:Interface:Factory")
+    factory = bind_object!(runtime, id, PipeWireAO.FACTORY_INTERFACE)
     factory === nothing && return nothing
     _spa_factory(factory) ||
         throw(ArgumentError("declared core node has an unsupported factory"))
@@ -610,7 +610,7 @@ end
 function named_node!(runtime, name)
     matches = find_globals(
         runtime.registry;
-        interface = "PipeWire:Interface:Node",
+        interface = PipeWireAO.NODE_INTERFACE,
         properties = ("node.name" => name,),
     )
     length(matches) <= 1 || throw(ArgumentError("ambiguous declared node: $name"))
@@ -626,7 +626,7 @@ function find_object(runtime, name::AbstractString, pid::Integer)
     if client_id !== nothing
         id = tryparse(UInt32, client_id)
         id !== nothing || throw(ArgumentError("invalid node client identity"))
-        client = bind_object!(runtime, id, "PipeWire:Interface:Client")
+        client = bind_object!(runtime, id, PipeWireAO.CLIENT_INTERFACE)
         client === nothing && return nothing
         client.info === nothing && return nothing
         client_pid(client) == pid ||
@@ -669,7 +669,7 @@ function declared_port!(runtime, node, name, direction, address)
     direction_name = direction == PipeWireAO.DIRECTION_OUTPUT ? "out" : "in"
     matches = find_globals(
         runtime.registry;
-        interface = "PipeWire:Interface:Port",
+        interface = PipeWireAO.PORT_INTERFACE,
         properties = (
             "node.id" => string(node), "port.name" => name, "port.direction" => direction_name
         ),
@@ -891,7 +891,7 @@ function request_link!(runtime, job, prefix, index, row)
         check_job(runtime, job)
         proxy = create_object(
             runtime.core,
-            "link-factory",
+            PipeWireAO.LINK_FACTORY,
             PipeWireAO.Link;
             properties,
             on_bound = (_, id) -> stage!(queue, LinkBound(sequence, id)),
@@ -979,7 +979,7 @@ _destroy_created!(core, ::Nothing) = nothing
 _destroy_created!(core, proxy::PipeWireAO.Link) = destroy_object!(core, proxy)
 _close_listener!(::Nothing) = nothing
 _close_listener!(listener::PipeWireAO.ManagedListener) = close(listener)
-registry_links(runtime) = find_globals(runtime.registry; interface = "PipeWire:Interface:Link")
+registry_links(runtime) = find_globals(runtime.registry; interface = PipeWireAO.LINK_INTERFACE)
 function _correlated_link(object::Global, records)
     path = get(object.properties, "object.path", nothing)
     serial = _serial(object.properties)

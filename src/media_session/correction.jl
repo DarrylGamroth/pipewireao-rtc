@@ -519,12 +519,11 @@ submit_parameter!(runtime, job, payload::Tuple) =
     submit_parameter!(runtime, job, RunnerCodec.RunnerCommand(:parameter, payload...))
 
 function submit_parameter!(runtime, job, command::Union{
-    RunnerCodec.RunnerCommand{:parameter},ParameterSource.NdArrayParameter,
+    RunnerCodec.RunnerCommand{:parameter},ParameterSource.NdArrayParameter,ParameterSource.SRTCRequest,
 })
     name, inlet = ParameterSource.parameter_address(command)
     handle = get(runtime.graphs, name, UInt64(0))
     handle != 0 || throw(ArgumentError("undeclared scientific graph"))
-    check_parameter_correction(named_properties!(runtime, job, handle))
     declaration = nothing
     # The session schema remains the authority for sparse parameter publishers.
     spec = runtime.configuration["session"]
@@ -543,6 +542,8 @@ function submit_parameter!(runtime, job, command::Union{
     end
     declaration !== nothing && runtime.parameters !== nothing ||
         throw(ArgumentError("parameter inlet has no captured publisher"))
+    haskey(declaration, "srtc") == (command isa ParameterSource.SRTCRequest) ||
+        throw(ArgumentError("parameter producer differs from declared service"))
     if command isa ParameterSource.NdArrayParameter
         port = only(declaration["ports"])
         parameter = command.parameter
@@ -552,6 +553,7 @@ function submit_parameter!(runtime, job, command::Union{
             something(parameter.schema, "") == get(port, "schema", "") ||
             throw(ArgumentError("parameter ndarray differs from its declared format"))
     end
+    check_parameter_correction(named_properties!(runtime, job, handle))
     reply = request_owner!(runtime, job, runtime.parameters, command)
     reply.graph == name && reply.inlet == inlet && !reply.active_adoption_observed ||
         throw(ArgumentError("parameter submission identity or result differs"))
@@ -560,7 +562,12 @@ function submit_parameter!(runtime, job, command::Union{
     end
     reply.sequence > 0 && reply.submitted ||
         throw(ArgumentError("parameter submission identity or result differs"))
+    sequence = if command isa ParameterSource.SRTCRequest
+        reply.sequence == command.previous + 1 ||
+            throw(ArgumentError("unexpected SRTC submission sequence"))
+        reply.sequence
+    end
     return policy_struct(
-        PolicyPod(name), PolicyPod(inlet), PolicyPod(nothing), PolicyPod(false)
+        PolicyPod(name), PolicyPod(inlet), PolicyPod(sequence), PolicyPod(false)
     )
 end

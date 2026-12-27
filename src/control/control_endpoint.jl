@@ -367,7 +367,7 @@ function refresh_controllers!(endpoint::Endpoint)
     end
     endpoint.retained_controller === nothing || return nothing
     registry = something(endpoint.registry)
-    globals = find_globals(registry; interface = "PipeWire:Interface:Node")
+    globals = find_globals(registry; interface = PipeWireAO.NODE_INTERFACE)
     changed = false
     for controller in endpoint.controllers
         matches = filter(

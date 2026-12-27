@@ -15,9 +15,6 @@ const OPD_COMMAND = "pipewireao/dm-command-opd-um-f32/1"
             "command_limits" => [-0.5, 0.5],
             "slew_limit" => nothing,
             "initial_current" => nothing,
-            "quantization_origin" => nothing,
-            "quantization_step" => nothing,
-            "dither_seed" => nothing,
         )
         node = Dict(
             "name" => "command",
@@ -119,9 +116,6 @@ if pkgversion(FilterGraphAlgorithms) >= v"0.13"
             command_limits = (-0.5f0, 0.5f0),
             slew_limit = nothing,
             initial_current = nothing,
-            quantization_origin = nothing,
-            quantization_step = nothing,
-            dither_seed = nothing,
         )
         physical = prepare_algorithm(
             PdmCommandF32, PdmCommandF32Configuration(; actuator_count = 2, common...)

@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-18. The active scope is the non-actuating development RTC.
+Updated 2026-12-26. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -9,6 +9,12 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 [Operating requirements](operations.md#requirements) · [Task index](README.md)
 
 ## Current work
+
+The [optional SRTC worker](CONTROL_ENVELOPE.md#slow-calibration-worker)
+uses the parameter owner for startup, serialized computation, mapped output
+and shutdown. Session requests return the submitted sequence. Follow
+[the private-core evidence](validation/srtc-worker-20261226.md) before
+qualifying a packaged provider and installed session.
 
 ### Julia session and preparation
 

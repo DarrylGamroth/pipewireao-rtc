@@ -1430,6 +1430,33 @@ end
     @test forwarded.controller == original
     @test forwarded.parameter.data == Float32[1, 2, 3, 4]
 
+    recipe = ParameterSource.SRTCRequest("graph", "matrix", "nominal", 0, original)
+    @test_throws ArgumentError submit_parameter!(runtime, job(runtime), recipe)
+    worker_config = deepcopy(config)
+    only(worker_config["session"]["sources"])["srtc"] = Dict("provider" => "TestSRTCProvider")
+    for result_code in (Int32(0), Int32(-Base.Libc.EINVAL))
+        submitted = iszero(result_code)
+        completion = ControlClient.encode_completion(profile,
+            CC.ReplyHeader(IDENTITY, Int64(17), Int64(1), UInt32(18), result_code),
+            "graph", "matrix", Int64(submitted), submitted, false, submitted ? "" : "stale")
+        worker_owner = Owner(profile,
+            ControlClient.Observation(profile, Int64(17), UInt32(19)),
+            UInt64(1), UInt32(19), Int64(17), false)
+        service = Runtime([Pod[], [capability(profile)], [capability(profile), completion]];
+            configuration = worker_config, parameters = worker_owner, properties = metadata)
+        @test_throws ArgumentError submit_parameter!(service, job(service), ndarray)
+        @test isempty(service.submitted)
+        result = submit_parameter!(service, job(service), recipe)
+        if submitted
+            @test policy_long(result.values[3]) == 1
+            @test !policy_bool(result.values[4])
+        else
+            @test result isa ParameterRefusal && result.reason == "stale"
+        end
+        header, forwarded = ControlClient.decode_request(profile, only(service.submitted))
+        @test header.controller == IDENTITY && forwarded == recipe
+    end
+
     owner = Owner(
         profile,
         ControlClient.Observation(profile, Int64(17), UInt32(19)),

@@ -1,10 +1,9 @@
-# Released CPU graph owners
+# CPU graph owners on SDK 5
 
-This environment runs the RTC with FilterGraphAlgorithms 0.14.0,
-FilterGraphs 0.12.0, FilterGraphPipeWire 0.6.0, and the PipeWireAO 4.0.13
-SDK. It uses this checkout for the RTC. The [CPU science environment](../science/README.md)
-keeps the preceding graph releases because AdaptiveOpticsSim 0.4.6 requires
-FilterGraphAlgorithms 0.13 and FilterGraphs 0.11 in that environment.
+This environment runs this RTC checkout with FilterGraphAlgorithms 0.14.2,
+FilterGraphs 0.12.2, FilterGraphPipeWire 0.6.2, PipeWireAO 0.10.0 and
+PipeWireAO_jll 5.0.0. The [CPU science environment](../science/README.md)
+uses the same graph and SDK versions.
 Both run the camera priming tests. The graph-owner selector uses the SDK
 from its own manifest for native configuration parsing.
 
@@ -18,7 +17,7 @@ julia --startup-file=no --threads=3,0 --project=test/graph test/science/runtests
 ```
 
 For the native graph owner, build the FGN bundle from the
-[filtergraph-rs 0.3.4 source release](https://github.com/DarrylGamroth/filtergraph-rs/releases/tag/v0.3.4)
+[filtergraph-rs 0.4.0 source](https://github.com/DarrylGamroth/filtergraph-rs/commit/d385566ab8c152c582fcb0368d34481d5065dc33)
 and select the installed bundle through the deployment's `plugin.path`
 binding. The RTC renders the library path and wire rate at launch.
 Select the Julia owner by launching the graph with the environment

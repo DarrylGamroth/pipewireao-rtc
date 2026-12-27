@@ -410,7 +410,7 @@ function run_prefix(application, output, system, count; mode = :none)
     artifact = abspath(
         get(ENV, "CLASSIC_NATIVE_PREFIX", String(PipeWireAO_jll.artifact_dir))
     )
-    isfile(joinpath(artifact, "lib", "pipewire-ao-0.3", "libpipewire-module-queue.so")) ||
+    isfile(joinpath(artifact, "lib", "pipewire-ao-5.0", "libpipewire-module-queue.so")) ||
         error(
             "set CLASSIC_NATIVE_PREFIX to the reviewed composed native prefix containing the queue module",
         )
@@ -422,8 +422,8 @@ function run_prefix(application, output, system, count; mode = :none)
         "XDG_RUNTIME_DIR" => runtime,
         "PIPEWIREAO_RUNTIME_DIR" => runtime,
         "PIPEWIREAO_CONFIG_DIR" => configuration_path,
-        "PIPEWIREAO_MODULE_DIR" => joinpath(artifact, "lib", "pipewire-ao-0.3"),
-        "PIPEWIREAO_SPA_PLUGIN_DIR" => joinpath(artifact, "lib", "spa-ao-0.2"),
+        "PIPEWIREAO_MODULE_DIR" => joinpath(artifact, "lib", "pipewire-ao-5.0"),
+        "PIPEWIREAO_SPA_PLUGIN_DIR" => joinpath(artifact, "lib", "spa-ao-5.0"),
         "PIPEWIREAO_DEBUG" => "0",
     )
     result = withenv(environment...) do
@@ -858,7 +858,7 @@ function run_replay(arguments)
             "native_prefix" => result.native_prefix,
             "native_sha256" => Dict(
                 name => digest(joinpath(result.native_prefix, name)) for name in
-                ("bin/pipewire-ao", "lib/pipewire-ao-0.3/libpipewire-module-queue.so")
+                ("bin/pipewire-ao", "lib/pipewire-ao-5.0/libpipewire-module-queue.so")
             ),
             "domain" => bytes2hex(collect(result.identities[1].domain.bytes)),
             "sequences" => [identity.sequence for identity in result.identities],

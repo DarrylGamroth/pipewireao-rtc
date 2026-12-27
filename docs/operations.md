@@ -805,7 +805,18 @@ decoding and file preparation MUST remain outside PipeWire
 callbacks. RTC-ARCH-024 selects native transport; JSON socket helpers remain
 fixture support and MUST NOT be selectable by installed clients. The endpoint
 MUST admit at most one prepared request at a time, limit a request to 16 KiB
-and 128 fields, a parameter payload to 512 MiB, and a reply to 64 KiB.
+and 128 fields, a parameter payload to 512 MiB by default, and a reply to 64 KiB.
+
+For streamed parameters set the same positive decimal byte limits in the CLI,
+session and owner environments before startup. `PIPEWIREAO_RTC_PARAMETER_BYTES`
+bounds one F32 payload and the sum of staged source payloads.
+`PIPEWIREAO_RTC_PARAMETER_LIVE_BYTES` defaults to 1536 MiB and bounds the
+staged bytes plus two requested native buffers per source. This estimate excludes
+allocator overhead, the receiver and retained calibrations. Increasing only the
+payload ceiling leaves this second gate in place. The inline request, FITS and
+retained graph budgets still apply. Large publication copies can hold the loop
+lock. Qualify their interference offline before using larger live limits.
+
 Dimensions/type/byte length MUST be checked before reading a payload. Client
 read/write deadlines MUST be finite. Malformed commands MUST reject without
 terminating a healthy session. The private core MUST restrict control access

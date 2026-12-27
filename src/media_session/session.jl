@@ -593,7 +593,7 @@ function update!(session::Session, event::ControllerAdded)
     id === nothing && return nothing
     client = PipeWireAO.find_global(session.registry, id)
     client === nothing && return nothing
-    client.type == "PipeWire:Interface:Client" || return nothing
+    client.type == PipeWireAO.CLIENT_INTERFACE || return nothing
     bind_object!(session, client)
     bind_object!(session, object)
     return nothing
@@ -894,6 +894,11 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
             ParameterSource.Arguments,
             SubmitParameter{ParameterSource.Arguments},
         ),
+        (
+            ComputeParameter,
+            Tuple{String,String,String,Int64},
+            SubmitParameter{ParameterSource.SRTCRequest},
+        ),
     )
     for (command, payload, effect) in controls
         Base.precompile(submit!, (fieldtype(T, :machine), Request{command,payload}))
@@ -919,6 +924,7 @@ function prepare_dispatch!(::Type{T}) where {T<:Session}
     end
     parameter_command = RunnerCodec.RunnerCommand{:parameter,ParameterSource.Arguments}
     prepare_parameter_forward!(T, Job, parameter_command)
+    prepare_parameter_forward!(T, Job, ParameterSource.SRTCRequest)
     bootstrap = OwnerBootstrapCodec.PROFILE
     for command in (OwnerBootstrapCodec.Command{:connect}, OwnerBootstrapCodec.Command{:quit})
         Base.precompile(
@@ -1052,7 +1058,7 @@ function Session(
                 if access !== nothing && visible_object(object)
                     stage!(queue, AccessAdded(object.id, _serial(object.properties)))
                 end
-                if object.type == "PipeWire:Interface:Node"
+                if object.type == PipeWireAO.NODE_INTERFACE
                     name = get(object.properties, "node.name", "")
                     if name == controller_name || startswith(name, ControlClient.CONTROLLER_NODE_PREFIX)
                         stage!(queue, ControllerAdded(object.id, _serial(object.properties)))

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <pipewire/impl.h>
+#include <pipewire/extensions/client-node.h>
 #include <systemd/sd-bus.h>
 
 #define UNIT_KEY "pipewireao.rtc.manager.unit"
@@ -145,7 +146,7 @@ static void check_access(void *data, struct pw_impl_client *client)
     if (!unit) {
         /* Independent publishers can export their own Nodes before the RTC starts. */
         struct pw_impl_factory *factory =
-            pw_context_find_factory(pw_impl_client_get_context(client), "client-node");
+            pw_context_find_factory(pw_impl_client_get_context(client), PW_CLIENT_NODE_FACTORY);
         if (!factory)
             return;
         struct pw_permission bootstrap[] = {

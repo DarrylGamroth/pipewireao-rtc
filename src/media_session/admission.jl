@@ -8,7 +8,7 @@ function admission_endpoint(session::Session, expected_instance::UInt64)
     properties = info.properties
     name = session.configuration["node.name"]
     matches = find_globals(
-        session.registry; interface = "PipeWire:Interface:Node",
+        session.registry; interface = PipeWireAO.NODE_INTERFACE,
         properties = ("node.name" => name,),
     )
     client_id = session.client_id

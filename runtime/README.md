@@ -124,7 +124,7 @@ meson compile -C build/access
 
 Make the directory containing `libpipewire-module-rtc-access.so` available
 to the **core service** in `PIPEWIREAO_MODULE_DIR` alongside the SDK's
-`lib/pipewire-ao-0.3`. Use absolute paths. The service must have access to
+`lib/pipewire-ao-5.0`. Use absolute paths. The service must have access to
 its systemd user bus. Start the core under the same trusted account as the RTC
 with its own mode 0700 runtime directory. Use a single local socket. In
 `context.modules` retain the usual scheduler, client-node, metadata and
@@ -161,6 +161,12 @@ test Node, use a systemd user manager and a matching PipeWireAO JLL.
 TMPDIR=/var/tmp julia --startup-file=no --project=test --threads=1,0 \
     test/integration/independent_graph_access.jl build/access
 ```
+
+If the user manager already has a `pipewireao-session@.service` template,
+systemd refuses to create the transient test instances. Pass
+`--discovery-only build/access` in place of `build/access` to check private
+core discovery, SDK factory selection and node publication. That mode
+omits the two manager activations.
 
 ## Verification
 

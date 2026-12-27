@@ -81,6 +81,12 @@ Write a JSON record by atomically replacing the file at `path`.
 """
 atomic_record(path::AbstractString, value) = Common.write_json(path, value; atomic = true)
 
+# Keep the serialized directory keys stable across installation and admission.
+const SDK_ABI = "5.0"
+sdk_library(directory) = joinpath(directory, "libpipewire-ao-$SDK_ABI.so")
+sdk_modules(directory) = joinpath(directory, "pipewire-ao-$SDK_ABI")
+sdk_spa(directory) = joinpath(directory, "spa-ao-$SDK_ABI")
+
 """
     installed_paths(prefix)
 
@@ -90,14 +96,14 @@ function installed_paths(prefix::AbstractString)
     candidates = [joinpath(prefix, "lib"), joinpath(prefix, "lib64")]
     lib = joinpath(prefix, "lib")
     isdir(lib) && append!(candidates, readdir(lib; join = true))
-    libraries = filter(path -> isfile(joinpath(path, "libpipewire-ao-0.3.so")), candidates)
+    libraries = filter(path -> isfile(sdk_library(path)), candidates)
     length(libraries) == 1 ||
         fail("expected one installed PipeWireAO library directory in $prefix")
     library = only(libraries)
     paths = Dict(
         "library" => library,
-        "modules" => joinpath(library, "pipewire-ao-0.3"),
-        "spa" => joinpath(library, "spa-ao-0.2"),
+        "modules" => sdk_modules(library),
+        "spa" => sdk_spa(library),
         "daemon" => joinpath(prefix, "bin/pipewire-ao"),
         "parser" => joinpath(prefix, "bin/pwao-spa-json-dump"),
     )

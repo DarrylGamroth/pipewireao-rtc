@@ -479,6 +479,8 @@ Base.@nospecializeinfer function graph_node(
     )
     Common.startup_phase_end!(timing)
     Common.startup_phase_start!(timing, "construct graph node")
+    # Older graph applications expose only the shared boundary layout.
+    layouts = get(options, :parameter_layouts, (;))
     node =
         isnothing(options.capture_backend) ?
         FilterGraphPipeWire.PipeWireNode(
@@ -486,6 +488,7 @@ Base.@nospecializeinfer function graph_node(
             common...,
             observation...,
             boundary_layout = options.boundary_layout,
+            (isempty(layouts) ? (;) : (; parameter_layouts = layouts))...,
             fifo_inputs = options.fifo_inputs,
             feedback = options.feedback,
             (local_output === nothing ? (;) : (; local_output))...,

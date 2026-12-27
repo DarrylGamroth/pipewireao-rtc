@@ -191,7 +191,7 @@ function reconcile_scalar_link!(connection::ScalarOutputLink, core, registry, st
     source_id === nothing && return nothing
     source = PipeWireAO.find_global(registry, source_id)
     source === nothing && return nothing
-    ports = PipeWireAO.find_globals(registry; interface = "PipeWire:Interface:Port",
+    ports = PipeWireAO.find_globals(registry; interface = PipeWireAO.PORT_INTERFACE,
         properties = ("node.id" => string(source_id), "port.direction" => "out"))
     length(ports) == 1 || return nothing
     output = (source, only(ports))
@@ -201,7 +201,7 @@ function reconcile_scalar_link!(connection::ScalarOutputLink, core, registry, st
     endpoints = (output..., input...)
     all(item -> analysis_incarnation_present(registry, item), endpoints) || return nothing
     removed(_) = (connection.removed = true; publisher.route_ready = false; nothing)
-    connection.proxy = PipeWireAO.create_object(core, "link-factory", PipeWireAO.Link;
+    connection.proxy = PipeWireAO.create_object(core, PipeWireAO.LINK_FACTORY, PipeWireAO.Link;
         properties = Dict(
             "link.output.node" => string(source_id), "link.output.port" => string(output[2].id),
             "link.input.node" => string(input[1].id), "link.input.port" => string(input[2].id),

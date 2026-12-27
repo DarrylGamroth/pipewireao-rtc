@@ -179,7 +179,7 @@ end
     libdir =
         isdir(joinpath(prefix, "lib/x86_64-linux-gnu")) ?
         joinpath(prefix, "lib/x86_64-linux-gnu") : joinpath(prefix, "lib")
-    isdir(joinpath(libdir, "spa-ao-0.2/discard")) || error(
+    isdir(joinpath(libdir, "spa-ao-5.0/discard")) || error(
         "native capture selector requires the discard plugin; set PIPEWIREAO_PREFIX to a compatible SDK",
     )
     with_control_private_core(;

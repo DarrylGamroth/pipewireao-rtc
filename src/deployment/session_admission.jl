@@ -58,7 +58,7 @@ function activation_document(package, digest)
         PipeWireAORTC.SiteRuntime.validate_project(document["site-runtime"], selected,
             document["instrument-project"] ? joinpath(document["project"], "Project.toml") : nothing)
         PipeWireAORTC.GraphStartup.verify_site_qualification!(document, digest, selected)
-        library = joinpath(document["paths"]["library"], "libpipewire-ao-0.3.so")
+        library = D.sdk_library(document["paths"]["library"])
         Base.samefile(SessionLaunch.PipeWireAO_jll.libpipewire_ao_path, library) ||
             throw(ArgumentError("selected runtime uses a different native PipeWireAO library from the installed prefix"))
         document["project"] = selected

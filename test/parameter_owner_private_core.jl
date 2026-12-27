@@ -203,4 +203,126 @@ end
     end
 end
 
+@testset "SRTC parameter service failure, recovery and Quit" begin
+    modules = "{ name = libpipewire-module-spa-node-factory }"
+    with_control_private_core(; modules) do socket, directory, _
+        chmod(dirname(socket), 0o700)
+        config = joinpath(directory, "worker.json")
+        receipt = joinpath(directory, "shutdown.log")
+        row = (; node_name = SOURCE, graph = SINK, inlet = "reference",
+            element_type = "F32_LE", shape = SHAPE, layout = "row-major", schema = SCHEMA,
+            srtc = (; provider = "TestSRTCProvider", settings = (; receipt)))
+        PipeWireAORTC.Common.write_json(config, (; version = 2, sources = [row]))
+        project = dirname(Base.active_project())
+        code = "using PipeWireAORTC; PipeWireAORTC.ParameterSource.main(ARGS)"
+        command = `$(Base.julia_cmd()) --startup-file=no --threads=2,0 --project=$project
+            -e $code --
+            --config $config --remote $socket --bootstrap-node $BOOTSTRAP --bootstrap-instance 51
+            --control-node $CONTROL --control-instance 52`
+        path = joinpath(@__DIR__, "srtc")
+        child = run(addenv(command, "JULIA_LOAD_PATH" => "@:$path:@stdlib"); wait = false)
+        bootstrap = control = nothing
+        withdrawn = Ref{Task}()
+        check() = process_exited(child) && error("worker exited before Quit")
+        try
+            bootstrap = Bootstrap.connect(socket, BOOTSTRAP, getpid(child), 51;
+                deadline = deadline(120), check)
+            connected = Bootstrap.connect_owner!(bootstrap; deadline = deadline(120), check)
+            @test connected.lifecycle === Lifecycle.Connected
+            other = Client.connect(Parameter.PROFILE, socket, CONTROL, getpid(child), 52;
+                deadline = deadline(), check)
+            retired = other.identity
+            try
+                denied = Client.request!(other, Parameter.SRTCRequest(SINK, "reference", "new", 0);
+                    deadline = deadline(), check)
+                @test !denied.submitted && occursin("admitted session", denied.message)
+            finally
+                close(other)
+            end
+            control = Client.connect(Parameter.PROFILE, socket, CONTROL, getpid(child), 52;
+                controller = bootstrap.client, deadline = deadline(), check)
+            with_parameter_sink(socket) do loop, registry, receipts
+                request(recipe, previous) = Client.request!(control,
+                    Parameter.SRTCRequest(SINK, "reference", recipe, previous);
+                    deadline = deadline(), check)
+                for (recipe, message) in (("unknown", "unknown recipe"), ("abort", "cancelled"),
+                        ("partial", "interrupted fill"), ("nonfinite", "nonfinite"))
+                    failed = request(recipe, 0)
+                    @test failed.header.result < 0 && !failed.submitted
+                    @test occursin(message, failed.message)
+                end
+                file = Runner.RunnerCommand(:parameter, SINK, "reference", "F32_LE",
+                    SHAPE, SCHEMA, config)
+                denied = Client.request!(control, file; deadline = deadline(), check)
+                @test !denied.submitted && occursin("worker request", denied.message)
+                @test with_thread_loop_lock(_ -> isempty(receipts), loop)
+                expired = Parameter.SRTCRequest(SINK, "reference", "expire", 0)
+                @test_throws Client.UnknownOutcome Client.request!(
+                    control, expired; deadline = deadline(0.5), check)
+                @test isfile(receipt * ".expire")
+                touch(receipt * ".expire.release")
+                sleep(0.2)
+                @test with_thread_loop_lock(_ -> isempty(receipts), loop)
+                close(control)
+                control = Client.connect(Parameter.PROFILE, socket, CONTROL, getpid(child), 52;
+                    controller = bootstrap.client, deadline = deadline(), check)
+                old = Parameter.SRTCRequest(SINK, "reference", "new", 0, retired)
+                lost = Client.request!(control, old; deadline = deadline(), check)
+                @test !lost.submitted && occursin("incarnation changed", lost.message)
+                for previous in 0:1
+                    result = if iszero(previous)
+                        origin = Client.connect(Parameter.PROFILE, socket, CONTROL, getpid(child), 52;
+                            deadline = deadline(), check)
+                        try
+                            forwarded = Parameter.SRTCRequest(
+                                SINK, "reference", "new", previous, origin.identity,
+                            )
+                            Client.request!(control, forwarded; deadline = deadline(), check)
+                        finally
+                            close(origin)
+                        end
+                    else
+                        request("new", previous)
+                    end
+                    @test iszero(result.header.result) && result.submitted
+                    @test !result.active_adoption_observed && result.sequence == previous + 1
+                    stale = request("new", previous)
+                    @test !stale.submitted && occursin("stale", stale.message)
+                    wait_proof(10, "computed vector"; check) do
+                        with_thread_loop_lock(_ -> length(receipts) >= previous + 1, loop)
+                    end
+                end
+                @test with_thread_loop_lock(_ -> copy(receipts), loop) ==
+                    [(UInt64(i), (-4.5f0, 8.25f0)) for i in 1:2]
+                withdrawn[] = @async request("unlink", 2)
+                wait_proof(() -> isfile(receipt * ".unlink"), 10, "borrowed output"; check)
+            end
+            sleep(0.2)
+            touch(receipt * ".unlink.release")
+            revoked = fetch(withdrawn[])
+            @test revoked.header.result < 0 && !revoked.submitted
+            @test occursin("pool changed", revoked.message)
+            with_parameter_sink(socket) do loop, registry, receipts
+                sleep(0.2)
+                reply = Client.request!(control,
+                    Parameter.SRTCRequest(SINK, "reference", "new", 2); deadline = deadline(), check)
+                @test reply.header.result == 0 && reply.submitted && reply.sequence == 3
+                wait_proof(5, "publication after relink"; check) do
+                    with_thread_loop_lock(_ -> length(receipts) == 1, loop)
+                end
+                @test Bootstrap.quit!(bootstrap; deadline = deadline()).lifecycle === Lifecycle.Stopped
+                close(bootstrap)
+                bootstrap = nothing
+                wait_proof(() -> process_exited(child), 15, "SRTC service exit")
+                @test success(child)
+                @test readlines(receipt) == ["released"]
+            end
+        finally
+            control === nothing || close(control)
+            bootstrap === nothing || close(bootstrap)
+            stop_proof_child!(child, "worker")
+        end
+    end
+end
+
 end

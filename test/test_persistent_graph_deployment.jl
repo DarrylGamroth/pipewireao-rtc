@@ -13,7 +13,7 @@ const Common = PipeWireAORTC.Common
     mapping = first(filter(line -> endswith(line, " " * executable), lines))
     @test Launch.graph_library_mapping(mapping, executable, inode)
     @test !Launch.graph_library_mapping(mapping, executable, inode + 1)
-    spaced = "/opt/path with spaces/libpipewire-ao-0.3.so"
+    spaced = "/opt/path with spaces/libpipewire-ao-5.0.so"
     @test Launch.graph_library_mapping(replace(mapping, executable => spaced), spaced, inode)
 end
 

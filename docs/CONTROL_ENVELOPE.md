@@ -9,10 +9,62 @@ separate exact schemas. The header alone confers no command authority.
 
 MediaSession advertises `pipewireao.rtc.session/1`. The
 [session codec](../src/control/session_codec.jl) handles private Warmup and
-Admit requests (15 and 16). It delegates the original commands (1–14) and
-NDArray parameter updates (17) to the [shared codec](../src/control/runner_codec.jl).
+Admit requests (15 and 16). It delegates the original commands (1–14),
+NDArray parameter updates (17) and [slow calibration requests](#slow-calibration-worker)
+(18) to the [shared codec](../src/control/runner_codec.jl).
 Use [session discovery](SESSION_DISCOVERY.md) to select the owner and verify
 its live identity before issuing [commands](../README.md#native-session-control).
+
+## Slow calibration worker
+
+For a slow real-time controller (SRTC), add an optional `srtc` object to one
+`pipewireao.runtime-parameter` source in the session. Supply a Julia package
+name as `provider` and a provider-specific `settings` mapping. Install the
+provider in the application environment. Both launch paths use the same
+[parameter configuration writer](../src/deployment/session_launch.jl).
+Keep the existing declared output, format, schema, Link and graph inlet.
+A worker owns that inlet exclusively. File preload, file updates and inline
+arrays are rejected there.
+
+During preparation the parameter process calls
+`build_srtc_worker(contract, settings, check)` once per declared worker.
+The contract carries `node_name`, `graph`, `inlet`, `format` and `schema`.
+Validate the scientific basis, calibration identity and physical layout
+before returning a [ParameterSource.SRTCWorker](../src/control/srtc_worker.jl).
+Load and warm expensive dependencies during preparation. The provider owns
+its workspace and partial construction cleanup. The service calls
+`shutdown()` once per returned worker on exit, including startup failure.
+
+Send `srtc GRAPH INLET RECIPE PREVIOUS` through the session. The payload
+contains three Strings and a Long. The recipe is a nonempty identifier
+of up to 128 UTF-8 bytes. The previous submission sequence starts at zero
+for each inlet in each service instance. MediaSession applies the usual
+reservation, admission, correction and deadline checks. It appends the
+original controller identity during forwarding. Only the controller that
+connected the parameter owner can request computation. The whole forwarded
+request fits the 16 KiB limit. One request runs at a time.
+
+1. Solve outside the PipeWire lock before borrowing storage. Check the
+   deadline and cancellation between bounded operations.
+2. Fill the entire borrowed Float32 array in physical order. Row-major
+   dimensions appear reversed in Julia. Never retain the array. Return
+   `true` to submit. The service verifies finiteness and rechecks authority,
+   sequence, pool and deadline before queueing. Failed fills leave the
+   sequence unchanged. The live admission budget covers two native buffers
+   per worker and three payloads per conventional source including staging.
+   Budget solver workspace and graph plans separately.
+3. A successful session reply has outcome `Submitted` and details
+   `(graph, inlet, sequence, false)`. The sequence advances by one.
+   Confirm adoption separately against the graph's active generation.
+   Keep rollback storage with the graph. A resident switch can advance the
+   graph generation without advancing the service sequence. Reconcile
+   unknown outcomes before another request. Discard stale receipts after
+   owner replacement.
+
+The session effect deadline remains bounded by five seconds and the
+request budget. A slow computation occupies the parameter service for its
+duration. Providers needing longer solves should prepare work before
+requesting publication. See the [private-core checks](validation/srtc-worker-20261226.md).
 
 ## Wire representation
 

@@ -27,8 +27,32 @@ const SPA = PipeWireAO.SPA
 const Envelope = ControlCodec
 const Pod = PipeWireAO.Pod
 const MAX_PROPERTIES = 42
-const MAX_PARAMETER_BYTES = 512 * 1024 * 1024
+const DEFAULT_PARAMETER_BYTES = 512 * 1024 * 1024
+
+# Cold admission only. Each process enforces its own ceiling before allocating.
+function _byte_limit(key, default)
+    value = get(ENV, key, nothing)
+    value === nothing && return default
+    limit = tryparse(Int64, value)
+    limit !== nothing && 0 < limit <= typemax(Int) ||
+        throw(ArgumentError("invalid byte limit for $key"))
+    return Int(limit)
+end
+
+_parameter_limit() = _byte_limit("PIPEWIREAO_RTC_PARAMETER_BYTES", DEFAULT_PARAMETER_BYTES)
+
+function _parameter_bytes(shape, limit = _parameter_limit())
+    bytes = sizeof(Float32)
+    for axis in shape
+        axis > 0 || throw(ArgumentError("zero parameter dimension"))
+        bytes <= limit ÷ Int(axis) ||
+            throw(ArgumentError("parameter extent exceeds $limit bytes"))
+        bytes *= Int(axis)
+    end
+    return bytes
+end
 const PARAMETER_NDARRAY_OPERATION = Envelope.PARAMETER_NDARRAY_OPERATION
+const SRTC_OPERATION = UInt32(18)
 # The parameter owner forward appends one SPA Struct with the original
 # controller's Id and two Long Pods, each padded to 16 bytes.
 const MAX_PARAMETER_NDARRAY_REQUEST_BYTES = Envelope._MAX_REQUEST - (8 + 3 * 16)
@@ -137,8 +161,7 @@ struct ParameterContents{N,T<:Union{Vector{Float32},ParameterStream}}
     ) where {N,T<:Union{Vector{Float32},ParameterStream}}
         format.element_type == NdArray.F32_LE && format.rate === nothing ||
             throw(ArgumentError("parameter ndarray requires sparse F32_LE format"))
-        payload_size(format) <= MAX_PARAMETER_BYTES ||
-            throw(ArgumentError("parameter extent exceeds 512 MiB"))
+        _parameter_bytes(format.shape)
         schema == "" && (schema = nothing)
         schema === nothing || _string_check(schema; limit = 16 * 1024)
         _validate_parameter_data(format, data)
@@ -172,7 +195,7 @@ struct RunnerCommand{O,T<:Tuple}
     args::T
 end
 function RunnerCommand(operation::Symbol, args...)
-    operation in OPERATIONS || operation === :parameter_ndarray ||
+    operation in OPERATIONS || operation in (:parameter_ndarray, :srtc) ||
         throw(ArgumentError("unknown runner operation"))
     return RunnerCommand{operation,typeof(args)}(args)
 end
@@ -207,7 +230,8 @@ end
 
 _op(::RunnerCommand{O}) where {O} = UInt32(findfirst(==(O), OPERATIONS)::Int)
 _op(::RunnerCommand{:parameter_ndarray}) = PARAMETER_NDARRAY_OPERATION
-_operation(id) = id == PARAMETER_NDARRAY_OPERATION ? :parameter_ndarray :
+_op(::RunnerCommand{:srtc}) = SRTC_OPERATION
+_operation(id) = id == SRTC_OPERATION ? :srtc : id == PARAMETER_NDARRAY_OPERATION ? :parameter_ndarray :
     (1 <= id <= length(OPERATIONS) ? OPERATIONS[Int(id)] :
         throw(ArgumentError("unknown runner operation")))
 """
@@ -327,13 +351,7 @@ end
 _parameter_shape(shape) = throw(ArgumentError("parameter shape must be UInt32 dimensions"))
 function _parameter_shape(shape::AbstractVector{UInt32})
     0 < length(shape) <= 4096 || throw(ArgumentError("invalid parameter rank"))
-    bytes = 4
-    for axis in shape
-        axis > 0 || throw(ArgumentError("zero parameter dimension"))
-        bytes <= MAX_PARAMETER_BYTES ÷ Int(axis) ||
-            throw(ArgumentError("parameter extent exceeds 512 MiB"))
-        bytes *= Int(axis)
-    end
+    _parameter_bytes(shape)
     return shape
 end
 
@@ -495,6 +513,14 @@ function _preflight_request(command::RunnerCommand{O}, base::Int) where {O}
             close = _check_close(graph, properties, args[3])
             total = _checked_add(total, _close_size(close), 16 * 1024)
         end
+    elseif O === :srtc
+        _arity(args, 4)
+        # Reserve the original controller identity for MediaSession forwarding.
+        total = _checked_add(total, _pod_size(3 * 16), 16 * 1024)
+        for value in args[1:3]
+            total = _checked_add(total, _string_size(value), 16 * 1024)
+        end
+        total = _checked_add(total, _pod_size(sizeof(Int64)), 16 * 1024)
     elseif O === :parameter_ndarray
         _arity(args, 3)
         graph, inlet, parameter = args
@@ -570,6 +596,12 @@ function _request_fields(::RunnerCommand{O}, args) where {O}
         end
         fields = (_pod(String(graph)), _pod(_struct(rows)))
         return length(args) == 2 ? _struct(fields...) : _struct(fields..., _close_pod(args[3]))
+    elseif O === :srtc
+        graph, inlet, recipe, previous = args
+        previous isa Int64 && 0 <= previous < typemax(Int64) ||
+            throw(ArgumentError("invalid previous SRTC sequence"))
+        return _struct(_pod(_string_check(graph)), _pod(_string_check(inlet)),
+            _pod(_string_check(recipe; limit = 128)), _pod(previous))
     elseif O === :parameter_ndarray
         graph, inlet, parameter = args
         return _struct(
@@ -645,6 +677,9 @@ function decode_request(header::RequestHeader, payload::SPA.Struct)
         else
             RunnerCommand(operation, graph, properties, _decode_close(f[3]))
         end
+    elseif op == SRTC_OPERATION
+        _arity(f, 4)
+        RunnerCommand(operation, _name(f[1]), _name(f[2]), _name(f[3]), _long(f[4]))
     elseif op == PARAMETER_NDARRAY_OPERATION
         _arity(f, 4)
         format, schema = _parameter_format(f[3])
@@ -799,6 +834,14 @@ function _decode_details(operation::UInt32, fields, state::Lifecycle)
                 active_adoption_observed = adopted,
             ),
         )
+    elseif operation == SRTC_OPERATION
+        _arity(fields, 4)
+        sequence = _long(fields[3])
+        sequence > 0 && !_bool(fields[4]) || throw(ArgumentError("invalid SRTC receipt"))
+        return _result(operation, Submitted, (
+            graph = _name(fields[1]), parameter = _name(fields[2]), sequence = sequence,
+            active_adoption_observed = false,
+        ))
     elseif operation in (14, PARAMETER_NDARRAY_OPERATION)
         _arity(fields, 4)
         generation = _is_none(fields[3]) ? nothing : _generation_pair(fields[3])

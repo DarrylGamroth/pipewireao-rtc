@@ -13,9 +13,9 @@ if get_option('management')
 endif
 install_data('LICENSE', install_dir: get_option('datadir') / 'licenses/pipewireao-rtc')
 
-pipewire = dependency('libpipewire-ao-0.3', required: get_option('site_access'))
+pipewire = dependency('libpipewire-ao-5.0', required: get_option('site_access'))
 if pipewire.found()
   shared_module('pipewire-module-rtc-access', 'rtc-access.c',
     dependencies: [pipewire, dependency('libsystemd')], install: true,
-    install_dir: get_option('libdir') / 'pipewire-ao-0.3')
+    install_dir: get_option('libdir') / 'pipewire-ao-5.0')
 endif
