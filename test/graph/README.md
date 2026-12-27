@@ -17,7 +17,7 @@ julia --startup-file=no --threads=3,0 --project=test/graph test/science/runtests
 ```
 
 For the native graph owner, build the FGN bundle from the
-[filtergraph-rs 0.4.0 source](https://github.com/DarrylGamroth/filtergraph-rs/commit/4f98a4ac4fdd9c1d04298d5a3629477abce05d71)
+[filtergraph-rs 0.4.0 source](https://github.com/DarrylGamroth/filtergraph-rs/commit/d385566ab8c152c582fcb0368d34481d5065dc33)
 and select the installed bundle through the deployment's `plugin.path`
 binding. The RTC renders the library path and wire rate at launch.
 Select the Julia owner by launching the graph with the environment
