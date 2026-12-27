@@ -1,7 +1,7 @@
 # CPU graph owners on SDK 5
 
-This environment runs this RTC checkout with FilterGraphAlgorithms 0.14.1,
-FilterGraphs 0.12.1, FilterGraphPipeWire 0.6.1, PipeWireAO 0.10.0 and
+This environment runs this RTC checkout with FilterGraphAlgorithms 0.14.2,
+FilterGraphs 0.12.2, FilterGraphPipeWire 0.6.2, PipeWireAO 0.10.0 and
 PipeWireAO_jll 5.0.0. The [CPU science environment](../science/README.md)
 uses the same graph and SDK versions.
 Both run the camera priming tests. The graph-owner selector uses the SDK
