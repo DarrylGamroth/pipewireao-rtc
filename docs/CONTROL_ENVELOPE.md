@@ -10,8 +10,9 @@ separate exact schemas. The header alone confers no command authority.
 MediaSession advertises `pipewireao.rtc.session/1`. The
 [session codec](../src/control/session_codec.jl) handles private Warmup and
 Admit requests (15 and 16). It delegates the original commands (1–14),
-NDArray parameter updates (17) and [slow calibration requests](#slow-calibration-worker)
-(18) to the [shared codec](../src/control/runner_codec.jl).
+NDArray parameter updates (17), [slow port publications](#slow-calibration-worker)
+(18) and [slow property updates](#scalar-srtc-properties) (19) to the
+[shared codec](../src/control/runner_codec.jl).
 Use [session discovery](SESSION_DISCOVERY.md) to select the owner and verify
 its live identity before issuing [commands](../README.md#native-session-control).
 
@@ -65,6 +66,46 @@ The session effect deadline remains bounded by five seconds and the
 request budget. A slow computation occupies the parameter service for its
 duration. Providers needing longer solves should prepare work before
 requesting publication. See the [private-core checks](validation/srtc-worker-20261226.md).
+
+## Scalar SRTC properties
+
+Use a scalar recipe when the graph already exposes a writable Float32 or
+Float64 property. Declare the graph, qualified property, exact Julia type,
+inclusive range and provider in the session. The following example assumes
+a controller calibrated for positive gain. Choose bounds for the actual
+reconstructor, sign and operating conditions.
+
+```yaml
+srtc-properties:
+  - graph: science
+    property: correction:gain
+    type: Float32
+    minimum: 0.01
+    maximum: 0.5
+    srtc:
+      provider: GainPolicy
+      settings: {}
+```
+
+The parameter owner calls `GainPolicy.build_srtc_property_worker(contract,
+settings, check)` during startup. Return a
+[`ParameterSource.SRTCPropertyWorker`](../src/control/srtc_properties.jl).
+The contract supplies `graph`, `property`, `type`, `minimum` and `maximum`.
+Return one finite scalar of the exact type from `solve(recipe, check)`.
+Check for cancellation between bounded steps. Both worker kinds share
+the existing serialized owner and its limit of 32 declarations in total.
+Scalar workers require no array source, buffer, graph inlet or Link.
+
+Use `srtc-property GRAPH NODE:PROPERTY RECIPE GENERATION` in Running.
+Pass the node's current active property generation. This counter covers
+all of the node's properties. A pending update or a change during the
+solve invalidates the request. The worker returns a typed SPA Float or
+Double proposal to MediaSession. Only MediaSession submits Props, after
+checking the declared bounds, native PropInfo, recovery policy and current
+generation. A successful reply includes the observed active generation
+after the graph reports the exact value. As for an operator property write,
+reconcile any unknown outcome by reading back properties and generations
+before making another request. Port submission sequences are independent.
 
 ## Wire representation
 

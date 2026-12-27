@@ -92,11 +92,12 @@ function _command(fields::Vector{String})
         end
         return RunnerCommand(:properties_set, fields[2], values)
     end
-    if n == 5 && fields[1] == "srtc"
+    if n == 5 && fields[1] in ("srtc", "srtc-property")
         previous = tryparse(Int64, fields[5])
         previous !== nothing && 0 <= previous < typemax(Int64) ||
             throw(ArgumentError("invalid previous SRTC sequence"))
-        return RunnerCommand(:srtc, fields[2], fields[3], fields[4], previous)
+        operation = fields[1] == "srtc" ? :srtc : :srtc_property
+        return RunnerCommand(operation, fields[2], fields[3], fields[4], previous)
     end
     if n == 7 && fields[1] == "parameter"
         return RunnerCommand(
@@ -231,7 +232,9 @@ function _render_result(
     return Dict("outcome" => _outcome(result.outcome), "session_state" => _state(d.state))
 end
 
-function _render_result(result::RunnerResult{:properties_set}, ::Lifecycle)
+function _render_result(
+    result::Union{RunnerResult{:properties_set},RunnerResult{:srtc_property}}, ::Lifecycle
+)
     d = result.details
     return Dict(
         "outcome" => _outcome(result.outcome),

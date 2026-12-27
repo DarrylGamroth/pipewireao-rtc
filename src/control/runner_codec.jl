@@ -53,6 +53,7 @@ function _parameter_bytes(shape, limit = _parameter_limit())
 end
 const PARAMETER_NDARRAY_OPERATION = Envelope.PARAMETER_NDARRAY_OPERATION
 const SRTC_OPERATION = UInt32(18)
+const SRTC_PROPERTY_OPERATION = UInt32(19)
 # The parameter owner forward appends one SPA Struct with the original
 # controller's Id and two Long Pods, each padded to 16 bytes.
 const MAX_PARAMETER_NDARRAY_REQUEST_BYTES = Envelope._MAX_REQUEST - (8 + 3 * 16)
@@ -195,7 +196,7 @@ struct RunnerCommand{O,T<:Tuple}
     args::T
 end
 function RunnerCommand(operation::Symbol, args...)
-    operation in OPERATIONS || operation in (:parameter_ndarray, :srtc) ||
+    operation in OPERATIONS || operation in (:parameter_ndarray, :srtc, :srtc_property) ||
         throw(ArgumentError("unknown runner operation"))
     return RunnerCommand{operation,typeof(args)}(args)
 end
@@ -231,9 +232,14 @@ end
 _op(::RunnerCommand{O}) where {O} = UInt32(findfirst(==(O), OPERATIONS)::Int)
 _op(::RunnerCommand{:parameter_ndarray}) = PARAMETER_NDARRAY_OPERATION
 _op(::RunnerCommand{:srtc}) = SRTC_OPERATION
-_operation(id) = id == SRTC_OPERATION ? :srtc : id == PARAMETER_NDARRAY_OPERATION ? :parameter_ndarray :
-    (1 <= id <= length(OPERATIONS) ? OPERATIONS[Int(id)] :
-        throw(ArgumentError("unknown runner operation")))
+_op(::RunnerCommand{:srtc_property}) = SRTC_PROPERTY_OPERATION
+function _operation(id)
+    id == SRTC_PROPERTY_OPERATION && return :srtc_property
+    id == SRTC_OPERATION && return :srtc
+    id == PARAMETER_NDARRAY_OPERATION && return :parameter_ndarray
+    1 <= id <= length(OPERATIONS) || throw(ArgumentError("unknown runner operation"))
+    return OPERATIONS[Int(id)]
+end
 """
     operation_id(command)
 
@@ -513,7 +519,7 @@ function _preflight_request(command::RunnerCommand{O}, base::Int) where {O}
             close = _check_close(graph, properties, args[3])
             total = _checked_add(total, _close_size(close), 16 * 1024)
         end
-    elseif O === :srtc
+    elseif O in (:srtc, :srtc_property)
         _arity(args, 4)
         # Reserve the original controller identity for MediaSession forwarding.
         total = _checked_add(total, _pod_size(3 * 16), 16 * 1024)
@@ -596,7 +602,7 @@ function _request_fields(::RunnerCommand{O}, args) where {O}
         end
         fields = (_pod(String(graph)), _pod(_struct(rows)))
         return length(args) == 2 ? _struct(fields...) : _struct(fields..., _close_pod(args[3]))
-    elseif O === :srtc
+    elseif O in (:srtc, :srtc_property)
         graph, inlet, recipe, previous = args
         previous isa Int64 && 0 <= previous < typemax(Int64) ||
             throw(ArgumentError("invalid previous SRTC sequence"))
@@ -677,7 +683,7 @@ function decode_request(header::RequestHeader, payload::SPA.Struct)
         else
             RunnerCommand(operation, graph, properties, _decode_close(f[3]))
         end
-    elseif op == SRTC_OPERATION
+    elseif op in (SRTC_OPERATION, SRTC_PROPERTY_OPERATION)
         _arity(f, 4)
         RunnerCommand(operation, _name(f[1]), _name(f[2]), _name(f[3]), _long(f[4]))
     elseif op == PARAMETER_NDARRAY_OPERATION
@@ -801,7 +807,7 @@ function _decode_details(operation::UInt32, fields, state::Lifecycle)
         _lifecycle(fields[1]) == expected == state ||
             throw(ArgumentError("completed lifecycle mismatches operation/header"))
         return _result(operation, Completed, (state = state,))
-    elseif operation == 13
+    elseif operation in (13, SRTC_PROPERTY_OPERATION)
         _arity(fields, 3)
         rows = _rows(fields[2])
         names = Set{String}()
@@ -819,6 +825,11 @@ function _decode_details(operation::UInt32, fields, state::Lifecycle)
             push!(generations, (node = name, requested = requested, active = active))
         end
         adopted = _bool(fields[3])
+        if operation == SRTC_PROPERTY_OPERATION
+            adopted && length(generations) == 1 &&
+                something(only(generations).active, 0) > 0 ||
+                throw(ArgumentError("SRTC property requires one active generation"))
+        end
         if adopted
             state == Running &&
             !isempty(generations) &&

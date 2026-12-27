@@ -237,7 +237,16 @@ no calibration or unit conversion and creates no packed artifact files.
 
 Use [FITS parameter preloads](docs/JULIA_DEPLOYMENT_USAGE.md#fits-parameter-preloads)
 to initialize a sparse parameter port before publication. Live writes use the
-native parameter endpoint.
+native parameter endpoint. A [slow real-time controller](docs/CONTROL_ENVELOPE.md#scalar-srtc-properties)
+can publish arrays to declared ports or update existing scalar properties.
+For a running graph with a declared scalar recipe, read the node's current
+generation, then pass that generation to the recipe. For example, if the
+requested and active generations are both 4,
+
+```sh
+pipewireao-rtc-session -- control --session SESSION -- property-generation science correction
+pipewireao-rtc-session -- control --session SESSION -- srtc-property science correction:gain select 4
+```
 
 ## Launch an exported session package
 

@@ -148,6 +148,10 @@ struct ComputeParameter <: AbstractCommand end
 operation(::ComputeParameter) = RunnerCodec.SRTC_OPERATION
 _command(::Val{RunnerCodec.SRTC_OPERATION}) = ComputeParameter()
 
+struct ComputeProperty <: AbstractCommand end
+operation(::ComputeProperty) = RunnerCodec.SRTC_PROPERTY_OPERATION
+_command(::Val{RunnerCodec.SRTC_PROPERTY_OPERATION}) = ComputeProperty()
+
 
 struct InspectWarmup <: AbstractCommand end
 
@@ -1172,7 +1176,8 @@ _event(::Start) = :StartRequested
 _event(::SourceEnded) = :SourceEndedRequested
 _event(::Reset) = :ResetRequested
 _event(::SetProperties) = :SetPropertiesRequested
-_event(::Union{SetParameter,SetParameterNdArray,ComputeParameter}) = :SetParameterRequested
+_event(::Union{SetParameter,SetParameterNdArray,ComputeParameter,ComputeProperty}) =
+    :SetParameterRequested
 _event(::Quit) = :QuitRequested
 
 function _not_admitted!(m, event, r)
@@ -1272,13 +1277,17 @@ end
 end
 
 parameter_request(r::Request{SetParameter}) = r.payload
-function parameter_request(r::Union{Request{SetParameterNdArray},Request{ComputeParameter}})
+function parameter_request(
+    r::Union{Request{SetParameterNdArray},Request{ComputeParameter},Request{ComputeProperty}},
+)
     controller = r.controller
     controller !== nothing || throw(ArgumentError("forwarded parameter requires a native controller"))
     origin = ControlCodec.ControllerIdentity(
         controller.global_id, controller.serial, Int64(controller.instance),
     )
     r isa Request{ComputeParameter} && return ParameterSource.SRTCRequest(r.payload..., origin)
+    r isa Request{ComputeProperty} &&
+        return ParameterSource.SRTCRequest(r.payload..., origin; property = true)
     return ParameterSource.NdArrayParameter(r.payload..., origin)
 end
 

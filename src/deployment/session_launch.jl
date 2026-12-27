@@ -436,7 +436,7 @@ function parameter_owner!(request, spec, session, declared_links, bindings, runt
         D.is_runtime_parameter,
         session["sources"],
     )
-    isempty(sources) && return nothing
+    isempty(sources) && !haskey(session, "srtc-properties") && return nothing
     any(owner -> owner["role"] == "parameters", spec["owners"]) &&
         fail("parameter transport role conflicts with a declared owner")
     config = write_parameter_config!(joinpath(runtime, "parameters"), request.package,
@@ -543,7 +543,18 @@ function write_parameter_config!(directory, package, spec, session, declared_lin
         push!(declarations, row)
     end
     config = joinpath(directory, "sources.json")
-    C.write_json(config, Dict("version" => 2, "sources" => declarations))
+    document = Dict{String,Any}("version" => 2, "sources" => declarations)
+    if haskey(session, "srtc-properties")
+        slots = PipeWireAORTC.ParameterSource.property_slots(session["srtc-properties"])
+        !isempty(slots) && length(slots) + length(sources) <= PipeWireAORTC.ParameterSource.MAX_SOURCES ||
+            fail("invalid number of SRTC property declarations")
+        for slot in slots
+            count(graph -> graph["node.name"] == slot.graph, session["graphs"]) == 1 ||
+                fail("undeclared SRTC property graph")
+        end
+        document["srtc-properties"] = session["srtc-properties"]
+    end
+    C.write_json(config, document)
     chmod(config, 0o600)
     return config
 end
