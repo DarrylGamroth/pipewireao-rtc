@@ -88,8 +88,8 @@ The session now publishes [filter graph topology](architecture.md#filter-graph-t
 for clients that expand Julia and FGN nodes in the PipeWire graph.
 
 PipeWireAORTC requires a numeric [acquisition ID](ACQUISITION_LIFECYCLE_CONTROL.md).
-Managed simulations on RTC 0.10 require AdaptiveOpticsSimPipeWireHIL
-0.6.2 or later in the 0.6 series. HIL 0.6.1 requires RTC 0.9.
+Managed simulations on RTC 0.10.7 require AdaptiveOpticsSimPipeWireHIL
+0.6.7 or later in the 0.6 series. HIL 0.6.1 requires RTC 0.9.
 Clients select a session by ID, verify its identity and request conditional
 Start. Simulator owners resolve revocations under the loop lock.
 The [API migration record](validation/session-api-20261213.md) lists caller changes

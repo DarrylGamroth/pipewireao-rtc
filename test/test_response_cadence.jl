@@ -84,3 +84,101 @@ end
     AG.reset_graph!(prepared)
     @test all(iszero, response.state.position) && all(iszero, response.state.velocity)
 end
+
+if isdefined(AG, :TemporalMirrorConfig)
+    @testset "temporal DM expansion and calibration bindings" begin
+        K = PipeWireAORTC.InstrumentConfiguration
+        response = Dict{String,Any}(
+            "kind" => "temporal_dm",
+            "ticks_per_frame" => 2,
+            "shaping" => [1, 1, 2],
+            "stroke" => Dict("commands" => [-1, 0, 1], "coefficients" => [-2, 0, 2]),
+            "creep" => [Dict("time_constant_s" => 0.001, "fraction" => 0.1)],
+            "thermal" => Dict(
+                "time_constant_s" => 0.001,
+                "power_weights" => "weights",
+                "opd_per_power" => "pattern",
+            ),
+        )
+        document = Dict(
+            "responses" => Dict("command" => response),
+            "frame_period_s" => 0.002,
+            "bindings" => Dict("weights" => Dict(), "pattern" => Dict()),
+        )
+        @test isnothing(K.validate_responses(document, ["command"]))
+        for (key, value) in (
+            ("ticks_per_frame", true),
+            ("ticks_per_frame", 0),
+            ("sample_period_s", 0.001),
+            ("natural_frequency_hz", 1),
+            ("damping_ratio", 0),
+            ("shaping", [0, 0]),
+            ("creep", Dict("time_constant_s" => 1, "fraction" => "missing")),
+            ("thermal", []),
+            ("stroke", Dict("commands" => [1, 1], "coefficients" => [1, 2])),
+        )
+            invalid = deepcopy(document)
+            invalid["responses"]["command"][key] = value
+            @test_throws ArgumentError K.validate_responses(invalid, ["command"])
+        end
+        node = Dict{String,Any}(
+            "name" => "dm",
+            "type" => "deformable_mirror_surface_f32",
+            "config" => Dict(
+                "actuator_count" => 1,
+                "resolution" => 2,
+                "telescope_diameter_m" => 1,
+                "pdm_command_schema" => "test.command/1",
+                "surface_opd_schema" => "test.opd/1",
+                "actuator_coordinates_schema" => "test.xy/1",
+                "influence_functions_schema" => "test.maps/1",
+            ),
+        )
+        graph = Dict{String,Any}(
+            "schema_version" => 1,
+            "name" => "mirror",
+            "nodes" => [node],
+            "inputs" => [
+                Dict(
+                    "name" => "command",
+                    "binding" => "command",
+                    "destination" => "dm.pdm_command",
+                ),
+            ],
+            "parameters" => [
+                Dict("binding" => "xy", "destination" => "dm.actuator_coordinates"),
+                Dict("binding" => "maps", "destination" => "dm.influence_functions"),
+            ],
+            "outputs" => [Dict("name" => "surface", "source" => "dm.surface_opd")],
+        )
+        declaration = (; document)
+        wrong = deepcopy(graph)
+        only(wrong["nodes"])["type"] = "modal_opd_expansion_f32"
+        @test_throws ArgumentError K.apply_responses!(wrong, declaration, Dict())
+        original = deepcopy(document)
+        K.apply_responses!(graph, declaration, Dict())
+        @test document == original
+        @test_throws ArgumentError K.apply_responses!(graph, declaration, Dict())
+        factories = X.configured_graph_node_types(".")
+        @test Set(X.configuration_binding_names(graph, factories)) ==
+            Set((:pattern, :weights))
+        bindings = (;
+            command = Float32[1],
+            weights = [2.0],
+            pattern = [1.0 0; 0 0],
+            xy = zeros(Float32, 2, 1),
+            maps = ones(Float32, 4, 1),
+        )
+        definition = AG.load_algorithm_graph(graph; bindings, node_types = factories)
+        config = only(definition.nodes).config
+        @test X.validate_sample_period(config, 0.002) === nothing
+        @test_throws ArgumentError X.validate_sample_period(config, 0.001)
+        prepared = AG.prepare_algorithm_graph(definition)
+        AG.step_graph!(prepared)
+        # At 1 ms and 2 ms the shaped drives are 1/4 and 1/2.
+        a = exp(-1)
+        expected = fill(1 + 0.1 * (1 - a) * (1 + a / 2), 2, 2)
+        expected[1, 1] += 2 * (1 - a) * (1 / 4 + a / 16)
+        @test AG.graph_output(prepared, :surface) ≈ expected rtol = 1e-6
+    end
+end

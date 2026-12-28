@@ -346,6 +346,13 @@ configured_command_inputs(value::AbstractString) = Symbol(value)
 configured_command_inputs(value::AbstractVector) = Tuple(Symbol.(value))
 
 validate_sample_period(config, period) = nothing
+if isdefined(AlgorithmGraphs, :TemporalMirrorConfig)
+    function validate_sample_period(config::AlgorithmGraphs.TemporalMirrorConfig, period)
+        config.frame_period_s == period ||
+            throw(ArgumentError("temporal mirror frame period differs from simulation"))
+        return nothing
+    end
+end
 if isdefined(AlgorithmGraphs, :SecondOrderResponseNodeConfig)
     function validate_sample_period(
         config::AlgorithmGraphs.SecondOrderResponseNodeConfig, period
