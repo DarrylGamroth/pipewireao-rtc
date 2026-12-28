@@ -55,7 +55,7 @@ Only enable heating if drive and bias have a calibrated power interpretation.
 Bindings are part of prescription identity and portable export. The
 resolver translates them to AOS construction roles. Repeat calibration
 checks whenever the prescription changes. See the
-[AOS response equations](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.2/docs/api-reference.md#temporal-deformable-mirrors).
+[AOS response equations](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.3/docs/api-reference.md#temporal-deformable-mirrors).
 
 ### Spatial settling modes
 
@@ -90,6 +90,53 @@ component follows the drive immediately. Spatial modes and shared dynamics
 act after stroke conversion and before spatial influence multiplication.
 The exported graph still produces one surface per model frame. A scheduler
 can use the AOS single-tick node to evaluate intermediate surfaces.
+
+### Molecular gas damping
+
+Use PipeWireAORTC 0.10.9 and AdaptiveOpticsSim 0.7.3. Omit `gas` and
+`gas_geometry` for a measured total damping ratio. With gas enabled,
+provide the **vacuum** damping ratio of each resonance to avoid counting
+gas losses twice. This illustrative mirror has one shared resonance.
+
+```yaml
+responses:
+  pdm_command:
+    kind: temporal_dm
+    ticks_per_frame: 20
+    natural_frequency_hz: 250
+    damping_ratio: 0.02
+    gas:
+      model: squeeze_film
+      pressure_pa: 10
+      temperature_k: 300
+      components:
+        - mole_fraction: 1
+          molar_mass_kg_mol: 0.004003
+          collision_diameter_m: 2.6e-10
+    gas_geometry:
+      effective_mass_kg: 1.0e-9
+      characteristic_length_m: 8.0e-6
+      normal_area_m2: 2.0e-6
+      gaps:
+        - area_m2: 1.0e-6
+          gap_m: 8.0e-6
+          escape_length_m: 1.4e-4
+```
+
+Use `kinetic` for exposed surface drag or `squeeze_film` to add vented
+gap losses. A pressure of zero retains only structural damping. List
+components by mole fraction with a total of one. These inputs describe
+helium using approximate hard-sphere properties.
+
+The gas applies to the mirror. Put `gas_geometry` on every settling mode
+and on the shared resonance if present. Count both faces in the effective
+normal area, including the moving surfaces facing gaps. Add the total
+`tangential_area_m2` for sliding surfaces. AOS checks the molecular flow
+and relaxation limits during preparation. For effective areas, escape
+length calibration and validity, see the
+[AOS gas model](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.3/docs/api-reference.md#molecular-gas-damping).
+Changing the load changes the prescription identity. Recheck calibration
+before using a revised plant.
 
 ## Export existing authoring once
 

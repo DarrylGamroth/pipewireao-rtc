@@ -155,6 +155,7 @@ if isdefined(AG, :TemporalMirrorConfig)
         wrong = deepcopy(graph)
         only(wrong["nodes"])["type"] = "modal_opd_expansion_f32"
         @test_throws ArgumentError K.apply_responses!(wrong, declaration, Dict())
+        loaded = deepcopy(graph)
         spatial = deepcopy(graph)
         original = deepcopy(document)
         K.apply_responses!(graph, declaration, Dict())
@@ -214,6 +215,44 @@ if isdefined(AG, :TemporalMirrorConfig)
             step(t) = 1 - (1 + 200π * t) * exp(-200π * t)
             expected .+= (step(0.001) + step(0.002)) / 2 - 1
             @test AG.graph_output(modal, :surface) ≈ expected rtol = 1e-6
+
+            if isdefined(AdaptiveOpticsSim.Optics, :gas_damping)
+                component = Dict(
+                    "molar_mass_kg_mol" => 0.004003,
+                    "mole_fraction" => 1,
+                    "collision_diameter_m" => 2.6e-10,
+                )
+                response["gas"] = Dict(
+                    "model" => "kinetic",
+                    "pressure_pa" => 5,
+                    "temperature_k" => 300,
+                    "components" => component,
+                )
+                @test_throws ArgumentError K.validate_responses(document, ["command"])
+                mode["gas_geometry"] = Dict(
+                    "normal_area_m2" => 2e-6,
+                    "effective_mass_kg" => 1e-9,
+                    "characteristic_length_m" => 8e-6,
+                )
+                mode["damping_ratio"] = 0.02
+                @test isnothing(K.validate_responses(document, ["command"]))
+                K.apply_responses!(loaded, declaration, Dict())
+                @test Set(X.configuration_binding_names(loaded, factories)) ==
+                    Set((:pattern, :weights, :focus))
+                def = AG.load_algorithm_graph(
+                    loaded;
+                    bindings = merge(bindings, (; focus = [-2.0])),
+                    node_types = factories,
+                )
+                g = AG.prepare_algorithm_graph(def)
+                AG.step_graph!(g)
+                speed = sqrt(8 * 8.31446261815324 * 300 / (π * 0.004003))
+                ratio = 0.02 + 4e-5 * (1 + π / 4) / (π * speed * 4π * 100 * 1e-9)
+                q = sqrt(1 - ratio^2)
+                motion(x) = 1 - exp(-ratio * x) * (cos(q * x) + ratio / q * sin(q * x))
+                expected .+= (motion(0.2π) + motion(0.4π) - step(0.001) - step(0.002)) / 2
+                @test AG.graph_output(g, :surface) ≈ expected rtol = 1e-6
+            end
         end
     end
 end
