@@ -1,3 +1,125 @@
+const TEMPORAL_MIRRORS = (
+    "deformable_mirror_surface_f32",
+    "gaussian_deformable_mirror_surface_f32",
+    "grid_gaussian_deformable_mirror_surface_f32",
+)
+
+_response_number(x) = x isa Real && !(x isa Bool) && isfinite(x)
+function _response_array(data, label)
+    _declaration_array(data, label; nonempty = true)
+    all(_response_number, data) || throw(ArgumentError("$label requires finite numbers"))
+    return data
+end
+
+function _response_binding(document, name)
+    _declaration_identifier(name, "temporal DM calibration binding")
+    haskey(document["bindings"], name) ||
+        throw(ArgumentError("undeclared temporal DM calibration binding: $name"))
+end
+
+function validate_temporal_dm(document, response)
+    fields(
+        response,
+        (
+            "kind",
+            "ticks_per_frame",
+            "shaping",
+            "stroke",
+            "natural_frequency_hz",
+            "damping_ratio",
+            "creep",
+            "thermal",
+        ),
+        ("kind",),
+        "temporal DM response",
+    )
+    ispositive_integer(get(response, "ticks_per_frame", 1)) ||
+        throw(ArgumentError("ticks_per_frame must be a positive integer"))
+    if haskey(response, "natural_frequency_hz") || haskey(response, "damping_ratio")
+        all(
+            k -> isfinite_positive(get(response, k, nothing)),
+            ("natural_frequency_hz", "damping_ratio"),
+        ) || throw(ArgumentError("supply positive natural_frequency_hz and damping_ratio"))
+    end
+    if haskey(response, "shaping")
+        taps = _response_array(response["shaping"], "shaping")
+        all(>=(0), taps) && any(>(0), taps) ||
+            throw(ArgumentError("shaping requires nonnegative taps with positive sum"))
+    end
+    if haskey(response, "stroke")
+        keys = ("commands", "coefficients")
+        stroke = _declaration_fields(response["stroke"], keys, keys, "DM stroke")
+        x = _response_array(stroke["commands"], "stroke commands")
+        length(x) >= 2 && all(i -> x[i] < x[i+1], 1:(length(x)-1)) ||
+            throw(ArgumentError("stroke requires increasing command knots"))
+        y = stroke["coefficients"]
+        if y isa AbstractString
+            _response_binding(document, y)
+        else
+            length(_response_array(y, "stroke coefficients")) == length(x) ||
+                throw(ArgumentError("stroke requires one coefficient per knot"))
+        end
+    end
+    for key in ("creep", "thermal")
+        haskey(response, key) || continue
+        raw = response[key]
+        modes =
+            raw isa AbstractDict ? (raw,) : _declaration_array(raw, key; nonempty = true)
+        thermal = key == "thermal"
+        param = thermal ? "power_weights" : "fraction"
+        names =
+            thermal ? ("time_constant_s", param, "opd_per_power") :
+            ("time_constant_s", param)
+        for mode in modes
+            _declaration_fields(mode, names, names, key)
+            isfinite_positive(mode["time_constant_s"]) ||
+                throw(ArgumentError("$key requires a positive time constant in seconds"))
+            v = mode[param]
+            if v isa AbstractString
+                _response_binding(document, v)
+            elseif !_response_number(v) || (thermal && v <= 0)
+                throw(ArgumentError("invalid $key $param"))
+            end
+            thermal && _response_binding(document, mode["opd_per_power"])
+        end
+    end
+    return nothing
+end
+
+# Turn calibration references into ordinary construction bindings so that
+# artifact selection, identity and export see exactly the same arrays as AOS.
+function _response_roles!(roles, value::AbstractString)
+    role = "response_" * string(length(roles) + 1)
+    roles[role] = value
+    return role
+end
+_response_roles!(roles, object::AbstractDict) =
+    Dict(k => _response_roles!(roles, v) for (k, v) in object)
+_response_roles!(roles, array::AbstractVector) = map(v -> _response_roles!(roles, v), array)
+_response_roles!(roles, value) = value
+
+function apply_temporal_dm!(node, destination, response, period)
+    node["type"] in TEMPORAL_MIRRORS && destination == node["name"] * ".pdm_command" ||
+        throw(ArgumentError("temporal_dm requires a mirror pdm_command input"))
+    config = Dict{String,Any}(node["config"])
+    haskey(config, "temporal_response") &&
+        throw(ArgumentError("duplicate temporal DM response"))
+    roles = Dict{String,String}()
+    spec = Dict{String,Any}(
+        k => _response_roles!(roles, v) for (k, v) in response if k != "kind"
+    )
+    spec["frame_period_s"] = period
+    config["temporal_response"] = spec
+    node["config"] = config
+    if !isempty(roles)
+        haskey(node, "bindings") &&
+            !isempty(node["bindings"]) &&
+            throw(ArgumentError("unexpected existing mirror construction bindings"))
+        node["bindings"] = roles
+    end
+    return nothing
+end
+
 # Cold expansion of declared plant response models into native AOS graph nodes.
 function validate_responses(document, inputs; label = "production graph input")
     responses = get(document, "responses", Dict())
@@ -6,6 +128,11 @@ function validate_responses(document, inputs; label = "production graph input")
         throw(ArgumentError("simulation allows at most 16 responses"))
     for (name, response) in responses
         name in inputs || throw(ArgumentError("response must name a $label"))
+        _declaration_object(response, "plant response")
+        if get(response, "kind", nothing) == "temporal_dm"
+            validate_temporal_dm(document, response)
+            continue
+        end
         fields(
             response,
             ("kind", "natural_frequency_hz", "damping_ratio", "schema"),
@@ -30,6 +157,16 @@ function apply_responses!(graph, declaration, configured)
     graph["nodes"] = Dict{String,Any}[node for node in graph["nodes"]]
     for (name, response) in responses
         input = only(entry for entry in graph["inputs"] if entry["name"] == name)
+        if response["kind"] == "temporal_dm"
+            destination = input["destination"]
+            node = only(
+                n for n in graph["nodes"] if n["name"] == first(split(destination, '.'))
+            )
+            apply_temporal_dm!(
+                node, destination, response, declaration.document["frame_period_s"]
+            )
+            continue
+        end
         values = binding_values(
             declaration, configured, declaration.document["bindings"][input["binding"]]
         )

@@ -12,6 +12,51 @@ graph YAML and exact typed FITS bindings. No graph language or numerical
 executor is added. The higher-level instrument/settings resolver remains in RTC
 for cold export; HIL neither imports nor copies it.
 
+## Set a mirror response before export
+
+With PipeWireAORTC 0.10.7 and AdaptiveOpticsSim 0.7.1 or later, add a
+`responses` entry to the simulation definition. Its key is the graph
+input name. The input must feed the `pdm_command` port of a measured,
+coordinate Gaussian or grid Gaussian mirror. The example uses illustrative
+values for a 1 kHz plant and a 4 kHz mirror clock.
+
+```yaml
+frame_period_s: 0.001
+responses:
+  pdm_command:
+    kind: temporal_dm
+    ticks_per_frame: 4
+    shaping: [1, 2, 1]
+    natural_frequency_hz: 900
+    damping_ratio: 0.3
+    creep: {time_constant_s: 60, fraction: 0.02}
+```
+
+The CPU graph keeps the existing command and surface schemas. It samples
+one demand per frame, holds it through the equal drive intervals and
+publishes one end-of-frame OPD. `ticks_per_frame` defaults to one.
+The period comes from the simulation. Individual response clocks cannot
+override it. Removing the entry restores the static mirror. Ideal HIL
+calibration omits plant responses. Existing `kind: second_order` vector
+stages remain separate and require their own schema.
+
+All effects are optional. AOS normalizes nonnegative shaping weights in
+current-to-oldest order. Specify both resonance parameters together.
+For a shared stroke curve use `stroke: {commands: [-1, 0, 1], coefficients: [-0.9, 0, 1]}`.
+Alternatively use a declared array binding name as `coefficients` for
+a matrix with one row per knot and one column per physical actuator.
+Each creep or thermal term accepts a mapping or a list of mappings.
+A creep `fraction` and thermal `power_weights` can be scalars or names of
+vector bindings. Thermal modes require `time_constant_s`, `power_weights`
+and an `opd_per_power` binding for a full pupil grid in metres per unit
+of weighted squared drive. Use the physical command order for all vectors.
+Only enable heating if drive and bias have a calibrated power interpretation.
+
+Bindings are part of prescription identity and portable export. The
+resolver translates them to AOS construction roles. Repeat calibration
+checks whenever the prescription changes. See the
+[AOS response equations](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.1/docs/api-reference.md#temporal-deformable-mirrors).
+
 ## Export existing authoring once
 
 For an external pupil, write a transport selection such as `hil.yaml`:
