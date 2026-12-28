@@ -31,12 +31,15 @@ function _gas_model(response)
     haskey(response, "gas") || return nothing
     names = ("model", "pressure_pa", "temperature_k", "components")
     gas = _declaration_fields(response["gas"], names, names, "mirror gas")
-    gas["model"] in ("kinetic", "squeeze_film") ||
-        throw(ArgumentError("gas model must be kinetic or squeeze_film"))
+    gas["model"] in ("kinetic", "squeeze_film", "reynolds") ||
+        throw(ArgumentError("gas model must be kinetic, squeeze_film or reynolds"))
     p = gas["pressure_pa"]
     _response_number(p) && p >= 0 && isfinite_positive(gas["temperature_k"]) ||
         throw(ArgumentError("expected nonnegative pressure and positive temperature"))
     species = ("mole_fraction", "molar_mass_kg_mol", "collision_diameter_m")
+    if gas["model"] == "reynolds"
+        species = (species..., "dynamic_viscosity_pa_s")
+    end
     total = 0.0
     for entry in _gas_records(gas["components"], "gas components")
         _positive_gas_fields(entry, species, "gas component")
@@ -51,6 +54,20 @@ function _gas_geometry(response, model)
     haskey(response, "gas_geometry") == required ||
         throw(ArgumentError("supply gas_geometry for each gas-loaded resonance only"))
     required || return nothing
+    if model == "reynolds"
+        names = ("effective_mass_kg", "motion", "gaps")
+        geometry = _declaration_fields(
+            response["gas_geometry"], names, names, "Reynolds geometry"
+        )
+        isfinite_positive(geometry["effective_mass_kg"]) ||
+            throw(ArgumentError("expected positive effective mass"))
+        geometry["motion"] in ("piston", "tilt") ||
+            throw(ArgumentError("Reynolds motion must be piston or tilt"))
+        for gap in _gas_records(geometry["gaps"], "Reynolds gaps")
+            _positive_gas_fields(gap, ("length_m", "width_m", "gap_m"), "Reynolds gap")
+        end
+        return nothing
+    end
     names = ("effective_mass_kg", "normal_area_m2", "characteristic_length_m")
     allowed = (names..., "tangential_area_m2", "gaps")
     geometry = _declaration_fields(response["gas_geometry"], allowed, names, "gas geometry")
@@ -172,9 +189,13 @@ function _response_roles!(roles, value::AbstractString)
     return role
 end
 _response_roles!(roles, object::AbstractDict) =
-    Dict(k => _response_roles!(roles, v) for (k, v) in object)
+    Dict(k => _response_field!(roles, k, v) for (k, v) in object)
 _response_roles!(roles, array::AbstractVector) = map(v -> _response_roles!(roles, v), array)
 _response_roles!(roles, value) = value
+
+# Model and motion names are literals, including geometry on spatial modes.
+_response_field!(roles, key, value) =
+    key in ("gas", "gas_geometry") ? deepcopy(value) : _response_roles!(roles, value)
 
 function apply_temporal_dm!(node, destination, response, period)
     node["type"] in TEMPORAL_MIRRORS && destination == node["name"] * ".pdm_command" ||
@@ -184,9 +205,7 @@ function apply_temporal_dm!(node, destination, response, period)
         throw(ArgumentError("duplicate temporal DM response"))
     roles = Dict{String,String}()
     spec = Dict{String,Any}(
-        # Gas model names are literals. Only calibration strings become binding roles.
-        k => (k == "gas" ? deepcopy(v) : _response_roles!(roles, v)) for
-        (k, v) in response if k != "kind"
+        k => _response_field!(roles, k, v) for (k, v) in response if k != "kind"
     )
     spec["frame_period_s"] = period
     config["temporal_response"] = spec

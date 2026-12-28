@@ -138,6 +138,51 @@ length calibration and validity, see the
 Changing the load changes the prescription identity. Recheck calibration
 before using a revised plant.
 
+### Reynolds film damping
+
+Use PipeWireAORTC 0.10.10 with AOS 0.7.4 for a thin rectangular gas film
+vented on all four edges. This example uses room-temperature air at one
+atmosphere and a translating patch. The mechanical parameters are illustrative.
+
+```yaml
+responses:
+  pdm_command:
+    kind: temporal_dm
+    ticks_per_frame: 20
+    natural_frequency_hz: 250
+    damping_ratio: 0.02
+    gas:
+      model: reynolds
+      pressure_pa: 101325
+      temperature_k: 293.15
+      components:
+        - mole_fraction: 1
+          molar_mass_kg_mol: 0.02897
+          collision_diameter_m: 3.8e-10
+          dynamic_viscosity_pa_s: 1.81e-5
+    gas_geometry:
+      effective_mass_kg: 1.0e-7
+      motion: piston
+      gaps:
+        - length_m: 5.0e-4
+          width_m: 5.0e-4
+          gap_m: 1.3e-5
+```
+
+Use the damping ratio in vacuum. Specify each species' dilute gas
+viscosity at the given temperature. The dimensions describe each
+independently vented rectangle. For `tilt` the normal displacement
+varies along the length from one extreme to the opposite extreme.
+Use effective mass referenced to edge displacement. For spatial modes
+provide a separate `gas_geometry` on each mode and one for the shared
+resonance if present. Keep the common `gas` on the response.
+
+AOS checks the Knudsen number, thin-gap geometry, pressure relaxation
+and gas stiffness bound at preparation. See the
+[Reynolds model and limits](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.4/docs/api-reference.md#reynolds-film-damping).
+Changes to pressure, viscosity or film geometry change prescription identity.
+Check calibration before using the revised plant.
+
 ## Export existing authoring once
 
 For an external pupil, write a transport selection such as `hil.yaml`:

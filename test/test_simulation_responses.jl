@@ -161,3 +161,66 @@ end
     gas["pressure_pa"] = 2
     @test node["config"]["temporal_response"]["gas"]["pressure_pa"] == 1
 end
+
+@testset "Reynolds gaps preserve motion and mode binding names" begin
+    air = Dict(
+        "molar_mass_kg_mol" => 0.02897,
+        "collision_diameter_m" => 3.8e-10,
+        "mole_fraction" => 1,
+        "dynamic_viscosity_pa_s" => 1.81e-5,
+    )
+    gas = Dict(
+        "model" => "reynolds",
+        "pressure_pa" => 101325,
+        "temperature_k" => 293.15,
+        "components" => [air],
+    )
+    gap = Dict("length_m" => 5e-4, "width_m" => 4e-4, "gap_m" => 1.3e-5)
+    geometry = Dict("motion" => "tilt", "effective_mass_kg" => 5.8e-9, "gaps" => [gap])
+    shared = Dict(
+        "natural_frequency_hz" => 13000, "damping_ratio" => 1e-4, "gas_geometry" => geometry
+    )
+    response = merge(shared, Dict("kind" => "temporal_dm", "gas" => gas))
+    check(r) = IC.validate_responses(
+        Dict("responses" => Dict("dm" => r), "bindings" => Dict("shape" => Dict())),
+        ["dm"],
+    )
+    @test isnothing(check(response))
+    for bad in (
+        delete!(copy(air), "dynamic_viscosity_pa_s"),
+        merge(air, Dict("dynamic_viscosity_pa_s" => 0)),
+    )
+        @test_throws ArgumentError check(
+            merge(response, Dict("gas" => merge(gas, Dict("components" => bad))))
+        )
+    end
+    for (key, bad) in (
+        ("motion", "bend"),
+        ("effective_mass_kg", true),
+        ("gaps", []),
+        ("gaps", merge(gap, Dict("length_m" => 0))),
+        ("gaps", merge(gap, Dict("escape_length_m" => 1))),
+        ("gaps", delete!(copy(gap), "width_m")),
+    )
+        broken = merge(geometry, Dict(key => bad))
+        @test_throws ArgumentError check(merge(response, Dict("gas_geometry" => broken)))
+    end
+    mode = merge(shared, Dict("shape" => "shape"))
+    modal = Dict("kind" => "temporal_dm", "gas" => gas, "settling_modes" => [mode])
+    @test isnothing(check(modal))
+    for spec in (response, modal)
+        node = Dict(
+            "name" => "m", "type" => "deformable_mirror_surface_f32", "config" => Dict()
+        )
+        IC.apply_temporal_dm!(node, "m.pdm_command", spec, 0.001)
+        out = node["config"]["temporal_response"]
+        @test out["gas"] == gas
+        if haskey(spec, "settling_modes")
+            @test only(out["settling_modes"])["gas_geometry"] == geometry
+            @test only(values(node["bindings"])) == "shape"
+        else
+            @test out["gas_geometry"] == geometry
+            @test !haskey(node, "bindings")
+        end
+    end
+end
