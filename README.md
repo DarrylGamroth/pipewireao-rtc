@@ -36,6 +36,9 @@ FilterGraphAlgorithms 0.14.2, FilterGraphs 0.12.2 and FilterGraphPipeWire
 0.6.2 or later in their respective minor series. See the
 [SDK 5 graph checks](test/graph/README.md) for the pinned environment.
 
+PipeWireAORTC 0.10.10 with AdaptiveOpticsSim 0.7.4 adds
+[Reynolds film damping](docs/HIL_CONFIGURATION.md#reynolds-film-damping)
+for transitional through atmospheric operation.
 PipeWireAORTC 0.10.9 and AdaptiveOpticsSim 0.7.3 support
 [gas damping for temporal mirrors](docs/HIL_CONFIGURATION.md#molecular-gas-damping).
 PipeWireAORTC 0.10.8 supports calibrated spatial settling modes with

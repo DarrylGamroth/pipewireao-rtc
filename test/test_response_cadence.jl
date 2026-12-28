@@ -155,6 +155,7 @@ if isdefined(AG, :TemporalMirrorConfig)
         wrong = deepcopy(graph)
         only(wrong["nodes"])["type"] = "modal_opd_expansion_f32"
         @test_throws ArgumentError K.apply_responses!(wrong, declaration, Dict())
+        film = deepcopy(graph)
         loaded = deepcopy(graph)
         spatial = deepcopy(graph)
         original = deepcopy(document)
@@ -252,6 +253,44 @@ if isdefined(AG, :TemporalMirrorConfig)
                 motion(x) = 1 - exp(-ratio * x) * (cos(q * x) + ratio / q * sin(q * x))
                 expected .+= (motion(0.2π) + motion(0.4π) - step(0.001) - step(0.002)) / 2
                 @test AG.graph_output(g, :surface) ≈ expected rtol = 1e-6
+
+                if pkgversion(AdaptiveOpticsSim) >= v"0.7.4"
+                    air = Dict(
+                        "mole_fraction" => 1,
+                        "molar_mass_kg_mol" => 0.02897,
+                        "collision_diameter_m" => 3.8e-10,
+                        "dynamic_viscosity_pa_s" => 1.81e-5,
+                    )
+                    response["gas"] = Dict(
+                        "model" => "reynolds",
+                        "pressure_pa" => 101325,
+                        "temperature_k" => 293.15,
+                        "components" => air,
+                    )
+                    mode["gas_geometry"] = Dict(
+                        "effective_mass_kg" => 1e-6,
+                        "motion" => "piston",
+                        "gaps" =>
+                            Dict("length_m" => 5e-4, "width_m" => 5e-4, "gap_m" => 13e-6),
+                    )
+                    @test isnothing(K.validate_responses(document, ["command"]))
+                    K.apply_responses!(film, declaration, Dict())
+                    @test Set(X.configuration_binding_names(film, factories)) ==
+                        Set((:pattern, :weights, :focus))
+                    model = AG.load_algorithm_graph(
+                        film;
+                        bindings = merge(bindings, (; focus = [-2.0])),
+                        node_types = factories,
+                    )
+                    optical = AG.prepare_algorithm_graph(model)
+                    AG.step_graph!(optical)
+                    previous = (motion(0.2π) + motion(0.4π)) / 2
+                    # Independent square piston pressure integral at one atmosphere.
+                    ratio = 0.02 + 0.1670307369
+                    q = sqrt(1 - ratio^2)
+                    expected .+= (motion(0.2π) + motion(0.4π)) / 2 - previous
+                    @test AG.graph_output(optical, :surface) ≈ expected rtol = 1e-6
+                end
             end
         end
     end
