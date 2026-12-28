@@ -25,6 +25,7 @@ function validate_temporal_dm(document, response)
             "ticks_per_frame",
             "shaping",
             "stroke",
+            "settling_modes",
             "natural_frequency_hz",
             "damping_ratio",
             "creep",
@@ -58,6 +59,21 @@ function validate_temporal_dm(document, response)
         else
             length(_response_array(y, "stroke coefficients")) == length(x) ||
                 throw(ArgumentError("stroke requires one coefficient per knot"))
+        end
+    end
+    if haskey(response, "settling_modes")
+        raw = response["settling_modes"]
+        modes =
+            raw isa AbstractDict ? (raw,) :
+            _declaration_array(raw, "settling_modes"; nonempty = true)
+        names = ("shape", "natural_frequency_hz", "damping_ratio")
+        for mode in modes
+            _declaration_fields(mode, names, names, "settling mode")
+            _response_binding(document, mode["shape"])
+            all(isfinite_positive, (mode["natural_frequency_hz"], mode["damping_ratio"])) ||
+                throw(
+                    ArgumentError("settling modes require positive frequency and damping")
+                )
         end
     end
     for key in ("creep", "thermal")

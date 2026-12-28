@@ -55,7 +55,41 @@ Only enable heating if drive and bias have a calibrated power interpretation.
 Bindings are part of prescription identity and portable export. The
 resolver translates them to AOS construction roles. Repeat calibration
 checks whenever the prescription changes. See the
-[AOS response equations](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.1/docs/api-reference.md#temporal-deformable-mirrors).
+[AOS response equations](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.2/docs/api-reference.md#temporal-deformable-mirrors).
+
+### Spatial settling modes
+
+With PipeWireAORTC 0.10.8 and AOS 0.7.2, add one or more calibrated mode
+shapes to a temporal mirror. This example assumes 277 physical commands.
+Replace the illustrative numbers and file with measurements for the
+operating bias, gas, pressure and temperature.
+
+```yaml
+responses:
+  pdm_command:
+    kind: temporal_dm
+    ticks_per_frame: 8
+    settling_modes:
+      - shape: focus_shape
+        natural_frequency_hz: 900
+        damping_ratio: 0.15
+bindings:
+  focus_shape:
+    kind: fits
+    path: calibration/focus.fits
+    hdu: 1
+    type: Float32
+    axes: [1]
+    shape: [277]
+```
+
+Each binding is a nonzero direction in physical actuator coefficient order.
+AOS normalizes the vectors and requires mutual orthogonality. The shared
+resonance pair, if present, acts on the remaining stroke. Otherwise that
+component follows the drive immediately. Spatial modes and shared dynamics
+act after stroke conversion and before spatial influence multiplication.
+The exported graph still produces one surface per model frame. A scheduler
+can use the AOS single-tick node to evaluate intermediate surfaces.
 
 ## Export existing authoring once
 
