@@ -177,10 +177,18 @@ Use effective mass referenced to edge displacement. For spatial modes
 provide a separate `gas_geometry` on each mode and one for the shared
 resonance if present. Keep the common `gas` on the response.
 
+For finite flow resistance at open edges, set `model: reynolds_edge`
+and supply the operating pressure, for example `pressure_pa: 300` in
+the same gap. This option requires PipeWireAORTC 0.10.11 and AOS 0.7.5.
+It pairs a channel viscosity law with a pressure drop beyond each edge.
+Use it when comparing transitional flow (0.1 ≤ Kn ≤ 10) against measurements.
+Keep `reynolds` for an ambient-pressure perimeter. Neither choice models
+a sealed cavity. There is no automatic switch with pressure.
+
 AOS checks the Knudsen number, thin-gap geometry, pressure relaxation
 and gas stiffness bound at preparation. See the
-[Reynolds model and limits](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.4/docs/api-reference.md#reynolds-film-damping).
-Changes to pressure, viscosity or film geometry change prescription identity.
+[Reynolds model and limits](https://github.com/DarrylGamroth/AdaptiveOpticsSim.jl/blob/v0.7.5/docs/api-reference.md#reynolds-film-damping).
+Changes to the model, pressure, viscosity or film geometry change prescription identity.
 Check calibration before using the revised plant.
 
 ## Export existing authoring once

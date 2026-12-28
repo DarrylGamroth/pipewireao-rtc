@@ -27,17 +27,19 @@ function _positive_gas_fields(value, names, label)
         throw(ArgumentError("$label requires finite positive quantities"))
 end
 
+const REYNOLDS_MODELS = ("reynolds", "reynolds_edge")
+
 function _gas_model(response)
     haskey(response, "gas") || return nothing
     names = ("model", "pressure_pa", "temperature_k", "components")
     gas = _declaration_fields(response["gas"], names, names, "mirror gas")
-    gas["model"] in ("kinetic", "squeeze_film", "reynolds") ||
-        throw(ArgumentError("gas model must be kinetic, squeeze_film or reynolds"))
+    gas["model"] in ("kinetic", "squeeze_film", REYNOLDS_MODELS...) ||
+        throw(ArgumentError("expected kinetic, squeeze_film, reynolds or reynolds_edge"))
     p = gas["pressure_pa"]
     _response_number(p) && p >= 0 && isfinite_positive(gas["temperature_k"]) ||
         throw(ArgumentError("expected nonnegative pressure and positive temperature"))
     species = ("mole_fraction", "molar_mass_kg_mol", "collision_diameter_m")
-    if gas["model"] == "reynolds"
+    if gas["model"] in REYNOLDS_MODELS
         species = (species..., "dynamic_viscosity_pa_s")
     end
     total = 0.0
@@ -54,7 +56,7 @@ function _gas_geometry(response, model)
     haskey(response, "gas_geometry") == required ||
         throw(ArgumentError("supply gas_geometry for each gas-loaded resonance only"))
     required || return nothing
-    if model == "reynolds"
+    if model in REYNOLDS_MODELS
         names = ("effective_mass_kg", "motion", "gaps")
         geometry = _declaration_fields(
             response["gas_geometry"], names, names, "Reynolds geometry"

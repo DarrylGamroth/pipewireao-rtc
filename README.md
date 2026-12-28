@@ -38,7 +38,9 @@ FilterGraphAlgorithms 0.14.2, FilterGraphs 0.12.2 and FilterGraphPipeWire
 
 PipeWireAORTC 0.10.10 with AdaptiveOpticsSim 0.7.4 adds
 [Reynolds film damping](docs/HIL_CONFIGURATION.md#reynolds-film-damping)
-for transitional through atmospheric operation.
+for transitional through atmospheric operation. To include finite edge
+resistance with `reynolds_edge`, use PipeWireAORTC 0.10.11 and
+AdaptiveOpticsSim 0.7.5.
 PipeWireAORTC 0.10.9 and AdaptiveOpticsSim 0.7.3 support
 [gas damping for temporal mirrors](docs/HIL_CONFIGURATION.md#molecular-gas-damping).
 PipeWireAORTC 0.10.8 supports calibrated spatial settling modes with

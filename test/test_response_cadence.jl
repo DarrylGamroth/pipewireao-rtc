@@ -273,23 +273,32 @@ if isdefined(AG, :TemporalMirrorConfig)
                         "gaps" =>
                             Dict("length_m" => 5e-4, "width_m" => 5e-4, "gap_m" => 13e-6),
                     )
-                    @test isnothing(K.validate_responses(document, ["command"]))
-                    K.apply_responses!(film, declaration, Dict())
-                    @test Set(X.configuration_binding_names(film, factories)) ==
-                        Set((:pattern, :weights, :focus))
-                    model = AG.load_algorithm_graph(
-                        film;
-                        bindings = merge(bindings, (; focus = [-2.0])),
-                        node_types = factories,
-                    )
-                    optical = AG.prepare_algorithm_graph(model)
-                    AG.step_graph!(optical)
-                    previous = (motion(0.2π) + motion(0.4π)) / 2
-                    # Independent square piston pressure integral at one atmosphere.
-                    ratio = 0.02 + 0.1670307369
-                    q = sqrt(1 - ratio^2)
-                    expected .+= (motion(0.2π) + motion(0.4π)) / 2 - previous
-                    @test AG.graph_output(optical, :surface) ≈ expected rtol = 1e-6
+                    # Independent square piston integrals for ambient and resistive edges.
+                    loads = [("reynolds", 101325, 0.1670307369)]
+                    if pkgversion(AdaptiveOpticsSim) >= v"0.7.5"
+                        push!(loads, ("reynolds_edge", 300, 0.01275059834))
+                    end
+                    for (name, pressure, loss) in loads
+                        response["gas"]["model"] = name
+                        response["gas"]["pressure_pa"] = pressure
+                        test_graph = deepcopy(film)
+                        @test isnothing(K.validate_responses(document, ["command"]))
+                        K.apply_responses!(test_graph, declaration, Dict())
+                        @test Set(X.configuration_binding_names(test_graph, factories)) ==
+                            Set((:pattern, :weights, :focus))
+                        model = AG.load_algorithm_graph(
+                            test_graph;
+                            bindings = merge(bindings, (; focus = [-2.0])),
+                            node_types = factories,
+                        )
+                        optical = AG.prepare_algorithm_graph(model)
+                        AG.step_graph!(optical)
+                        previous = (motion(0.2π) + motion(0.4π)) / 2
+                        ratio = 0.02 + loss
+                        q = sqrt(1 - ratio^2)
+                        expected .+= (motion(0.2π) + motion(0.4π)) / 2 - previous
+                        @test AG.graph_output(optical, :surface) ≈ expected rtol = 1e-6
+                    end
                 end
             end
         end

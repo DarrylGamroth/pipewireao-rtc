@@ -162,7 +162,8 @@ end
     @test node["config"]["temporal_response"]["gas"]["pressure_pa"] == 1
 end
 
-@testset "Reynolds gaps preserve motion and mode binding names" begin
+@testset "Reynolds geometry and bindings for $model" for model in
+                                                         ("reynolds", "reynolds_edge")
     air = Dict(
         "molar_mass_kg_mol" => 0.02897,
         "collision_diameter_m" => 3.8e-10,
@@ -170,7 +171,7 @@ end
         "dynamic_viscosity_pa_s" => 1.81e-5,
     )
     gas = Dict(
-        "model" => "reynolds",
+        "model" => model,
         "pressure_pa" => 101325,
         "temperature_k" => 293.15,
         "components" => [air],
