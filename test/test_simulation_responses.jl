@@ -94,3 +94,70 @@ end
     push!(graph["nodes"], Dict("name" => "stage_response", "type" => "declared"))
     @test_throws ArgumentError IC.graph_document(declaration, configured)
 end
+
+@testset "molecular damping stays separate from construction bindings" begin
+    helium = Dict(
+        "molar_mass_kg_mol" => 0.004,
+        "collision_diameter_m" => 2.6e-10,
+        "mole_fraction" => 1,
+    )
+    gas = Dict(
+        "model" => "squeeze_film",
+        "pressure_pa" => 1,
+        "temperature_k" => 300,
+        "components" => [helium],
+    )
+    gap = Dict("area_m2" => 1e-6, "gap_m" => 8e-6, "escape_length_m" => 1e-4)
+    geometry = Dict(
+        "effective_mass_kg" => 1e-8,
+        "normal_area_m2" => 2e-6,
+        "characteristic_length_m" => 8e-6,
+        "gaps" => gap,
+    )
+    response = Dict(
+        "kind" => "temporal_dm",
+        "gas" => gas,
+        "gas_geometry" => geometry,
+        "natural_frequency_hz" => 300,
+        "damping_ratio" => 0.02,
+    )
+    check(r) = IC.validate_responses(Dict("responses" => Dict("dm" => r)), ["dm"])
+    @test isnothing(check(response))
+    @test isnothing(
+        check(merge(response, Dict("gas" => merge(gas, Dict("pressure_pa" => 0)))))
+    )
+    for (key, bad) in (
+        ("model", "fit"),
+        ("temperature_k", 0),
+        ("pressure_pa", true),
+        ("pressure_pa", -1),
+        ("components", []),
+        ("components", merge(helium, Dict("mole_fraction" => 0.9))),
+        ("components", merge(helium, Dict("collision_diameter_m" => 0))),
+    )
+        @test_throws ArgumentError check(
+            merge(response, Dict("gas" => merge(gas, Dict(key => bad))))
+        )
+    end
+    for (key, bad) in (
+        ("normal_area_m2", -1),
+        ("tangential_area_m2", Inf),
+        ("gaps", []),
+        ("gaps", merge(gap, Dict("escape_length_m" => 0))),
+        ("mass", 1),
+    )
+        invalid = merge(geometry, Dict(key => bad))
+        @test_throws ArgumentError check(merge(response, Dict("gas_geometry" => invalid)))
+    end
+    for key in ("gas", "gas_geometry")
+        @test_throws ArgumentError check(delete!(copy(response), key))
+    end
+    @test_throws ArgumentError check(Dict("kind" => "temporal_dm", "gas" => gas))
+    node = Dict(
+        "name" => "m", "type" => "deformable_mirror_surface_f32", "config" => Dict()
+    )
+    IC.apply_temporal_dm!(node, "m.pdm_command", response, 0.001)
+    @test !haskey(node, "bindings")
+    gas["pressure_pa"] = 2
+    @test node["config"]["temporal_response"]["gas"]["pressure_pa"] == 1
+end

@@ -17,6 +17,58 @@ function _response_binding(document, name)
         throw(ArgumentError("undeclared temporal DM calibration binding: $name"))
 end
 
+function _gas_records(raw, label)
+    return raw isa AbstractDict ? (raw,) : _declaration_array(raw, label; nonempty = true)
+end
+
+function _positive_gas_fields(value, names, label)
+    _declaration_fields(value, names, names, label)
+    all(k -> isfinite_positive(value[k]), names) ||
+        throw(ArgumentError("$label requires finite positive quantities"))
+end
+
+function _gas_model(response)
+    haskey(response, "gas") || return nothing
+    names = ("model", "pressure_pa", "temperature_k", "components")
+    gas = _declaration_fields(response["gas"], names, names, "mirror gas")
+    gas["model"] in ("kinetic", "squeeze_film") ||
+        throw(ArgumentError("gas model must be kinetic or squeeze_film"))
+    p = gas["pressure_pa"]
+    _response_number(p) && p >= 0 && isfinite_positive(gas["temperature_k"]) ||
+        throw(ArgumentError("expected nonnegative pressure and positive temperature"))
+    species = ("mole_fraction", "molar_mass_kg_mol", "collision_diameter_m")
+    total = 0.0
+    for entry in _gas_records(gas["components"], "gas components")
+        _positive_gas_fields(entry, species, "gas component")
+        total += Float64(entry["mole_fraction"])
+    end
+    abs(total - 1) <= 1e-8 || throw(ArgumentError("gas mole fractions must sum to one"))
+    return gas["model"]
+end
+
+function _gas_geometry(response, model)
+    required = !isnothing(model) && haskey(response, "natural_frequency_hz")
+    haskey(response, "gas_geometry") == required ||
+        throw(ArgumentError("supply gas_geometry for each gas-loaded resonance only"))
+    required || return nothing
+    names = ("effective_mass_kg", "normal_area_m2", "characteristic_length_m")
+    allowed = (names..., "tangential_area_m2", "gaps")
+    geometry = _declaration_fields(response["gas_geometry"], allowed, names, "gas geometry")
+    all(k -> isfinite_positive(geometry[k]), names) ||
+        throw(ArgumentError("expected positive modal mass, normal area and length"))
+    side = get(geometry, "tangential_area_m2", 0)
+    _response_number(side) && side >= 0 ||
+        throw(ArgumentError("expected nonnegative tangential area"))
+    if haskey(geometry, "gaps")
+        for gap in _gas_records(geometry["gaps"], "gas gaps")
+            _positive_gas_fields(gap, ("area_m2", "gap_m", "escape_length_m"), "gas gap")
+        end
+    elseif model == "squeeze_film"
+        throw(ArgumentError("squeeze_film requires at least one gap"))
+    end
+    return nothing
+end
+
 function validate_temporal_dm(document, response)
     fields(
         response,
@@ -26,6 +78,8 @@ function validate_temporal_dm(document, response)
             "shaping",
             "stroke",
             "settling_modes",
+            "gas",
+            "gas_geometry",
             "natural_frequency_hz",
             "damping_ratio",
             "creep",
@@ -42,6 +96,13 @@ function validate_temporal_dm(document, response)
             ("natural_frequency_hz", "damping_ratio"),
         ) || throw(ArgumentError("supply positive natural_frequency_hz and damping_ratio"))
     end
+    model = _gas_model(response)
+    if !isnothing(model)
+        haskey(response, "natural_frequency_hz") ||
+            haskey(response, "settling_modes") ||
+            throw(ArgumentError("gas requires a shared or spatial resonance"))
+    end
+    _gas_geometry(response, model)
     if haskey(response, "shaping")
         taps = _response_array(response["shaping"], "shaping")
         all(>=(0), taps) && any(>(0), taps) ||
@@ -68,7 +129,8 @@ function validate_temporal_dm(document, response)
             _declaration_array(raw, "settling_modes"; nonempty = true)
         names = ("shape", "natural_frequency_hz", "damping_ratio")
         for mode in modes
-            _declaration_fields(mode, names, names, "settling mode")
+            _declaration_fields(mode, (names..., "gas_geometry"), names, "settling mode")
+            _gas_geometry(mode, model)
             _response_binding(document, mode["shape"])
             all(isfinite_positive, (mode["natural_frequency_hz"], mode["damping_ratio"])) ||
                 throw(
@@ -122,7 +184,9 @@ function apply_temporal_dm!(node, destination, response, period)
         throw(ArgumentError("duplicate temporal DM response"))
     roles = Dict{String,String}()
     spec = Dict{String,Any}(
-        k => _response_roles!(roles, v) for (k, v) in response if k != "kind"
+        # Gas model names are literals. Only calibration strings become binding roles.
+        k => (k == "gas" ? deepcopy(v) : _response_roles!(roles, v)) for
+        (k, v) in response if k != "kind"
     )
     spec["frame_period_s"] = period
     config["temporal_response"] = spec
