@@ -155,6 +155,7 @@ if isdefined(AG, :TemporalMirrorConfig)
         wrong = deepcopy(graph)
         only(wrong["nodes"])["type"] = "modal_opd_expansion_f32"
         @test_throws ArgumentError K.apply_responses!(wrong, declaration, Dict())
+        spatial = deepcopy(graph)
         original = deepcopy(document)
         K.apply_responses!(graph, declaration, Dict())
         @test document == original
@@ -180,5 +181,39 @@ if isdefined(AG, :TemporalMirrorConfig)
         expected = fill(1 + 0.1 * (1 - a) * (1 + a / 2), 2, 2)
         expected[1, 1] += 2 * (1 - a) * (1 / 4 + a / 16)
         @test AG.graph_output(prepared, :surface) ≈ expected rtol = 1e-6
+
+        if isdefined(AG, :mirror_tick_node)
+            mode = Dict(
+                "shape" => "focus", "natural_frequency_hz" => 100, "damping_ratio" => 1
+            )
+            document["bindings"]["focus"] = Dict()
+            for bad in (
+                [],
+                [Dict()],
+                merge(mode, Dict("shape" => "missing")),
+                merge(mode, Dict("damping_ratio" => 0)),
+                merge(mode, Dict("natural_frequency_hz" => true)),
+            )
+                response["settling_modes"] = bad
+                @test_throws ArgumentError K.validate_responses(document, ["command"])
+            end
+            response["settling_modes"] = [mode]
+            @test isnothing(K.validate_responses(document, ["command"]))
+            K.apply_responses!(spatial, declaration, Dict())
+            @test Set(X.configuration_binding_names(spatial, factories)) ==
+                Set((:pattern, :weights, :focus))
+            definition = AG.load_algorithm_graph(
+                spatial;
+                bindings = merge(bindings, (; focus = [-2.0])),
+                node_types = factories,
+            )
+            modal = AG.prepare_algorithm_graph(definition)
+            AG.step_graph!(modal)
+            # Superpose two half-stroke increments, leaving creep and heat
+            # on the original shaped drive and static stroke clocks.
+            step(t) = 1 - (1 + 200π * t) * exp(-200π * t)
+            expected .+= (step(0.001) + step(0.002)) / 2 - 1
+            @test AG.graph_output(modal, :surface) ≈ expected rtol = 1e-6
+        end
     end
 end
