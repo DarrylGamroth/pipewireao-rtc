@@ -334,7 +334,6 @@ function analysis_connections(
                     (original for endpoint in sources for original in endpoint),
                 ) || error("Analysis source changed before linking")
                 Common.selected_link(
-                    core,
                     registry,
                     output,
                     input;

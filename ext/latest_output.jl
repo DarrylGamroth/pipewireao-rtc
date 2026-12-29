@@ -171,7 +171,7 @@ mutable struct ScalarOutputLink
     ScalarOutputLink() = new(nothing, nothing, false, Ref(Int(PipeWireAO.LINK_STATE_INIT)))
 end
 
-function reconcile_scalar_link!(connection::ScalarOutputLink, core, registry, stream, endpoint, publisher)
+function reconcile_scalar_link!(connection::ScalarOutputLink, registry, stream, endpoint, publisher)
     endpoints = connection.endpoints
     stale = endpoints !== nothing &&
         !all(item -> Common.current_global(registry, item), endpoints)
@@ -202,7 +202,7 @@ function reconcile_scalar_link!(connection::ScalarOutputLink, core, registry, st
     all(item -> Common.current_global(registry, item), endpoints) || return nothing
     removed(_) = (connection.removed = true; publisher.route_ready = false; nothing)
     connection.proxy = Common.selected_link(
-        core, registry, output, input;
+        registry, output, input;
         on_info = analysis_link_observer(connection.state, output, input),
         on_removed = removed,
         on_error = (proxy, _, _) -> removed(proxy),
@@ -211,10 +211,10 @@ function reconcile_scalar_link!(connection::ScalarOutputLink, core, registry, st
     return nothing
 end
 
-function scalar_link_timer(loop, connection, core, registry, stream, endpoint, publisher)
+function scalar_link_timer(loop, connection, registry, stream, endpoint, publisher)
     function tick(_, _)
         try
-            reconcile_scalar_link!(connection, core, registry, stream, endpoint, publisher)
+            reconcile_scalar_link!(connection, registry, stream, endpoint, publisher)
         catch
             publisher.route_ready = false
             # The target is optional. Retry discovery on the next timer tick.
@@ -274,7 +274,7 @@ function open_scalar_publisher(display, remote)
             if display.sink !== nothing
                 registry = PipeWireAO.Registry(core)
                 connection = ScalarOutputLink()
-                link_timer = scalar_link_timer(loop, connection, core, registry, stream, display.sink, state)
+                link_timer = scalar_link_timer(loop, connection, registry, stream, display.sink, state)
             end
         end
         PipeWireAO.start!(loop)

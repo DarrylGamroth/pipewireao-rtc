@@ -209,110 +209,6 @@ function _bind_object(
     )
 end
 
-# Apply one owned delta at a time. A tracker read at drain time can skip a
-# transient failure. A present mask with an empty value explicitly clears it.
-_changed(mask, bit) = mask & bit != 0
-function _updated_properties(current, update, bit)
-    _changed(update.change_mask, bit) && return update.properties
-    return current === nothing ? Dict{String,String}() : current.properties
-end
-function _updated_params(current, update, bit)
-    _changed(update.change_mask, bit) && return update.params
-    return current === nothing ? ParamInfo[] : current.params
-end
-
-# Node and Link need typed defaults for state and counts on a sparse first event.
-function _merge_info(::Nothing, update::NodeInfo)
-    empty = NodeInfo(
-        update.id,
-        update.max_input_ports,
-        update.max_output_ports,
-        UInt64(0),
-        UInt32(0),
-        UInt32(0),
-        PipeWireAO.NODE_STATE_CREATING,
-        nothing,
-        Dict{String,String}(),
-        ParamInfo[],
-    )
-    return _merge_info(empty, update)
-end
-function _merge_info(::Nothing, update::LinkInfo)
-    empty = LinkInfo(
-        update.id,
-        update.output_node_id,
-        update.output_port_id,
-        update.input_node_id,
-        update.input_port_id,
-        UInt64(0),
-        PipeWireAO.LINK_STATE_INIT,
-        nothing,
-        nothing,
-        Dict{String,String}(),
-    )
-    return _merge_info(empty, update)
-end
-function _merge_info(current::NodeInfo, update::NodeInfo)
-    mask = update.change_mask
-    return NodeInfo(
-        current.id,
-        current.max_input_ports,
-        current.max_output_ports,
-        current.change_mask | mask,
-        _changed(mask, PipeWireAO.NODE_CHANGE_INPUT_PORTS) ? update.n_input_ports :
-        current.n_input_ports,
-        _changed(mask, PipeWireAO.NODE_CHANGE_OUTPUT_PORTS) ? update.n_output_ports :
-        current.n_output_ports,
-        _changed(mask, PipeWireAO.NODE_CHANGE_STATE) ? update.state : current.state,
-        _changed(mask, PipeWireAO.NODE_CHANGE_STATE) ? update.error : current.error,
-        _updated_properties(current, update, PipeWireAO.NODE_CHANGE_PROPERTIES),
-        _updated_params(current, update, PipeWireAO.NODE_CHANGE_PARAMS),
-    )
-end
-function _merge_info(current::Union{Nothing,PortInfo}, update::PortInfo)
-    base = something(current, update)
-    return PortInfo(
-        base.id,
-        update.direction,
-        base.change_mask | update.change_mask,
-        _updated_properties(current, update, PipeWireAO.PORT_CHANGE_PROPERTIES),
-        _updated_params(current, update, PipeWireAO.PORT_CHANGE_PARAMS),
-    )
-end
-function _merge_info(current::LinkInfo, update::LinkInfo)
-    mask = update.change_mask
-    return LinkInfo(
-        current.id,
-        current.output_node_id,
-        current.output_port_id,
-        current.input_node_id,
-        current.input_port_id,
-        current.change_mask | mask,
-        _changed(mask, PipeWireAO.LINK_CHANGE_STATE) ? update.state : current.state,
-        _changed(mask, PipeWireAO.LINK_CHANGE_STATE) ? update.error : current.error,
-        _changed(mask, PipeWireAO.LINK_CHANGE_FORMAT) ? update.format : current.format,
-        _updated_properties(current, update, PipeWireAO.LINK_CHANGE_PROPERTIES),
-    )
-end
-function _merge_info(current::Union{Nothing,ClientInfo}, update::ClientInfo)
-    base = something(current, update)
-    return ClientInfo(
-        base.id,
-        base.change_mask | update.change_mask,
-        _updated_properties(current, update, UInt64(1)),
-    )
-end
-function _merge_info(current::Union{Nothing,FactoryInfo}, update::FactoryInfo)
-    base = something(current, update)
-    return FactoryInfo(
-        base.id,
-        update.name,
-        update.type,
-        update.version,
-        base.change_mask | update.change_mask,
-        _updated_properties(current, update, UInt64(1)),
-    )
-end
 function update!(runtime, event::ObjectUpdated)
     object = find_object(runtime, event.id)
     object !== nothing && object.serial == event.serial || return nothing
@@ -322,7 +218,7 @@ end
 function _update_info!(runtime, object::Object{P,I}, info::I) where {P,I}
     info.id == object.id ||
         return _object_error!(runtime, "Object info ID differs from registry identity")
-    object.info = _merge_info(object.info, info)
+    object.info = PipeWireAO.merge_info(object.info, info)
     if haskey(runtime.captured, object.id)
         try
             assert_identity!(runtime, UInt64(object.id))
@@ -801,6 +697,7 @@ function update!(runtime, event::LinkUpdated)
     record.info === nothing ||
         record.info.id == event.info.id ||
         return _link_failure!(runtime, record, "Link event ID changed before binding")
+    # merge_info retains the first endpoints. Validate every raw event here.
     (
         event.info.output_node_id,
         event.info.output_port_id,
@@ -810,7 +707,7 @@ function update!(runtime, event::LinkUpdated)
         return _link_failure!(
             runtime, record, "Link event endpoints differ from exact declaration"
         )
-    record.info = _merge_info(record.info, event.info)
+    record.info = PipeWireAO.merge_info(record.info, event.info)
     try
         _validate_link!(runtime, record, something(record.info))
     catch error
@@ -868,7 +765,6 @@ function request_link!(runtime, job, prefix, index, row)
         # The assertions above matched all six captured serials. No MainLoop
         # dispatch intervenes between that check and the factory request.
         proxy = Common.selected_link(
-            runtime.core,
             runtime.registry,
             (runtime.registry[output.node], runtime.registry[output.port]),
             (runtime.registry[input.node], runtime.registry[input.port]);

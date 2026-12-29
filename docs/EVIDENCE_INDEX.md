@@ -2,7 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
-| Can MediaSession replace its object mergers with the current binding tracker? | [Per-event parity, parameter clearing and callback costs](validation/media-session-events-20261229.md) |
+| Does the shared object merger preserve MediaSession decisions? | [Per-event parity and SDK 5 verification](validation/media-session-events-20261229.md#shared-owner-side-merge) |
 | Why did finite capture fail after all seven Links were ready? | [SDK 5 discard and explicit metadata layouts](validation/analysis-capture-metadata-20261228.md) |
 | Can a Link bind a replacement between discovery and submission? | [Selected endpoints on SDK 5](validation/selected-links-20261228.md) |
 | Can MediaSession apply a scalar SRTC proposal while the graph runs? | [Scalar and array worker checks](validation/srtc-worker-20261226.md#scalar-properties-27-december-2026) |
