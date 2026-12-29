@@ -100,6 +100,19 @@ function optional_link(publisher, registry)
     return isempty(links) ? nothing : only(links)
 end
 
+function optional_endpoints(publisher, link)
+    return with_thread_loop_lock(publisher.loop) do _
+        endpoints = publisher.connection.endpoints
+        keys = ("link.output.node", "link.output.port", "link.input.node", "link.input.port")
+        return map(keys, endpoints) do key, selected
+            @test link.properties[key] == string(selected.id)
+            current = publisher.registry[selected.id]
+            @test current.properties["object.serial"] == selected.properties["object.serial"]
+            (selected.id, selected.properties["object.serial"])
+        end
+    end
+end
+
 function prepared_intensity(socket, directory)
     path = joinpath(directory, "pyramid.conf")
     PipeWireAORTC.ScienceExport.write_spa_config(path, Dict(
@@ -238,12 +251,14 @@ function check_intensity_publisher(socket, directory; queue = false)
         if queue
             original = optional_link(publisher, registry)
             @test original !== nothing
+            selected = optional_endpoints(publisher, original)
             with_thread_loop_lock(_ -> destroy_global!(registry, original.id), sink_loop)
             wait_proof(10, "replacement optional display Link") do
                 replacement = optional_link(publisher, registry)
                 return replacement !== nothing && replacement.properties["object.serial"] !=
                     original.properties["object.serial"]
             end
+            @test optional_endpoints(publisher, optional_link(publisher, registry)) == selected
             emit(501)
             wait_proof(10, "receipt through the replacement display Link") do
                 with_thread_loop_lock(_ -> last(receipts).value == 501f0, sink_loop)

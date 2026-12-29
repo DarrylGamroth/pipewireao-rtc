@@ -9,8 +9,22 @@ const Codec = RTC.ControlCodec
 const Endpoint = RTC.ControlEndpoint
 const Bootstrap = RTC.OwnerBootstrapCodec
 
-struct PrivateParameterTransfer{T}
+struct PrivateParameterTransfer{T,F}
     transport::T
+    after_discovery::F
+end
+PrivateParameterTransfer(transport) = PrivateParameterTransfer(transport, nothing)
+
+# Suspend the test owner exactly after the discovery lock is released. The
+# normal wait, callbacks, registry, stream and factory all remain live.
+function Parameter.wait_parameter(
+    f, runtime::PrivateParameterTransfer{T,F}, endpoint, active
+) where {T,F<:Function}
+    result = Parameter.wait_parameter(
+        f, PrivateParameterTransfer(runtime.transport), endpoint, active
+    )
+    runtime.after_discovery()
+    return result
 end
 
 function Parameter.check_parameter_ticket(::PrivateParameterTransfer, _, active)
@@ -120,6 +134,65 @@ end
             rejected = Runner.ParameterStream(output.node, output.node_serial, output.port, output.port_serial + UInt64(1))
             active = (; header = (; token = Int64(1)), deadline = Int64(time_ns()) + 15_000_000_000)
             @test_throws ArgumentError Parameter.receive_parameter!(runtime, endpoint, active, source, origin, rejected)
+            # Remove the private receiver after discovery. Publish a compatible
+            # successor under the same numeric IDs before resuming submission.
+            replacement = listener = nothing
+            added = UInt32[]
+            injected = Ref(false)
+            replace_receiver = function ()
+                injected[] && return
+                injected[] = true
+                node = only(find_globals(registry; properties = (
+                    "node.name" => "pipewireao.rtc.parameter-input.42.3",
+                )))
+                port = only(find_globals(registry; interface = registry_type,
+                    properties = ("node.id" => string(node.id),)))
+                with_thread_loop_lock(transport.loop) do _
+                    destroy_global!(registry, node.id)
+                end
+                wait_proof(3, "receiver withdrawal") do
+                    find_global(registry, node.id) === nothing &&
+                        find_global(registry, port.id) === nothing
+                end
+                replacement = NdArraySink(transport.core, "replacement", zeros(Float32, 8192),
+                    format; schema)
+                wait_proof(5, "replacement receiver") do
+                    find_global(registry, port.id) !== nothing
+                end
+                @test node_id(replacement) == node.id
+                @test registry[port.id].properties["node.id"] == string(node.id)
+                @test registry[node.id].properties["object.serial"] !=
+                    node.properties["object.serial"]
+                @test registry[port.id].properties["object.serial"] !=
+                    port.properties["object.serial"]
+            end
+            try
+                listener = with_thread_loop_lock(transport.loop) do _
+                    add_listener!(registry; on_global_added = (_, obj) -> begin
+                        obj.type == PipeWireAO.LINK_INTERFACE && push!(added, obj.id)
+                        nothing
+                    end)
+                end
+                changed = PrivateParameterTransfer(transport, replace_receiver)
+                interrupted = (; header = (; token = Int64(3)), deadline = Int64(time_ns()) + 30_000_000_000)
+                @test_throws ArgumentError Parameter.receive_parameter!(
+                    changed, endpoint, interrupted, source, origin, output
+                )
+                @test injected[]
+                Parameter.verify_parameter_withdrawal!(
+                    runtime, endpoint, interrupted, "pipewireao.rtc.parameter-input."
+                )
+                @test isempty(added)
+                @test source.bytes == retained_payload
+                @test source.phase == Parameter.IDLE && source.sequence == 0 &&
+                    source.publication === nothing
+            finally
+                with_thread_loop_lock(transport.loop) do _
+                    listener === nothing || close(listener)
+                    replacement === nothing || close(replacement)
+                end
+            end
+            active = (; header = (; token = Int64(1)), deadline = Int64(time_ns()) + 15_000_000_000)
             Parameter.receive_parameter!(runtime, endpoint, active, source, origin, output)
             @test length(data) > Codec._MAX_REQUEST
             @test source.bytes == data

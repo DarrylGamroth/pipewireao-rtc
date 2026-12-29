@@ -178,6 +178,7 @@ function transport_test(socket, directory, daemon)
                 properties = Dict(
                     "node.name" => "test.calibration-demand", "node.reliable" => "true"
                 ),
+                on_state_changed = (_, _, _, _) -> notify_owner(),
                 on_process = stream -> begin
                     dequeue_buffer!(buffer, stream) || return nothing
                     try
@@ -260,6 +261,16 @@ function transport_test(socket, directory, daemon)
         @test_throws ArgumentError Transport.stage!(probe, UInt64(0), Float32[0, 0])
         @test_throws DimensionMismatch Transport.stage!(probe, UInt64(1), Float32[0])
         @test_throws ArgumentError Transport.stage!(probe, UInt64(1), Float32[Inf, 0])
+        # Activation is asynchronous. As in the named command fixture, wait
+        # for every stream before firing the first one-shot trigger.
+        roundtrip(core)
+        await() do
+            with_thread_loop_lock(loop) do _
+                all((probe.source, probe.feedback, demand_sink)) do stream
+                    stream_state(stream) == PipeWireAO.LibPipeWire.PW_STREAM_STATE_STREAMING
+                end
+            end
+        end
         for (sequence, figure, expected, feedback) in (
             (UInt64(1), Float32[0.25, -0.75], Float32[0.25, -0.5], Float32[0, -0.25]),
             (UInt64(2), Float32[0, 0], Float32[0, 0], Float32[0, 0]),

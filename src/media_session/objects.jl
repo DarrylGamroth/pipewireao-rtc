@@ -877,23 +877,17 @@ function request_link!(runtime, job, prefix, index, row)
         nothing,
     )
     push!(runtime.links, record)
-    properties = Dict(
-        "link.output.node" => string(output.node),
-        "link.output.port" => string(output.port),
-        "link.input.node" => string(input.node),
-        "link.input.port" => string(input.port),
-        "link.passive" => string(passive),
-        "object.linger" => "false",
-        "object.path" => record.path,
-    )
     queue = runtime.queue
     try
         check_job(runtime, job)
-        proxy = create_object(
+        # The assertions above matched all six captured serials. No MainLoop
+        # dispatch intervenes between that check and the factory request.
+        proxy = Common.selected_link(
             runtime.core,
-            PipeWireAO.LINK_FACTORY,
-            PipeWireAO.Link;
-            properties,
+            runtime.registry,
+            (runtime.registry[output.node], runtime.registry[output.port]),
+            (runtime.registry[input.node], runtime.registry[input.port]);
+            properties = ("link.passive" => string(passive), "object.path" => record.path),
             on_bound = (_, id) -> stage!(queue, LinkBound(sequence, id)),
             on_info = (_, info) -> stage!(queue, LinkUpdated(sequence, info)),
             on_removed = (_) ->
@@ -906,7 +900,7 @@ function request_link!(runtime, job, prefix, index, row)
             proxy.proxy; on_destroyed = (_) -> stage!(queue, LinkDestroyed(sequence))
         )
     finally
-        # create_object is synchronous; binding/negotiation remains pending.
+        # Binding and negotiation remain pending after synchronous submission.
         # Even construction failure retains the record/path for the fence.
         record.creation_pending = false
     end

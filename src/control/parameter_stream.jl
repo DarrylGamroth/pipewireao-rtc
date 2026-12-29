@@ -12,10 +12,10 @@ function parameter_output(registry, controller, output::Runner.ParameterStream)
         get(port.properties, "node.id", "") == string(output.node) &&
         get(port.properties, "port.direction", "") == "out" ||
         throw(ArgumentError("parameter producer is not an output of the admitted controller client"))
-    return nothing
+    return (node, port)
 end
 
-function parameter_input_port(registry, stream)
+function parameter_input(registry, stream)
     node = node_id(stream)
     node in (UInt32(0), typemax(UInt32)) && return nothing
     inputs = filter(find_globals(registry; interface = PipeWireAO.PORT_INTERFACE)) do port
@@ -24,7 +24,7 @@ function parameter_input_port(registry, stream)
     end
     isempty(inputs) && return nothing
     length(inputs) == 1 || throw(ArgumentError("parameter input stream must have one port"))
-    return only(inputs).id
+    return (; node = registry[node], port = only(inputs))
 end
 
 parameter_input_links(registry, port) =
@@ -32,8 +32,11 @@ parameter_input_links(registry, port) =
         get(link.properties, "link.input.port", "") == string(port)
     end
 
-function parameter_link(registry, link, name, output, node, input_port)
-    links = parameter_input_links(registry, input_port)
+function parameter_link(registry, link, name, output, stream, input)
+    node = node_id(stream)
+    node == input.node.id && all(item -> Common.current_global(registry, item), input) ||
+        throw(ArgumentError("parameter receiver changed during transfer"))
+    links = parameter_input_links(registry, input.port.id)
     length(links) <= 1 || throw(ArgumentError("ambiguous parameter input Links"))
     isempty(links) && return false
     peer = only(links)
@@ -129,7 +132,7 @@ function receive_parameter!(
         data_types = 1 << Int(SPA.DATA_MEM_FD),
     ))
     buffer = StreamBuffer()
-    stream = link = input_port = nothing
+    stream = link = nothing
     prefix = "pipewireao.rtc.parameter-input.$(endpoint.instance)."
     name = prefix * string(active.header.token)
     # Fence any asynchronous teardown from an earlier expired request before
@@ -188,30 +191,28 @@ function receive_parameter!(
                 ),
             )
         end
-        input_port = wait_parameter(runtime, endpoint, active) do _
+        input = wait_parameter(runtime, endpoint, active) do _
             failure[] === nothing || throw(failure[])
             parameter_output(registry, controller, output)
-            return parameter_input_port(registry, stream)
+            return parameter_input(registry, stream)
         end
         with_thread_loop_lock(endpoint.loop) do _
-            parameter_output(registry, controller, output)
-            isempty(parameter_input_links(registry, input_port)) ||
+            producer = parameter_output(registry, controller, output)
+            failure[] === nothing || throw(failure[])
+            node_id(stream) == input.node.id ||
+                throw(ArgumentError("parameter receiver changed before linking"))
+            isempty(parameter_input_links(registry, input.port.id)) ||
                 throw(ArgumentError("parameter input already has a Link"))
-            link = create_object(
-                core, PipeWireAO.LINK_FACTORY, PipeWireAO.Link;
-                properties = Dict(
-                    "link.output.node" => string(output.node), "link.output.port" => string(output.port),
-                    "link.input.node" => string(node_id(stream)),
-                    "link.input.port" => string(input_port),
-                    "object.linger" => "false", "object.path" => name,
-                ),
+            link = Common.selected_link(
+                core, registry, producer, input;
+                properties = ("object.path" => name,),
                 on_error = (_, _, error) -> (failure[] = error; nothing),
             )
         end
         mapping, offset, generation = wait_parameter(runtime, endpoint, active) do _
             failure[] === nothing || throw(failure[])
             parameter_output(registry, controller, output)
-            parameter_link(registry, link, name, output, node_id(stream), input_port) ||
+            parameter_link(registry, link, name, output, stream, input) ||
                 return nothing
             format_ready[] && dequeue_buffer!(buffer, stream) || return nothing
             try
@@ -245,7 +246,7 @@ function receive_parameter!(
         check_parameter_ticket(runtime, endpoint, active)
         with_thread_loop_lock(endpoint.loop) do _
             parameter_output(registry, controller, output)
-            parameter_link(registry, link, name, output, node_id(stream), input_port) ||
+            parameter_link(registry, link, name, output, stream, input) ||
                 throw(ArgumentError("parameter input Link disappeared during transfer"))
         end
     finally
