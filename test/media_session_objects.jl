@@ -4,6 +4,7 @@ module MediaSessionObjectsTests
 using Test, PipeWireAO
 import Clocks
 import PipeWireAORTC.MediaSession as S
+import PipeWireAORTC.Common
 import PipeWireAORTC.MediaSession: Job, Owner, QUIT_OPERATION, WithdrawLinks, submitted!
 using PipeWireAORTC.SessionConfiguration: link_order as _link_order, link_prerequisites
 import PipeWireAORTC:
@@ -1080,8 +1081,13 @@ include("control_private_core.jl")
             ),
         )
         runtime = TestRuntime(core, registry, loop; configuration, queue)
+        added = UInt32[]
         listener = add_listener!(
             registry;
+            on_global_added = (_, object) -> begin
+                object.type == PipeWireAO.LINK_INTERFACE && push!(added, object.id)
+                nothing
+            end,
             on_global_removed = (_, id) -> begin
                 haskey(runtime.objects, id) && stage!(queue, Removed(id))
                 nothing
@@ -1179,7 +1185,47 @@ include("control_private_core.jl")
             @test isempty(runtime.links) && isopen(unrelated)
 
             create_links!(runtime, fresh)
-            lost = first(runtime.links)
+            @test verify_held_links!(runtime) === nothing
+            remove_links!(runtime, fresh)
+
+            # Hold the guide request behind the first negotiation, as for
+            # dependent rows. Replace its source before admitting that row.
+            row(record) = (record.output, record.input, record.passive)
+            first_row = only(row(r) for r in pending if r.output.node == node_id(source))
+            delayed = only(row(r) for r in pending if r.output.node == node_id(guide_source))
+            original = registry[delayed[1].node]
+            original_port = registry[delayed[1].port]
+            prefix = "pipewireao/session/101/3/"
+            empty!(added)
+            lost = request_link!(runtime, fresh, prefix, 1, first_row)
+            close(guide_source)
+            await_condition!(runtime, fresh) do
+                link_negotiated!(runtime, lost) &&
+                    find_global(registry, original.id) === nothing ? true : nothing
+            end
+            guide_source = NdArraySource(
+                core, "guide-source", zeros(Float32, 2), FORMAT; schema = CONTRACT.schema
+            )
+            start!(guide_source)
+            successor = await_condition!(runtime, fresh) do
+                ports = find_globals(
+                    registry;
+                    interface = PipeWireAO.PORT_INTERFACE,
+                    properties = ("node.id" => string(node_id(guide_source)),),
+                )
+                isempty(ports) ? nothing : only(ports)
+            end
+            @test node_id(guide_source) == original.id
+            @test registry[original.id].properties["object.serial"] !=
+                original.properties["object.serial"]
+            @test successor.id == original_port.id
+            @test successor.properties["object.serial"] !=
+                original_port.properties["object.serial"]
+            @test_throws ArgumentError request_link!(runtime, fresh, prefix, 2, delayed)
+            synchronize!(runtime, fresh)
+            @test only(added) == lost.id
+            @test_throws ArgumentError verify_held_links!(runtime)
+
             close(sink)
             await_condition!(runtime, fresh) do
                 lost.failure

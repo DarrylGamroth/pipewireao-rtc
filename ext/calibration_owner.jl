@@ -341,12 +341,7 @@ function calibration_endpoint(registry, node, direction, name)
 end
 
 function calibration_incarnation_present(registry, endpoint)
-    return all((endpoint.node, endpoint.port)) do original
-        current = find_global(registry, original.id)
-        current !== nothing &&
-            get(current.properties, "object.serial", nothing) ==
-            original.properties["object.serial"]
-    end
+    return all(original -> PipeWireAORTC.Common.current_global(registry, original), endpoint)
 end
 
 function calibration_link(
@@ -356,20 +351,8 @@ function calibration_link(
         all(
             endpoint -> calibration_incarnation_present(registry, endpoint), (output, input)
         ) || error("initial calibration endpoint changed before linking")
-        create_object(
-            core,
-            PipeWireAO.LINK_FACTORY,
-            PipeWireAO.Link;
-            on_info,
-            on_removed,
-            on_error,
-            properties = Dict(
-                "link.output.node" => string(output.node.id),
-                "link.output.port" => string(output.port.id),
-                "link.input.node" => string(input.node.id),
-                "link.input.port" => string(input.port.id),
-                "object.linger" => "false",
-            ),
+        PipeWireAORTC.Common.selected_link(
+            core, registry, output, input; on_info, on_removed, on_error
         )
     end
 end

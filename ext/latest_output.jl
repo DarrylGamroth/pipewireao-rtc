@@ -174,7 +174,7 @@ end
 function reconcile_scalar_link!(connection::ScalarOutputLink, core, registry, stream, endpoint, publisher)
     endpoints = connection.endpoints
     stale = endpoints !== nothing &&
-        !all(item -> analysis_incarnation_present(registry, item), endpoints)
+        !all(item -> Common.current_global(registry, item), endpoints)
     if stale || connection.removed || connection.state[] == Int(PipeWireAO.LINK_STATE_ERROR)
         publisher.route_ready = false
         connection.proxy === nothing || close(connection.proxy)
@@ -199,14 +199,10 @@ function reconcile_scalar_link!(connection::ScalarOutputLink, core, registry, st
     input = analysis_endpoint(registry, endpoint, "in")
     input === nothing && return nothing
     endpoints = (output..., input...)
-    all(item -> analysis_incarnation_present(registry, item), endpoints) || return nothing
+    all(item -> Common.current_global(registry, item), endpoints) || return nothing
     removed(_) = (connection.removed = true; publisher.route_ready = false; nothing)
-    connection.proxy = PipeWireAO.create_object(core, PipeWireAO.LINK_FACTORY, PipeWireAO.Link;
-        properties = Dict(
-            "link.output.node" => string(source_id), "link.output.port" => string(output[2].id),
-            "link.input.node" => string(input[1].id), "link.input.port" => string(input[2].id),
-            "object.linger" => "false",
-        ),
+    connection.proxy = Common.selected_link(
+        core, registry, output, input;
         on_info = analysis_link_observer(connection.state, output, input),
         on_removed = removed,
         on_error = (proxy, _, _) -> removed(proxy),

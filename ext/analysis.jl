@@ -95,13 +95,6 @@ function analysis_endpoint(registry, endpoint, direction)
     return (node, port)
 end
 
-function analysis_incarnation_present(registry, original)
-    current = PipeWireAO.find_global(registry, original.id)
-    return current !== nothing &&
-           get(current.properties, "object.serial", nothing) ==
-           original.properties["object.serial"]
-end
-
 function analysis_discard_outputs(config, output_names)
     config.capture === nothing && return ()
     linked = Set(
@@ -313,7 +306,7 @@ function analysis_connections(
         end
         finished[] && return nothing
         all(
-            original -> analysis_incarnation_present(registry, original),
+            original -> Common.current_global(registry, original),
             (original for endpoint in sources for original in endpoint),
         ) || error("Analysis source changed after loop discovery")
         for pair in endpoints, endpoint in pair
@@ -326,8 +319,8 @@ function analysis_connections(
             sink === nothing ||
                 global_node.id == PipeWireAO.bound_id(sink) ||
                 error("Analysis discard name belongs to a different node")
-            analysis_incarnation_present(registry, global_node) &&
-            analysis_incarnation_present(registry, global_port) ||
+            Common.current_global(registry, global_node) &&
+            Common.current_global(registry, global_port) ||
                 error("Analysis endpoint changed during discovery")
         end
         for (output, input) in endpoints
@@ -337,25 +330,15 @@ function analysis_connections(
                     clock, previous, deadline, "Analysis link creation timed out"
                 )
                 all(
-                    original -> analysis_incarnation_present(registry, original),
+                    original -> Common.current_global(registry, original),
                     (original for endpoint in sources for original in endpoint),
                 ) || error("Analysis source changed before linking")
-                all(
-                    original -> analysis_incarnation_present(registry, original),
-                    (output..., input...),
-                ) || error("Analysis endpoint changed before linking")
-                PipeWireAO.create_object(
+                Common.selected_link(
                     core,
-                    PipeWireAO.LINK_FACTORY,
-                    PipeWireAO.Link;
+                    registry,
+                    output,
+                    input;
                     on_info = analysis_link_observer(link_state, output, input),
-                    properties = Dict(
-                        "link.output.node" => string(output[1].id),
-                        "link.output.port" => string(output[2].id),
-                        "link.input.node" => string(input[1].id),
-                        "link.input.port" => string(input[2].id),
-                        "object.linger" => "false",
-                    ),
                 )
             end
             push!(links, link)
@@ -382,7 +365,7 @@ function analysis_connections(
             clock, previous, deadline, "Analysis link verification timed out"
         )
         all(
-            original -> analysis_incarnation_present(registry, original),
+            original -> Common.current_global(registry, original),
             (original for pair in endpoints for endpoint in pair for original in endpoint),
         ) || error("Analysis endpoint changed during link negotiation")
         analysis_ready_notice(config, length(links))
@@ -391,7 +374,7 @@ function analysis_connections(
             any(state -> state[] == Int(PipeWireAO.LINK_STATE_ERROR), states) &&
                 error("Analysis link failed")
             for pair in endpoints, endpoint in pair, original in endpoint
-                analysis_incarnation_present(registry, original) ||
+                Common.current_global(registry, original) ||
                     error("Analysis endpoint incarnation disappeared")
             end
             for link in links

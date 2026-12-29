@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Can a Link bind a replacement between discovery and submission? | [Selected endpoints on SDK 5](validation/selected-links-20261228.md) |
 | Can MediaSession apply a scalar SRTC proposal while the graph runs? | [Scalar and array worker checks](validation/srtc-worker-20261226.md#scalar-properties-27-december-2026) |
 | Can a slow calibration worker publish through the parameter owner and recover a withdrawn loan? | [Session and private-core checks](validation/srtc-worker-20261226.md) |
 | What happens when a UI disappears during a read? | [Ingress and isolated TUI checks](validation/ui-loss-20261220.md) |
