@@ -323,6 +323,7 @@ function _check_file(path::String; absent_ok::Bool = false)
     st = lstat(path)
     isfile(st) && st.uid == _uid() && (st.mode & 0o7777) == 0o600 ||
         throw(ArgumentError("discovery record must be an owned, private, non-symlink file"))
+    st.nlink == 1 || throw(ArgumentError("discovery record must have exactly one hard link"))
     st.size <= MAX_RECORD_BYTES || throw(ArgumentError("discovery record exceeds 4 KiB"))
     return st
 end
