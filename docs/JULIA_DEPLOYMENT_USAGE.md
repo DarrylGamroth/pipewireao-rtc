@@ -467,10 +467,18 @@ must arrive at exactly the declared count. Snapshots are limited to 64 MiB total
 The observer copies once and releases an immutable snapshot. A finite capture
 owns native discard sinks for graph outputs without explicit output links, so
 every output has a negotiated buffer pool even with no external viewer. These
-consumers are optional and leave configured output peers in place. Their
-`node.loop.name` follows the declared input sources' common nonempty loop name;
-conflicting source loop names reject startup. If no source declares a loop name,
-the consumers retain the native default, as with generic isolated test sources.
+consumers are optional and leave configured output peers in place.
+
+On SDK 5, leave an unused capture output unlinked. RTC supplies a native
+discard sink and sends only Header metadata on that branch. The capture
+observer still reads acquisition identity and timing from the graph.
+An explicit output Link preserves the source records, so its consumer must
+negotiate matching metadata storage. A declared Header-only discard sink
+cannot receive a stream carrying custom acquisition records.
+
+Owned discard sinks inherit the common nonempty `node.loop.name` of the
+declared input sources. Conflicting source loop names reject startup. If no
+source declares a loop name, the consumers retain the native default.
 Source node/port identities remain checked through link creation. Completion
 or rejection stops native processing and removes the owned consumers; FITS
 creation, Git and SQLite then run on the returning task. There is no automatic

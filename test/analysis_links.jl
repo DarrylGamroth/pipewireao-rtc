@@ -269,4 +269,30 @@ end
     @test E.analysis_discard_outputs(merge(config, (capture = nothing,)), names) == ()
     @test E.analysis_discard_outputs(merge(config, (links = A.LinkSpec[],)), names) ==
         String.(names)
+
+    profiles = PipeWireAORTC.Common.telemetry_metadata_ports(names)
+    policy = E.analysis_output_metadata(config, profiles)
+    @test keys(policy) == names
+    @test policy.mean === profiles.mean
+    @test all(name -> policy[name].propagation === :drop, Base.tail(names))
+    @test all(name -> policy[name].metadata === profiles[name].metadata, names)
+    continuous = merge(config, (capture = nothing,))
+    @test E.analysis_output_metadata(continuous, profiles) === profiles
+
+    # A required record on a discard branch must still reach the graph
+    # validator, which rejects :drop for a required layout.
+    required = PipeWireAORTC.Common.ACQUISITION_METADATA
+    graph = prepared_analysis_flux_graph()
+    try
+        port = only(keys(FilterGraphs.output_formats(graph)))
+        strict = NamedTuple{(port,)}(((; metadata = required),))
+        output_metadata = E.analysis_output_metadata(config, strict)
+        @test output_metadata[port].metadata === required
+        message = "a dropping output cannot satisfy required metadata"
+        @test_throws message FilterGraphPipeWire.PipeWireNode(
+            graph; name = "strict-discard", rate = 500//1, output_metadata, connect = false
+        )
+    finally
+        FilterGraphPipeWire.close_execution(graph)
+    end
 end

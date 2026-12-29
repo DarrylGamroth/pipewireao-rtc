@@ -31,6 +31,8 @@ const COLD = (
 )
 
 const PRIVATE_CORE = (
+    # Check analysis imports before calibration loads the simulator stack.
+    "analysis_capture_private_core",
     "latest_output_private_core",
     "calibration_worker",
     "calibration_named_transport",
