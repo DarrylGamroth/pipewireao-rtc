@@ -1027,6 +1027,7 @@ end
     )
 end
 
+include("media_session_events.jl")
 include("control_private_core.jl")
 @testset "Private core exact Link ownership and acknowledged withdrawal" begin
     with_control_private_core() do socket, directory, daemon
