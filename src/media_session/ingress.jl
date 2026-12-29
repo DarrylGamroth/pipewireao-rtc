@@ -506,6 +506,17 @@ end
     _check!(gate)
     return Hsm.EventHandled
 end
+# Only the owner can fence Stop and decide whether its Hold was submitted.
+# Native Quit moves Stop to retired, while a local Quit leaves it pending.
+@on_event function (gate::Gate, ::Root, ::StopSuperseded, event)
+    ticket = event.ticket
+    ticket.header.operation == SESSION_STOP_OPERATION || throw(ArgumentError("expected Stop"))
+    if _locate(gate, ticket) !== nothing
+        _finish!(gate, ticket, _failure(gate, ticket, event.reason))
+    end
+    _check!(gate)
+    return Hsm.EventHandled
+end
 @on_event function (gate::Gate, ::Root, ::Completed, event)
     _check!(gate)
     attempt = _locate(gate, event.ticket)
@@ -604,6 +615,8 @@ state!(gate::Gate, lifecycle::RunnerCodec.Lifecycle) =
 Dispatch a clock tick so the gate can expire pending work.
 """
 tick!(gate::Gate) = (Hsm.dispatch!(gate, :Tick); nothing)
+supersede_stop!(gate::Gate, ticket::AbstractTicket, reason::String) =
+    (Hsm.dispatch!(gate, :StopSuperseded, (; ticket, reason)); nothing)
 """
     complete!(gate, ticket, pod; unknown=false, terminal=false)
 

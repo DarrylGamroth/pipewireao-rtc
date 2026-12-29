@@ -332,6 +332,35 @@ end
     @test only(admit!(g, request(3))) isa I.PublishRecords
     @test rejection(g).result == -Base.Libc.ESHUTDOWN && g.completion == failed
 end
+@testset "Only a fenced Stop can lose its controller without revoking Quit" begin
+    other = I.Controller(S.Identity(21, 22, 23, 24), "other")
+    peer = C.ControllerIdentity(UInt32(21), UInt64(22), Int64(23))
+    for offset in (-1, 0, 1), fenced in (false, true)
+        g, clock = gate()
+        I.state!(g, R.Running)
+        I.controllers!(g, [FACTS, other])
+        I.take_actions!(g)
+        actions = admit!(g, request(1, :session_stop; budget = Int64(1_000_000)))
+        stop = only(select_actions(I.DispatchRequest, actions)).ticket
+        Clocks.update!(clock, stop.deadline + offset)
+        quit = only(admit!(g, request(2, :quit; controller = peer))).ticket
+        fenced && I.supersede_stop!(g, stop, "Cancelled by shutdown")
+        I.controller_removed!(g, CONTROLLER.global_id, CONTROLLER.serial)
+        @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == !fenced
+        @test g.pending === quit && g.retired === nothing
+        failed = R.decode_completion(g.completion)
+        @test failed.header.controller == CONTROLLER && failed.header.token == 1
+        @test occursin("outcome unknown", failed.error.message) == !fenced
+        # A stale cancellation cannot replace the first record or spare an expired Quit.
+        retained = g.completion
+        I.supersede_stop!(g, stop, "late cancellation")
+        @test g.completion == retained && isempty(I.take_actions!(g))
+        Clocks.update!(clock, quit.deadline)
+        I.supersede_stop!(g, stop, "late cancellation")
+        @test length(select_actions(I.AuthorityFailed, I.take_actions!(g))) == 1
+        @test completion(g).token == 2 && completion(g).result < 0
+    end
+end
 tick_bytes(g) = @allocated I.tick!(g)
 @testset "Polling live ingress requests allocates zero bytes" begin
     g, _ = gate()

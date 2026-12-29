@@ -301,6 +301,9 @@ reply_details(::Val{:Quit}, reply) = policy_struct(Pod(true))
 reply_details(::Val{:Lifecycle}, reply) =
     policy_struct(Pod(SPA.Id(UInt32(reply.lifecycle))))
 reply_details(::Val, reply) = reply.details::SPA.Struct
+failure_message(reply::Reply) =
+    something(reply.error) * (reply.unknown ? "; effect outcome unknown" : "")
+
 function reply_pod(ticket::Ingress.AbstractTicket, reply::Reply)
     h = ticket.header
     result = reply.error === nothing ? Int32(0) : Int32(-Base.Libc.EIO)
@@ -308,7 +311,7 @@ function reply_pod(ticket::Ingress.AbstractTicket, reply::Reply)
         h.controller, h.endpoint_instance, h.token, h.operation, result
     )
     payload = if reply.error !== nothing
-        message = reply.error * (reply.unknown ? "; effect outcome unknown" : "")
+        message = failure_message(reply)
         policy_struct(
             Pod("session"),
             Pod(first(message, 2048)),
@@ -354,6 +357,9 @@ function drain_machine!(session::Session)
     foreach_reply!(session.machine) do reply
         ticket = pop!(session.requests, reply.token, nothing)
         ticket === nothing && return nothing
+        if reply.outcome === :StopSuperseded
+            return Ingress.supersede_stop!(session.ingress, ticket, failure_message(reply))
+        end
         Ingress.complete!(
             session.ingress,
             ticket,
@@ -379,6 +385,9 @@ function start_effect!(session::Session)
     with_effect(ready_for_effect, session.machine, session) || return 0
     job = Job(ticket, false, session.effect_requests)
     session.active_job = job
+    # Disconnect commits to closing transport at dispatch. Unlike scientific
+    # writes it has no later authorization request back to the owner.
+    _effect_type(ticket) === Disconnect && submitted!(session.machine, ticket)
     session.active_task = @async execute_effect!(session, job)
     return 1
 end
@@ -455,6 +464,12 @@ function Agent.do_work(session::Session)
         event = next_event!(session.queue)
         event === nothing && break
         update!(session, event)
+        # Consume a shutdown fence before a controller refresh can expire
+        # the displaced ticket. Recheck live authority before allowing I/O.
+        if event isa ShutdownRequested ||
+            (event isa RequestReceived && Hsm.current(session.ingress) === :Closing)
+            drain!(session)
+        end
         observe_controllers!(session)
         drain!(session)
         work += 1

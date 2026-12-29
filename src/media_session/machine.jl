@@ -613,13 +613,13 @@ addition is checked; an unrepresentable deadline raises `OverflowError`.
     cancelled::EffectTicket
     replies::Replies
     deadline::Int64
-    mutated::Bool
+    mutated::Bool  # Any effect in this request reached submission.
     failure::Union{Nothing,String}
     cleanup_failure::Union{Nothing,String}
     quit_failure::Union{Nothing,QuitFailure}
     quit_cleanup_failure::Union{Nothing,String}
     quit_admitted_at::Int64
-    quit_submitted::Bool
+    effect_submitted::Bool  # Only the outstanding effect.
     quit_targets::Vector{QuitTargetAttempt}
     fault_unknown::Bool
     observation::Observation{ReplyDetails,ReplyDetails}
@@ -680,8 +680,8 @@ end
 function _issue!(m::Machine, work::EffectStorage, bounded::Bool, target)
     !effect_pending(m) || error("session effect already pending")
     m.serial = Base.Checked.checked_add(m.serial, UInt64(1))
+    m.effect_submitted = false
     if _is_quit(m.request)
-        m.quit_submitted = false
         empty!(m.quit_targets)
     end
     m.effect = EffectTicket(
@@ -799,12 +799,13 @@ function _enter_fault!(m::Machine, reason; initial_effect::AbstractEffect = Hold
     _issue!(m, initial_effect)
     return nothing
 end
-function _fault_reply!(m::Machine)
+function _fault_reply!(m::Machine; shutdown = false)
     r = m.fault_request
     m.fault_request = nothing
     r === nothing && return nothing
     diagnostic = _is_quit(r) ? quit_failure_message(m.quit_failure) : m.failure
-    _reply!(m, r, :Failed; error = diagnostic, unknown = m.fault_unknown)
+    outcome = shutdown && r.operation == SESSION_STOP_OPERATION ? :StopSuperseded : :Failed
+    _reply!(m, r, outcome; error = diagnostic, unknown = m.fault_unknown)
     return nothing
 end
 
@@ -828,7 +829,7 @@ function _record_quit_failure!(m::Machine, reason; submitted = false)
     m.quit_failure === nothing || return nothing
     m.quit_failure = QuitFailure(
         current_effect(m), m.quit_admitted_at, _now(m), String(reason),
-        m.quit_submitted || submitted, copy(m.quit_targets),
+        m.effect_submitted || submitted, copy(m.quit_targets),
     )
     return nothing
 end
@@ -852,26 +853,48 @@ function _refuse_operation!(m::Machine, reason)
     _reply!(m, something(r), :Failed; error = reason)
     return nothing
 end
+# Fence the old epoch before exposing its reply. An acknowledged earlier
+# Hold does not imply that the current Hold was submitted.
+function _supersede_stop!(m, stop, admitted_at)
+    ticket = something(m.cancelled)
+    expired = admitted_at >= ticket.deadline
+    reason = expired ? "Session Stop expired" : "Cancelled by shutdown"
+    if m.effect_submitted
+        cause = expired ? "expired" : "superseded by Quit"
+        reason = "Session Stop $cause after submitting $(nameof(_effect_type(ticket))) " *
+                 "(epoch=$(ticket.epoch), ticket=$(ticket.serial), deadline_ns=$(ticket.deadline))"
+        m.failure = reason * "; effect outcome unknown"
+        m.fault_unknown = true
+    end
+    _reply!(m, stop, :StopSuperseded; error = reason, unknown = m.effect_submitted)
+    return m.effect_submitted
+end
+
 function _begin_quit!(m::Machine, r::Request{Quit}, admitted_at::Int64)
     effect_deadline = Base.Checked.checked_add(admitted_at, SESSION_EFFECT_TIMEOUT_NS)
     deadline = min(r.deadline, effect_deadline)
     _retire!(m)
     old, m.request = m.request, nothing
-    old === nothing ||
+    uncertain = false
+    if old !== nothing && operation(old) == SESSION_STOP_OPERATION
+        uncertain = _supersede_stop!(m, old, admitted_at)
+    elseif old !== nothing
         _reply!(m, old, :Failed; error = "Cancelled by shutdown", unknown = m.mutated)
-    _fault_reply!(m)
+    end
+    _fault_reply!(m; shutdown = true)
     m.request, m.origin = PendingRequest(r), m.lifecycle_origin
     m.quit_failure = nothing
     m.quit_cleanup_failure = nothing
     m.quit_admitted_at = admitted_at
     m.deadline = deadline
     m.mutated = false
-    _issue!(m, HoldSources())
-    return nothing
+    # A new scientific Hold would repeat the unresolved Stop mutation.
+    _issue!(m, uncertain ? Disconnect() : HoldSources())
+    return uncertain
 end
 function _record_cleanup_failure!(m::Machine, reason)
     m.cleanup_failure = String(reason)
-    if _is_quit(m.fault_request) && m.quit_cleanup_failure === nothing
+    if (_is_quit(m.fault_request) || _is_quit(m.request)) && m.quit_cleanup_failure === nothing
         m.quit_cleanup_failure = m.cleanup_failure
     end
     return nothing
@@ -894,8 +917,8 @@ end
 @on_event function (m::Machine, ::Root, ::Submitted, event)
     _matches(m, event.ticket) || return Hsm.EventHandled
     m.mutated = true
+    m.effect_submitted = true
     if event.ticket.operation == QUIT_OPERATION
-        m.quit_submitted = true
         if !isempty(m.quit_targets)
             target = last(m.quit_targets).target
             m.quit_targets[end] = QuitTargetAttempt(target, true, false)
@@ -921,8 +944,16 @@ end
     return Hsm.EventHandled
 end
 function _start_recovery!(m, reason; initial_effect = HoldSources())
-    _enter_fault!(m, reason; initial_effect)
-    Hsm.dispatch!(m.retirement, :Recover)
+    # Loss or a tick can precede Quit in the same turn. Do not start
+    # compensation that could repeat an in-flight Stop Hold.
+    disconnect = effect_pending(m) && current_effect(m).operation == SESSION_STOP_OPERATION &&
+                 m.effect_submitted
+    if disconnect
+        _enter_fault!(m, reason; initial_effect = Disconnect())
+    else
+        _enter_fault!(m, reason; initial_effect)
+    end
+    Hsm.dispatch!(m.retirement, :Recover, disconnect)
     return nothing
 end
 
@@ -1080,7 +1111,10 @@ end
         _reply!(m, event.request, :Failed; error = "Session is offline")
         return Hsm.EventHandled
     end
-    return Hsm.dispatch!(m.retirement, :QuitRequested, (m, event))
+    if _retirement_outcome!(m, :QuitRequested, event) === RunnerCodec.Fault
+        return Hsm.transition!(m, :Fault)
+    end
+    return Hsm.EventHandled
 end
 @on_event function (m::Machine, ::Configuring, ::AdmissionControllerRemoved, event)
     _retiring(m) && return Hsm.EventNotHandled
