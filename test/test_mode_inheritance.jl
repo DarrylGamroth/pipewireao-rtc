@@ -52,9 +52,7 @@ const E = PipeWireAORTC.InstrumentExport
 end
 
 @testset "explicit telemetry templates preserve native queue policy" begin
-    native = Dict(
-        "name" => "libpipewire-module-queue", "args" => Dict("node.name" => "existing")
-    )
+    native = Dict("name" => "libpipewire-module-protocol-native")
     entry = Dict{String,Any}(
         "template" => "telemetry",
         "args" => Dict{String,Any}(
@@ -88,7 +86,7 @@ end
         "node.name" => "explicit-input", "node.loop.name" => "input-loop"
     )
     override["args"]["playback.props"]["node.name"] = "explicit-output"
-    override["args"]["playback.props"]["queue.max-buffers"] = "9"
+    override["args"]["playback.props"]["queue.max-buffers"] = "04"
     changed = Dict("context.modules" => Any[override])
     E.queue_templates!(changed)
     @test only(changed["context.modules"])["args"]["capture.props"]["node.name"] ==
@@ -97,12 +95,17 @@ end
         "explicit-output"
     @test only(changed["context.modules"])["args"]["queue.max-buffers"] == 4
     @test only(changed["context.modules"])["args"]["playback.props"]["queue.max-buffers"] ==
-        "9"
+        "4"
     for mutate! in (
         x -> (x["template"] = "unknown"),
         x -> (x["unknown"] = true),
         x -> (x["args"]["unknown"] = true),
         x -> (x["args"]["queue.max-buffers"] = nothing),
+        x -> (x["args"]["queue.max-buffers"] = true),
+        x -> (x["args"]["queue.max-buffers"] = "0"),
+        x -> (x["args"]["queue.max-buffers"] = 63),
+        x -> (x["args"]["queue.storage"] = "unknown"),
+        x -> (x["args"]["queue.overflow"] = "unknown"),
         x -> (x["args"]["capture.props"] = nothing),
         x -> (x["args"]["playback.props"] = nothing),
         x -> (x["args"]["playback.props"]["unknown"] = true),
@@ -159,6 +162,12 @@ end
     @test !E.queue_sinks!(explicit, [input], E.D.session_links(explicit), nothing)
     @test explicit["sinks"] == [sink]
 
+    # A core-owned capture sink is outside the execution group. Passivity
+    # describes the scheduling boundary, independent of Link ownership.
+    @test isempty(E.D.execution_groups(explicit))
+    passive = merge(explicit, Dict("links" => [merge(link, Dict("passive" => true))]))
+    @test_throws E.D.DeploymentError E.D.execution_groups(passive)
+
     typed = E.D.link_declaration(link)
     for links in (
         [],
@@ -205,5 +214,69 @@ end
         @test_throws ArgumentError E.queue_metadata!(
             Dict{String,Any}("metadata" => entries)
         )
+    end
+end
+
+@testset "raw and templated playback policy after mode composition" begin
+    for template in (false, true)
+        args = Dict{String,Any}(
+            "node.name" => "test-queue",
+            "queue.max-buffers" => "03",
+            "queue.storage" => "lease",
+            "queue.overflow" => "backpressure",
+            "queue.media" => "application/ndarray",
+            "metadata" => Any[],
+            "capture.props" => Dict(
+                "node.name" => "custom-input", "node.sync-group" => "sync.capture"
+            ),
+            "playback.props" => Dict{String,Any}(
+                "media.name" => "test",
+                "node.name" => "custom-output",
+                "node.group" => "my-clock",
+                "node.sync-group" => "sync.playback",
+                "node.loop.name" => "my-loop",
+            ),
+        )
+        entry =
+            template ? Dict("template" => "telemetry", "args" => args) :
+            Dict(
+                "name" => "libpipewire-module-queue", "args" => args, "flags" => ["nofail"]
+            )
+        function resolve(props)
+            item = deepcopy(entry)
+            merge!(item["args"]["playback.props"], props)
+            core = Dict("context.modules" => Any[item])
+            inputs = E.queue_templates!(core)
+            @test length(inputs) == Int(template)
+            queue = only(core["context.modules"])
+            if !template
+                @test queue["flags"] == ["nofail"]
+            end
+            return queue["args"]
+        end
+        policy = Dict{String,Any}(
+            "queue.storage" => "lease",
+            "queue.overflow" => "backpressure",
+            "queue.max-buffers" => "3",
+        )
+        for props in (Dict(), policy, merge(policy, Dict("queue.max-buffers" => 3)))
+            resolved = resolve(props)
+            @test resolved["queue.max-buffers"] === 3
+            @test isempty(resolved["metadata"])
+            @test resolved["capture.props"]["node.name"] == "custom-input"
+            @test resolved["capture.props"]["node.sync-group"] == "sync.capture"
+            for (key, value) in merge(args["playback.props"], policy)
+                @test resolved["playback.props"][key] == value
+            end
+        end
+        for (key, value) in (
+            "queue.storage" => "copy",
+            "queue.overflow" => "drop-oldest",
+            "queue.max-buffers" => "1",
+            "queue.max-buffers" => true,
+            "queue.max-buffers" => 3.0,
+        )
+            @test_throws Regex("test-queue.*$key") resolve(Dict(key => value))
+        end
     end
 end

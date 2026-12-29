@@ -781,6 +781,7 @@ end
                         "name" => "libpipewire-module-queue",
                         "args" => Dict(
                             "node.name" => "test-data-queue",
+                            "queue.max-buffers" => 1,
                             "queue.storage" => "copy",
                             "queue.overflow" => "drop-oldest",
                         ),
@@ -789,11 +790,12 @@ end
                         "name" => "libpipewire-module-queue",
                         "args" => Dict(
                             "node.name" => "retained-data-queue",
+                            "queue.max-buffers" => 1,
                             "queue.storage" => "lease",
                             "queue.overflow" => "backpressure",
                             "playback.props" => Dict(
-                                "queue.storage" => "copy",
-                                "queue.overflow" => "drop-oldest",
+                                "queue.storage" => "lease",
+                                "queue.overflow" => "backpressure",
                             ),
                         ),
                     ),
@@ -801,6 +803,7 @@ end
                         "name" => "libpipewire-module-queue",
                         "args" => Dict(
                             "node.name" => "explicit-data-queue",
+                            "queue.max-buffers" => 1,
                             "queue.storage" => "copy",
                             "queue.overflow" => "drop-oldest",
                             "playback.props" => Dict(
@@ -814,10 +817,11 @@ end
                         "name" => "libpipewire-module-queue",
                         "args" => Dict(
                             "node.name" => "mixed-data-queue",
+                            "queue.max-buffers" => 1,
                             "queue.storage" => "copy",
                             "queue.overflow" => "drop-oldest",
                             "playback.props" =>
-                                Dict("queue.overflow" => "backpressure"),
+                                Dict("queue.overflow" => "drop-oldest"),
                         ),
                     ),
                 ],
@@ -840,6 +844,7 @@ end
         )
         E.render_templates!(directory, spec, profile, prefix)
         core = D.decode(joinpath(directory, "shared-runtime", "core.conf.in"), prefix)
+        E.queue_templates!(core)
         @test count(
             module_ -> module_["name"] == "libpipewire-module-queue",
             core["context.modules"],
@@ -873,6 +878,7 @@ end
             "name" => "libpipewire-module-queue",
             "args" => Dict{String,Any}(
                 "node.name" => "mode-data-queue",
+                "queue.max-buffers" => 1,
                 "queue.storage" => "copy",
                 "queue.overflow" => "drop-oldest",
             ),

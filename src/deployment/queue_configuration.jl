@@ -10,12 +10,41 @@ _queue_metadata_required(value) =
 _queue_metadata_required(::Bool) = nothing
 _queue_module(value) = throw(ArgumentError("native module must be an object"))
 _queue_module(::AbstractDict) = nothing
-_queue_capacity(value) =
-    throw(ArgumentError("telemetry queue capacity must be a positive integer"))
-_queue_capacity(::Bool) =
-    throw(ArgumentError("telemetry queue capacity must be a positive integer"))
-_queue_capacity(value::Integer) =
-    value > 0 || throw(ArgumentError("telemetry queue capacity must be a positive integer"))
+
+# SDK 5 reserves two additional pool buffers beyond the pending queue.
+const MAX_QUEUE_CAPACITY = 62
+_queue_capacity(value) = nothing
+_queue_capacity(::Bool) = nothing
+_queue_capacity(value::Integer) = 1 <= value <= MAX_QUEUE_CAPACITY ? Int(value) : nothing
+_queue_capacity(value::AbstractString) = _queue_capacity(tryparse(Int, value; base = 10))
+
+# The module controls retention. Older cores expose only the authored playback
+# properties to observers. Check these before publishing the canonical strings.
+function queue_playback_policy!(args)
+    name = get(args, "node.name", "unnamed queue")
+    playback = InstrumentConfiguration._declaration_object(
+        get!(args, "playback.props", Dict{String,Any}()), "$name playback.props"
+    )
+    count = _queue_capacity(get(args, "queue.max-buffers", nothing))
+    count === nothing &&
+        throw(ArgumentError("$name requires queue.max-buffers in 1:$MAX_QUEUE_CAPACITY"))
+    for (key, allowed) in (
+        ("queue.storage", ("copy", "lease")),
+        ("queue.overflow", ("drop-oldest", "drop-newest", "backpressure")),
+    )
+        get(args, key, nothing) in allowed || throw(ArgumentError("$name invalid $key"))
+    end
+    args["queue.max-buffers"] = count
+    for key in ("queue.max-buffers", "queue.storage", "queue.overflow")
+        value = get(playback, key, args[key])
+        actual = key == "queue.max-buffers" ? _queue_capacity(value) : value
+        actual == args[key] || throw(
+            ArgumentError("$name playback.props $key=$value conflicts with $(args[key])"),
+        )
+        playback[key] = string(args[key])
+    end
+    return playback
+end
 
 # RTC telemetry opts into the scientific records it can preserve. The generic
 # native queue remains Header-only unless its cold profile declares more types.
@@ -90,13 +119,17 @@ function queue_templates!(core; metadata_defaults = true)
             get(playback, "media.name", nothing), "telemetry media name"
         )
         for (field, allowed) in (
-            ("capture.props", ("node.loop.name", "node.name", "node.group")),
+            (
+                "capture.props",
+                ("node.loop.name", "node.name", "node.group", "node.sync-group"),
+            ),
             (
                 "playback.props",
                 (
                     "node.loop.name",
                     "node.name",
                     "node.group",
+                    "node.sync-group",
                     "device.api",
                     "media.name",
                     "media.class",
@@ -117,28 +150,18 @@ function queue_templates!(core; metadata_defaults = true)
             "queue.overflow" => "drop-oldest",
             "capture.props" =>
                 Dict("node.loop.name" => "rtc-data-loop", "node.name" => name * "-input"),
-            "playback.props" => Dict(
+            "playback.props" => Dict{String,Any}(
                 "node.loop.name" => "telemetry-loop",
                 "node.name" => name * "-output",
                 "device.api" => "pipewireao.queue",
                 "media.name" => playback["media.name"],
                 "media.class" => "Data/Source",
-                "queue.max-buffers" => "1",
-                "queue.storage" => "copy",
-                "queue.overflow" => "drop-oldest",
             ),
         )
         resolved = merge_configuration(defaults, args)
-        queue_metadata!(resolved; defaults = metadata_defaults)
-        count = resolved["queue.max-buffers"]
-        _queue_capacity(count)
-        for field in ("queue.media", "queue.storage", "queue.overflow")
-            InstrumentConfiguration._declaration_text(resolved[field], "telemetry $field")
-        end
-        for field in ("queue.max-buffers", "queue.storage", "queue.overflow")
-            haskey(playback, field) ||
-                (resolved["playback.props"][field] = string(resolved[field]))
-        end
+        InstrumentConfiguration._declaration_text(
+            resolved["queue.media"], "telemetry queue.media"
+        )
         core["context.modules"][index] = Dict(
             "name" => "libpipewire-module-queue", "args" => resolved
         )
@@ -149,6 +172,7 @@ function queue_templates!(core; metadata_defaults = true)
             push!(queue_inputs, D.PortAddress(capture, QUEUE_CAPTURE_PORT))
         end
     end
+    telemetry_queues!(core; metadata_defaults)
     return queue_inputs
 end
 
@@ -172,7 +196,6 @@ function latest_output_queue!(core, name, node, media)
         ),
     ])
     input = only(queue_templates!(optional; metadata_defaults = false))
-    telemetry_queues!(optional; metadata_defaults = false)
     only(optional["context.modules"])["flags"] = ["nofail"]
     append!(modules, optional["context.modules"])
     return input

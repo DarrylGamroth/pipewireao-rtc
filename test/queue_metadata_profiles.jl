@@ -12,6 +12,7 @@ function queue_profile_export(; explicit = nothing, chopped = true, downstream =
             "args" => Dict{String,Any}(
                 "node.name" => name,
                 "queue.media" => "application/ndarray",
+                "queue.max-buffers" => 1,
                 "queue.storage" => "copy",
                 "queue.overflow" => "drop-oldest",
                 "capture.props" => Dict("node.name" => name * "-input"),
@@ -60,6 +61,7 @@ function queue_profile_export(; explicit = nothing, chopped = true, downstream =
             ),
         )
         E.render_templates!(directory, spec, profile, PREFIX)
+        E.prepare_mode!(directory, spec, Dict(), profile, Dict(), PREFIX)
         E.prepare_session_configuration!(
             directory, spec, [], "unused-instrument.json", PREFIX
         )
