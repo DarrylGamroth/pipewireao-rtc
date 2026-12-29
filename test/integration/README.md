@@ -309,3 +309,42 @@ Historical event-ordering evidence does not qualify current Julia policy. The
 new machine/effect and native private-core selectors above cover the current
 source surface; installed failure/re-admission integration remains a separate
 migration gate.
+
+## Managed Links
+
+Run `managed_links.jl` from the RTC checkout with the core Julia workspace.
+Each case owns its daemon and sockets. The optional native GUI reader is the
+test executable printed by the following command in the GUI checkout.
+
+```sh
+cargo test --locked -p pipewireao-gui-native --lib --no-run
+```
+
+Export its absolute path as `RTC_TEST_GUI_READER` for end-to-end GUI checks.
+The owned case requires the SDK socket-access fix. Use a private SDK prefix
+with the corrected module and leave the installed artifact intact.
+
+```sh
+PIPEWIREAO_PREFIX="$fixed_sdk" julia --startup-file=no --project=. test/integration/managed_links.jl
+```
+
+For independent access use SDK 5.0.1 and build the site module from RTC.
+Run Julia as the MainPID of a unique private test user service. The service
+must satisfy the same manager-unit check as a deployed instance.
+
+```sh
+meson setup "$build" runtime -Dmanagement=false -Dsite_access=enabled
+meson compile -C "$build"
+unit="pipewireao-session@links-$$.service"
+systemd-run --user --wait --collect --pipe --unit="$unit" --working-directory="$PWD" \
+  --setenv="RTC_TEST_MANAGER_UNIT=$unit" --setenv="RTC_TEST_ACCESS_DIR=$build" \
+  --setenv="PIPEWIREAO_PREFIX=$sdk" --setenv="RTC_TEST_GUI_READER=$RTC_TEST_GUI_READER" \
+  "$(command -v julia)" --startup-file=no --project=. test/integration/managed_links.jl
+```
+
+Omit the reader environment argument to run only the Julia checks. If an
+installed template prevents transient creation, use a unique temporary
+instance file in the user runtime unit directory with the same working
+directory, environment and Julia ExecStart. Verify its exact FragmentPath
+before starting it and remove only the test instance after it exits.
+See the [results and fixture boundaries](../../docs/validation/managed-links-20261229.md).

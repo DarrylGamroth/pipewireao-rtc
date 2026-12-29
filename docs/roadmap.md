@@ -163,6 +163,13 @@ image with Hsm 0.3.4. [Dispatch verification](validation/session-owner-20261207/
 
 ### Shared RTC review
 
+[Managed Link verification](validation/managed-links-20261229.md) covers
+native GUI queue readers, one-frame parameter transfers and overlapping
+cleanup on both private core configurations. Deployment on an RTC-owned core
+needs the native socket-access fix. Managed readers need the matching GUI
+change. The direct scientific analysis and scalar publication clients still
+require a core with factory permission.
+
 The [dependency refresh](validation/dependency-refresh-20261214.md) updates
 the CPU graph and science test projects. CUDA and AMDGPU passed seeded
 detector replay with independent and shared propagation on each device.

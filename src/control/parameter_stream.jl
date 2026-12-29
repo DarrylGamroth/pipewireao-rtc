@@ -18,6 +18,10 @@ end
 function parameter_input(registry, stream)
     node = node_id(stream)
     node in (UInt32(0), typemax(UInt32)) && return nothing
+    return parameter_input(registry, node)
+end
+
+function parameter_input(registry, node::UInt32)
     inputs = filter(find_globals(registry; interface = PipeWireAO.PORT_INTERFACE)) do port
         get(port.properties, "node.id", "") == string(node) &&
             get(port.properties, "port.direction", "") == "in"
@@ -32,6 +36,19 @@ parameter_input_links(registry, port) =
         get(link.properties, "link.input.port", "") == string(port)
     end
 
+parameter_prefix(instance) = "pipewireao.rtc.parameter-input.$instance."
+
+# A managed transfer uses the original forwarding client's Link. Both ends
+# still check the exact Stream, producer and request-specific path.
+struct ManagedLink
+    controller::Envelope.ControllerIdentity
+end
+link_owner(registry, link, peer) = peer.id == bound_id(link)
+function link_owner(registry, link::ManagedLink, peer)
+    manager = parameter_controller(registry, link.controller)
+    return get(peer.properties, "client.id", "") == string(manager)
+end
+
 function parameter_link(registry, link, name, output, stream, input)
     node = node_id(stream)
     node == input.node.id && all(item -> Common.current_global(registry, item), input) ||
@@ -40,7 +57,7 @@ function parameter_link(registry, link, name, output, stream, input)
     length(links) <= 1 || throw(ArgumentError("ambiguous parameter input Links"))
     isempty(links) && return false
     peer = only(links)
-    peer.id == bound_id(link) &&
+    link_owner(registry, link, peer) &&
         get(peer.properties, "object.path", "") == name &&
         get(peer.properties, "link.output.node", "") == string(output.node) &&
         get(peer.properties, "link.output.port", "") == string(output.port) &&
@@ -133,7 +150,7 @@ function receive_parameter!(
     ))
     buffer = StreamBuffer()
     stream = link = nothing
-    prefix = "pipewireao.rtc.parameter-input.$(endpoint.instance)."
+    prefix = parameter_prefix(endpoint.instance)
     name = prefix * string(active.header.token)
     # Fence any asynchronous teardown from an earlier expired request before
     # allocating or binding a new transfer, using this request's deadline.
@@ -201,6 +218,15 @@ function receive_parameter!(
             failure[] === nothing || throw(failure[])
             node_id(stream) == input.node.id ||
                 throw(ArgumentError("parameter receiver changed before linking"))
+            factories = find_globals(
+                registry;
+                interface = PipeWireAO.FACTORY_INTERFACE,
+                properties = ("factory.name" => PipeWireAO.LINK_FACTORY,),
+            )
+            if isempty(factories)
+                link = ManagedLink(active.header.controller)
+                return nothing
+            end
             isempty(parameter_input_links(registry, input.port.id)) ||
                 throw(ArgumentError("parameter input already has a Link"))
             link = Common.selected_link(
@@ -252,7 +278,7 @@ function receive_parameter!(
     finally
         with_thread_loop_lock(endpoint.loop) do _
             try
-                link === nothing || destroy_object!(core, link)
+                link === nothing || link isa ManagedLink || destroy_object!(core, link)
             finally
                 stream === nothing || close(stream)
             end

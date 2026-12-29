@@ -90,6 +90,60 @@ execution_groups(session::Session) = session.groups_plan
 
 include("admission.jl")
 
+# Only the admitted owner request can create this Link. The receiver removes
+# its Stream and verifies withdrawal before publication. The effect retains
+# the proxy until completion or cancellation, separate from declared Links.
+function transfer_link(
+    session::Session,
+    job,
+    owner,
+    command::ParameterSource.NdArrayParameter,
+    header,
+    deadline,
+)
+    session.access === nothing && return nothing
+    output = command.parameter.data
+    output isa RunnerCodec.ParameterStream || return nothing
+    owner === session.parameters || throw(ArgumentError("parameter owner changed"))
+    check_owner!(session, owner)
+    client = _node_client(something(find_object(session, owner.handle)))
+    client === nothing && throw(ArgumentError("parameter owner has no client"))
+    name = ParameterSource.parameter_prefix(owner.instance) * string(header.token)
+    input = transfer_input(session.registry, client, name)
+    input === nothing && return nothing
+    receiver = bind_object!(session, input.node)
+    receiver.info === nothing && return nothing
+    props = object_properties(receiver)
+    key = "pipewireao.rtc.parameter-input"
+    get(props, key, "") == "1" &&
+    get(props, key * ".node-serial", "") == string(output.node_serial) &&
+    get(props, key * ".port-serial", "") == string(output.port_serial) &&
+    get(props, key * ".controller-serial", "") == string(command.controller.serial) ||
+        throw(ArgumentError("parameter receiver does not match pending transfer"))
+    producer = ParameterSource.parameter_output(
+        session.registry, command.controller, output
+    )
+    check_job(session, job, deadline)
+    return Common.selected_link(
+        session.registry, producer, input; properties = ("object.path" => name,)
+    )
+end
+
+function transfer_input(registry, client, name)
+    nodes = find_globals(
+        registry;
+        interface = PipeWireAO.NODE_INTERFACE,
+        properties = ("client.id" => string(client), "node.name" => name),
+    )
+    isempty(nodes) && return nothing
+    length(nodes) == 1 || throw(ArgumentError("ambiguous parameter receiver"))
+    input = ParameterSource.parameter_input(registry, only(nodes).id)
+    input === nothing && return nothing
+    isempty(ParameterSource.parameter_input_links(registry, input.port.id)) ||
+        throw(ArgumentError("parameter receiver already linked"))
+    return input
+end
+
 function update!(session::Session, event::ClientBound)
     # PipeWire's local core client proxy has ID 1. The server supplies its
     # global ID through this public Core event; no daemon layout is inspected.
@@ -425,6 +479,7 @@ function Agent.do_work(session::Session)
     if !session.done && session.queue.count == 0
         work += service_effect_request!(session)
     end
+    session.access === nothing || service_viewers!(session)
     work += start_effect!(session)
     if session.done || fault_settled(session.machine)
         report_quit_failure!(session)
@@ -600,6 +655,7 @@ function update!(session::Session, event::ControllerAdded)
 end
 function update!(session::Session, event::GlobalRemoved)
     if session.access !== nothing
+        viewer_global_removed!(session.access, event.id)
         delete!(session.access.clients, event.id)
         delete!(session.access.writers, event.id)
     end
@@ -1204,6 +1260,12 @@ function _close_transport!(session::Session, failures::Vector{Exception})
     # No callbacks may retain a live hook into a proxy while it is freed. Each
     # public close also deactivates its own callbacks before native destruction.
     _close_resource!(failures, session.registry_listener)
+    if session.access !== nothing
+        for viewer in values(session.access.viewers)
+            viewer.proxy === nothing || _close_resource!(failures, viewer.proxy)
+        end
+        empty!(session.access.viewers)
+    end
     for record in session.links
         record.retiring = true
         if _close_resource!(failures, record.listener)
