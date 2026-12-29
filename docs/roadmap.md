@@ -13,6 +13,8 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 RTC maintains [session protocol cases](../test/data/native-session-v1/README.md)
 for the Julia and Rust clients. The shared cases distinguish operations a
 client may submit from completions it must be able to observe.
+Both clients [reject multiply linked discovery records](SESSION_DISCOVERY.md#discovery-verification-on-29-december-2026)
+and require fresh Status before control.
 
 MediaSession drains its ordered object queue with
 [PipeWireAO.jl 0.10.1](validation/media-session-events-20261229.md#shared-owner-side-merge).

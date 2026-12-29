@@ -239,6 +239,29 @@ directory(root) = Discovery.registry_directory(root)
         end
     end
 
+    @testset "a discovery record must have exactly one hard link" begin
+        mktempdir() do root
+            chmod(root, 0o700)
+            registry = directory(root)
+            item = record()
+            path = Discovery.publish!(registry, item)
+            alias = joinpath(root, "outside")
+            hardlink(path, alias)
+
+            linked = only(Discovery.list_sessions(registry))
+            @test linked.verification === Discovery.Malformed
+            @test linked.record === nothing
+            @test_throws ArgumentError Discovery.publish!(registry, item)
+            @test_throws ArgumentError Discovery.remove!(registry, item)
+            @test samefile(path, alias)
+
+            rm(alias)
+            restored = only(Discovery.list_sessions(registry))
+            @test restored.verification === Discovery.Unverified
+            @test restored.record == item
+        end
+    end
+
     @testset "untrusted, malformed, stale and inaccessible records" begin
         mktempdir() do root
             chmod(root, 0o700)
