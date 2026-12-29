@@ -531,6 +531,18 @@ MUST attach behind an existing bounded non-gating PipeWireAO observation
 boundary; a direct link whose backpressure can pace the required graph does not
 satisfy this requirement.
 
+On a restricted core, the observer requests one optional Link by publishing
+an input Stream with a `node.name` beginning with `pipewireao.observe.v1.`.
+The Stream property `pipewireao.observe.v1` carries four colon-separated
+decimal fields in order, the output Node ID and serial and the output Port
+ID and serial. MediaSession accepts only the requesting Stream's sole free
+input and a native playback source of a bounded copy/drop-oldest queue in
+the same daemon. It retains at most 32 viewer requests and allows five
+seconds for initial activation. Removing an endpoint or retiring the session
+withdraws the optional Link. The consumer releases its Stream to detach.
+The observer gains no factory or graph write permission.
+See [managed Link verification](validation/managed-links-20261229.md).
+
 Verification intent (informative): run the same input sequence with no
 observer and with an observer that attaches, stalls, disconnects, and
 reattaches; compare graph results and lifecycle transitions.
@@ -837,6 +849,15 @@ receiving stream belongs to that node’s client before releasing its bytes.
 Each native hop receives the remaining relative budget and correlates its own
 terminal reply. A caller that expires after submission retains an unknown
 outcome and must never replay the update.
+The operation 17 capability denotes protocol support. Before bulk release,
+require a current captured parameter source, a declared matching inlet and
+the exact negotiated receiving Stream. On a managed core MediaSession creates
+one non-lingering Link while awaiting the forwarded owner receipt. It uses
+the captured owner's client, instance and forwarded token to select the
+input. The receiver validates the Link's manager and endpoints and fences
+withdrawal with Core synchronization before publication. On a core exposing
+the factory the receiver continues to own this Link. Inline updates need no
+transfer Link.
 The path-based operation 14 remains available for its existing clients.
 
 Client operations MUST cover session/group start and stop, reset, scalar

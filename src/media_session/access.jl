@@ -1,3 +1,5 @@
+include("viewers.jl")
+
 # PipeWire permission.h. Execute also allows Registry.destroy on a visible
 # object, so grant read alone on graphs, ports, links and other clients.
 const PERM_READ = UInt32(0o400)
@@ -15,9 +17,12 @@ struct SessionAccess
     unit::Union{Nothing,String}
     clients::Dict{UInt32,UInt64}
     writers::Set{UInt32}
+    viewers::Dict{UInt32,Viewer}
 end
 SessionAccess(remote, unit) =
-    SessionAccess(basename(remote), unit, Dict{UInt32,UInt64}(), Set{UInt32}())
+    SessionAccess(
+        basename(remote), unit, Dict{UInt32,UInt64}(), Set{UInt32}(), Dict{UInt32,Viewer}()
+    )
 
 function session_access(remote, spec, deployment, manager)
     if !DeploymentConfiguration.has_managed_graphs(spec)
@@ -107,6 +112,17 @@ function authorize_controllers!(session, access)
     union!(access.writers, writers)
 end
 
+# A daemon module such as queue uses pw_context_connect_self. It has no
+# listening socket and already owns its internal connection. Never add it to
+# the peer grant set. Only accept the daemon's own transport credentials.
+function internal_core_client(access, props, pid)
+    return !haskey(props, "pipewire.sec.socket") &&
+           get(props, "pipewire.sec.pid", "") == string(pid) &&
+           get(props, "pipewire.sec.uid", "") == string(Libc.getuid()) &&
+           get(props, "pipewire.access", "") ==
+           (access.unit === nothing ? "default" : "rtc-denied")
+end
+
 function update!(session, event::AccessAdded)
     access = something(session.access)
     object = PipeWireAO.find_global(session.registry, event.id)
@@ -116,11 +132,15 @@ function update!(session, event::AccessAdded)
     if object.id == endpoint
         authorize_controllers!(session, access)
         return
+    elseif object.type == PipeWireAO.NODE_INTERFACE
+        request_viewer!(session, access, object)
     elseif object.type == PipeWireAO.CLIENT_INTERFACE
         props = object.properties
         if object.id == session.client_id
             return verify_manager(access, props)
         end
+        internal_core_client(access, props, session.configuration["core.owner"]["pid"]) &&
+            return
         # An unverified contender has no grant and cannot publish a marker.
         access.unit !== nothing && get(props, "pipewire.access", "") == "rtc-request" && return
         get(props, "pipewire.access", "") == "rtc" ||

@@ -206,12 +206,16 @@ function send_owner_request!(runtime, job, owner, command, header::ControlCodec.
     pod = ControlClient.encode_request(owner.profile, header, command)
     return send_owner_request!(runtime, job, owner, command, pod, deadline)
 end
+
+transfer_link(runtime, job, owner, command, header, deadline) = nothing
+
 function request_owner!(runtime, job, owner::Owner, command)
     observation = owner.observation
     observation.pending === nothing ||
         throw(ArgumentError("owner operation already pending"))
     deadline = control_deadline(runtime, job)
     submitted = false
+    transfer = nothing
     try
         return await_condition!(runtime, job) do
             now(runtime) < deadline || throw(
@@ -227,7 +231,14 @@ function request_owner!(runtime, job, owner::Owner, command)
                 reply = ControlClient.matching_reply(
                     observation, deadline; now = now(runtime)
                 )
-                reply === nothing && return nothing
+                if reply === nothing
+                    if transfer === nothing
+                        transfer = transfer_link(
+                            runtime, job, owner, command, observation.pending, deadline
+                        )
+                    end
+                    return nothing
+                end
                 result = reply.header.result
                 # A definitive refusal means no parameter was submitted.
                 result == 0 || (
@@ -263,6 +274,7 @@ function request_owner!(runtime, job, owner::Owner, command)
         observation.pending = nothing
         observation.matched_completion = nothing
         observation.matched_rejection = nothing
+        transfer === nothing || close(transfer)
     end
 end
 connect_command(::OwnerBootstrapCodec.Profile) = OwnerBootstrapCodec.Command(:connect)
