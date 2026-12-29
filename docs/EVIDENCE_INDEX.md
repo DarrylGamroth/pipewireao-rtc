@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Do Julia and Rust agree on session messages? | [Versioned cases, reader verdicts and reverse verification](../test/data/native-session-v1/README.md) |
 | Does the shared object merger preserve MediaSession decisions? | [Per-event parity and SDK 5 verification](validation/media-session-events-20261229.md#shared-owner-side-merge) |
 | Why did finite capture fail after all seven Links were ready? | [SDK 5 discard and explicit metadata layouts](validation/analysis-capture-metadata-20261228.md) |
 | Can a Link bind a replacement between discovery and submission? | [Selected endpoints on SDK 5](validation/selected-links-20261228.md) |
