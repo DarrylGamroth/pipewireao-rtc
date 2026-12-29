@@ -672,6 +672,69 @@ end
     end
 end
 
+@testset "Quit distinguishes a confirmed source Hold from an outstanding graph Hold" begin
+    for submitted in (false, true)
+        clock = zero_clock()
+        m = running(; clock)
+        S.submit!(m, S.Request(S.Stop(); token = 41, deadline = SECOND))
+        acknowledge!(m)
+        graph = S.current_effect(m)
+        submitted && S.submitted!(m, graph)
+        Clocks.update!(clock, SECOND)
+        @test S.submit!(m, S.Request(S.Quit(); token = 42))
+        @test S.take_cancelled!(m) === graph
+        stop = only(S.take_replies!(m))
+        @test stop.token == 41 && stop.unknown == submitted
+        @test occursin("Stop expired", stop.error)
+        if submitted
+            cause = m.failure
+            @test occursin("HoldGraphs", cause) && m.quit_failure === nothing
+            disconnect = S.current_effect(m)
+            @test disconnect.effect === S.Disconnect()
+            S.fail!(m, disconnect, "transport failed"; submitted = false)
+            @test S.fault_settled(m) && m.failure == cause
+            @test m.quit_failure.ticket === disconnect && !m.quit_failure.submitted
+            @test m.quit_cleanup_failure == m.cleanup_failure == "transport failed"
+            reply = only(S.take_replies!(m))
+            @test reply.token == 42 && occursin("transport failed", reply.error)
+        else
+            sequence!(m, SHUTDOWN)
+            @test m.lifecycle === R.Offline && only(S.take_replies!(m)).token == 42
+        end
+    end
+end
+
+@testset "Loss before Quit does not replay a submitted Stop" begin
+    for offset in (-1, 0, 1), submitted in (false, true)
+        clock = zero_clock()
+        m = running(; clock)
+        S.submit!(m, S.Request(S.Stop(); token = 41, deadline = SECOND))
+        stop = S.current_effect(m)
+        submitted && S.submitted!(m, stop)
+        Clocks.update!(clock, SECOND + offset)
+        S.required_lost!(m, "Required Link removed")
+        @test S.take_cancelled!(m) === stop && m.lifecycle === R.Fault
+        first = S.current_effect(m)
+        @test S.submit!(m, S.Request(S.Quit(); token = 42)) == !submitted
+        @test m.failure == "Required Link removed" && m.quit_failure === nothing
+        if submitted
+            @test first.effect === S.Disconnect() && S.current_effect(m) === first
+            @test S.take_cancelled!(m) === nothing && only(S.take_replies!(m)).token == 42
+            S.complete!(m, first)
+            reply = only(S.take_replies!(m))
+            @test reply.token == 41 && reply.unknown && reply.error == m.failure
+            @test S.fault_settled(m)
+        else
+            @test first.effect === S.HoldSources(true) && S.take_cancelled!(m) === first
+            reply = only(S.take_replies!(m))
+            @test reply.token == 41 && !reply.unknown && reply.error == m.failure
+            @test reply.outcome === :StopSuperseded
+            sequence!(m, SHUTDOWN)
+            @test m.lifecycle === R.Offline && only(S.take_replies!(m)).token == 42
+        end
+    end
+end
+
 @testset "Expiry after submitted source Hold reports an unknown Stop outcome" begin
     m = running()
     S.submit!(m, S.Request(S.Stop(); token = 41, deadline = SECOND))

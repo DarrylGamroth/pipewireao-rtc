@@ -20,6 +20,10 @@ It checks each binding serial and raw Link identity before merging.
 The same release supplies the [selected Link helper](validation/selected-links-20261228.md)
 for all five callers.
 
+[Stop and Quit deadline handling](validation/stop-quit-20261229.md) keeps
+a displaced Stop's expiry with its own ticket. An outstanding submitted
+Hold leads to emergency disconnect to avoid replay.
+
 [Telemetry export and failure handling](validation/telemetry-20261229.md)
 now distinguish required detector and command capture from optional viewers.
 Raw and templated queues publish the same policy the module uses.

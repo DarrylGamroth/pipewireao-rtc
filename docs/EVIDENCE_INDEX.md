@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Can a displaced Stop expire without faulting a new Quit? | [Deadline boundaries, controller loss and cleanup](validation/stop-quit-20261229.md) |
 | Which telemetry policy reaches observers and which losses fault a session? | [Queue export and live observation faults](validation/telemetry-20261229.md) |
 | Who owns viewer and bulk parameter Links on restricted cores? | [Managed Link creation, overlap and teardown](validation/managed-links-20261229.md) |
 | Do Julia and Rust agree on session messages? | [Versioned cases, reader verdicts and reverse verification](../test/data/native-session-v1/README.md) |

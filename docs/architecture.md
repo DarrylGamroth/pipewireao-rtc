@@ -179,6 +179,15 @@ Admitting Quit for dispatch moves the gate to `Closing` for the rest of the
 session. Correlated replies can still finish in either order. A duplicate
 request republishes the retained records.
 
+When Quit displaces Stop, the owner fences the old effect and settles the
+exact Stop ticket before refreshing controller authority. A local shutdown
+leaves Stop in the pending slot. A native Quit moves it to the retired slot.
+In either case the owner checks the remaining requests before starting new
+work. If the current Stop Hold was submitted and its outcome is unknown,
+the owner records the Stop failure and disconnects without repeating the
+Hold. An acknowledged earlier Hold does not establish submission of the
+next one. [Deadline and shutdown checks](validation/stop-quit-20261229.md)
+
 The lifecycle confirms five public modes. Within `Configuring`, `Preparing`
 advances one effect per acknowledgement. Acknowledging the final graph Hold
 enters `AwaitingAdmission`. Installed verification uses the original startup

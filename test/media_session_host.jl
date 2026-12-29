@@ -480,6 +480,157 @@ function Clocks.time_nanos(clock::ControllerDeadlineClock)
     return now
 end
 
+function queue_command!(session, controller, operation, token, budget)
+    command = R.RunnerCommand(operation)
+    header = C.RequestHeader(controller, 101, token, R.operation_id(command), budget)
+    received = Clocks.time_nanos(session.source_clock)
+    @test S.stage!(session.queue, S.RequestReceived(R.encode_request(header, command), received))
+    S.Agent.do_work(session)
+end
+
+function installed_host!(session, directory, socket)
+    paths = PipeWireAORTC.SessionLaunch
+    launch = paths.Request(
+        "/package", "/prefix", "pipewireao-session@fixture.service", "/launcher", directory,
+    )
+    deployment = PipeWireAORTC.SessionAdmission.InstalledAdmission(
+        launch, "a"^32, "/runtime/rtc/rtc.conf", Dict("version" => paths.LEDGER_VERSION),
+        (getpid(), UInt64(1), "/cgroup"), nothing, nothing,
+    )
+    session.admission = S.Admission(deployment, socket, true, false)
+end
+
+function stop_quit_boundary!(session, controller, time, scenario)
+    m = session.machine
+    S.submit!(m, S.Request(S.Start(); token = 99))
+    for _ in 1:2
+        S.complete!(m, S.current_effect(m))
+    end
+    S.take_replies!(m)
+    S.drain!(session)
+    @test m.lifecycle === R.Running
+
+    # No yield between turns. The Stop job exists but cannot write on its own.
+    budget = Int64(1_000_000)
+    queue_command!(session, controller, :session_stop, 1, budget)
+    stop = S.current_effect(m)
+    job = something(session.active_job)
+    @test stop.effect === S.HoldSources() && stop.deadline == budget
+    submitted = scenario === :submitted
+    submitted && S.submitted!(m, stop)
+    Clocks.update!(session.source_clock, time)
+    # Force fresh controller facts in the dispatch turn, as after native removal.
+    empty!(session.controller_facts)
+    if session.admission === nothing
+        queue_command!(session, controller, :quit, 2, 5 * SECOND)
+        @test session.ingress.last_token == 2
+    else
+        @test S.stage!(session.queue, S.ShutdownRequested(true))
+        S.Agent.do_work(session)
+        @test session.admission.systemd_stop
+    end
+    quit = S.current_effect(m)
+    @test job.cancelled && quit.epoch > stop.epoch && quit.operation == S.QUIT_OPERATION
+    @test m.quit_admitted_at == time && m.deadline == time + 5 * SECOND
+    @test m.quit_failure === nothing && session.ingress.retired === nothing
+    result = R.decode_completion(session.ingress.completion)
+    @test result.header.operation == stop.operation && result.header.token == 1
+    @test result.header.controller == controller && result.header.result < 0
+    @test occursin("expired", result.error.message) == (time >= budget)
+    @test occursin("effect outcome unknown", result.error.message) == submitted
+
+    S.submitted!(m, stop)
+    S.update!(session, S.EffectCompleted(stop, nothing, time))
+    S.update!(session, S.EffectFailed(stop, "late Stop failure", true))
+    @test S.current_effect(m) === quit && !m.mutated && length(m.replies) == 0
+    if submitted
+        @test quit.effect === S.Disconnect() && m.fault_unknown
+        @test m.failure == result.error.message
+        @test occursin("ticket=$(stop.serial)", m.failure)
+    else
+        @test quit.effect === S.HoldSources() && m.failure === nothing
+        @test m.lifecycle === R.Running && quit.deadline == time + 5 * SECOND
+    end
+    if scenario === :cleanup
+        S.update!(session, S.EffectFailed(quit, "injected Quit Hold failure", false))
+        S.drain!(session)
+        failure = something(m.quit_failure)
+        @test failure.ticket === quit && !failure.submitted && failure.failed_at == time
+        @test failure.reason == "injected Quit Hold failure" && m.lifecycle === R.Fault
+        @test S.current_effect(m).effect === S.HoldSources()
+        @test_logs (:error, "Session Quit effect failed") match_mode=:any wait_host(
+            () -> S.fault_settled(m), session
+        )
+        # Only one compensating source Hold, graph Hold and Link withdrawal.
+        # Local shutdown additionally disconnects to return control to systemd.
+        local_quit = session.admission !== nothing
+        @test m.serial == quit.serial + 3 + local_quit
+        @test session.done == local_quit && m.quit_failure === failure
+        if local_quit
+            @test session.exitcode == 1 && !isopen(session.core)
+        else
+            reply = R.decode_completion(session.ingress.completion)
+            @test reply.header.token == 2 && occursin(failure.reason, reply.error.message)
+        end
+    elseif scenario in (:controller, :required)
+        S.submitted!(m, quit)
+        if scenario === :controller
+            S.Ingress.controller_removed!(session.ingress, controller.global_id, controller.serial)
+        else
+            S.required_lost!(m, "Required Link removed")
+        end
+        S.drain!(session)
+        failure = something(m.quit_failure)
+        @test failure.ticket === quit && failure.submitted && failure.failed_at == time
+        cause = scenario === :controller ? "controller disappeared" : "Required Link removed"
+        @test occursin(cause, failure.reason)
+        @test S.current_effect(m).effect === S.Disconnect()
+    end
+    if scenario === :success
+        wait_host(() -> session.done, session)
+        @test m.lifecycle === R.Offline && session.exitcode == 0
+        @test !isopen(session.controller_endpoint) && m.quit_failure === nothing
+        if session.admission === nothing
+            reply = R.decode_completion(session.ingress.completion)
+            @test reply.header.token == 2 && reply.header.result == 0
+        end
+    elseif scenario !== :cleanup
+        @test m.lifecycle === R.Fault
+        disconnect = S.current_effect(m)
+        @test_logs (:error, "Session disconnected during cleanup") match_mode=:any wait_host(
+            () -> session.done, session
+        )
+        @test m.serial == disconnect.serial && session.exitcode == 1 && !isopen(session.core)
+        @test submitted == (m.quit_failure === nothing)
+        @test m.effect_submitted
+    end
+    @test !S.effect_pending(m) && isempty(session.requests)
+    @test session.ingress.pending === nothing && Clocks.time_nanos(session.clock) < m.deadline
+end
+
+@testset "Stop superseded at its deadline" begin
+    for systemd in (false, true), time in (999_999, 1_000_000, 1_000_001),
+        scenario in (:success, :submitted, :required, :controller, :cleanup)
+        systemd && scenario === :controller && continue
+        @testset "systemd=$systemd time=$time scenario=$scenario" begin
+            with_control_private_core() do socket, directory, daemon
+                chmod(dirname(socket), 0o700)
+                session = host_session(socket, directory, daemon)
+                operator = nothing
+                try
+                    prepare_host!(session)
+                    operator = await_host(session, @async connect_host(socket))
+                    systemd && installed_host!(session, directory, socket)
+                    stop_quit_boundary!(session, operator.identity, time, scenario)
+                finally
+                    operator === nothing || close(operator)
+                    close(session)
+                end
+            end
+        end
+    end
+end
+
 @testset "Native host terminal paths" begin
     @testset "Controller close is refused at the pending Quit deadline" begin
         clock = ControllerDeadlineClock(0, 0)
@@ -518,7 +669,7 @@ end
                 @test session.retired[id.global_id] == id.serial
                 @test isopen(session.controller_endpoint)
                 target = only(machine.quit_targets)
-                @test !machine.quit_submitted && !target.submitted && !target.acknowledged
+                @test !machine.effect_submitted && !target.submitted && !target.acknowledged
             finally
                 close(session)
             end

@@ -17,7 +17,8 @@ function _retirement_outcome!(m, event, arg)
     h = m.retirement
     previous = Hsm.current(h)
     Hsm.dispatch!(h, event, (m, arg))
-    previous === :ShuttingDown || return nothing
+    previous === :ShuttingDown || (previous === :Inactive && event === :QuitRequested) ||
+        return nothing
     phase = Hsm.current(h)
     phase === :PublishingQuit && return RunnerCodec.Offline
     if phase in (:Recovering, :EmergencyDisconnect) && m.lifecycle !== RunnerCodec.Fault
@@ -32,9 +33,10 @@ end
 
 @on_event function (h::Retirement, ::Inactive, ::QuitRequested, args)
     m, event = args
-    return Hsm.transition!(h, :ShuttingDown) do
-        _begin_quit!(m, event.request, event.admitted_at)
+    if _begin_quit!(m, event.request, event.admitted_at)
+        return Hsm.transition!(h, :EmergencyDisconnect)
     end
+    return Hsm.transition!(h, :ShuttingDown)
 end
 @on_event function (h::Retirement, ::Recovering, ::QuitRequested, args)
     m, event = args
@@ -52,7 +54,8 @@ end
     _reply!(m, event.request, :Failed; error = "Session transport retirement is pending")
     return Hsm.EventHandled
 end
-@on_event function (h::Retirement, ::Inactive, ::Recover, _)
+@on_event function (h::Retirement, ::Inactive, ::Recover, disconnect)
+    disconnect && return Hsm.transition!(h, :EmergencyDisconnect)
     return Hsm.transition!(h, :Recovering)
 end
 
@@ -218,18 +221,32 @@ end
     return Hsm.EventHandled
 end
 
+function _finish_disconnect!(m)
+    if _is_quit(m.request)
+        # Shutdown went straight to disconnect because Stop was unresolved.
+        reason = m.quit_failure === nothing ? m.failure : quit_failure_message(m.quit_failure)
+        _reply!(m, m.request, :Failed; error = reason)
+        m.request = nothing
+    else
+        _fault_reply!(m)
+    end
+    return nothing
+end
+
 @on_event function (h::Retirement, ::EmergencyDisconnect, ::Completion, args)
     m, event = args
     _matches(m, event.ticket) || return Hsm.EventHandled
     m.effect = nothing
-    _fault_reply!(m)
+    _finish_disconnect!(m)
     return Hsm.transition!(h, :Inactive)
 end
 @on_event function (h::Retirement, ::EmergencyDisconnect, ::Failure, args)
     m, event = args
-    _receive_failure!(m, event) || return Hsm.EventHandled
+    _matches(m, event.ticket) || return Hsm.EventHandled
+    _is_quit(m.request) && _record_quit_failure!(m, event.reason; submitted = event.submitted)
+    _receive_failure!(m, event)
     _record_cleanup_failure!(m, event.reason)
-    _fault_reply!(m)
+    _finish_disconnect!(m)
     return Hsm.transition!(h, :Inactive)
 end
 @on_event function (h::Retirement, ::EmergencyDisconnect, ::Tick, _)
