@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| Which telemetry policy reaches observers and which losses fault a session? | [Queue export and live observation faults](validation/telemetry-20261229.md) |
 | Who owns viewer and bulk parameter Links on restricted cores? | [Managed Link creation, overlap and teardown](validation/managed-links-20261229.md) |
 | Do Julia and Rust agree on session messages? | [Versioned cases, reader verdicts and reverse verification](../test/data/native-session-v1/README.md) |
 | Does the shared object merger preserve MediaSession decisions? | [Per-event parity and SDK 5 verification](validation/media-session-events-20261229.md#shared-owner-side-merge) |

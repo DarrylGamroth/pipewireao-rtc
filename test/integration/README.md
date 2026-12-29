@@ -310,6 +310,15 @@ new machine/effect and native private-core selectors above cover the current
 source surface; installed failure/re-admission integration remains a separate
 migration gate.
 
+## Telemetry policy and observation faults
+
+Run `julia --startup-file=no --project=. test/integration/managed_links.jl --telemetry`
+with `TMPDIR=/var/tmp` and the matching SDK. This selector uses its own
+unrestricted private cores so the test can remove declared Links and the
+queue capture Node. It compares command delivery and source acknowledgements
+through Stop, Reset, Start, fault compensation and Quit.
+See the [results and limits](../../docs/validation/telemetry-20261229.md).
+
 ## Managed Links
 
 Run `managed_links.jl` from the RTC checkout with the core Julia workspace.

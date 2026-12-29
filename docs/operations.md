@@ -547,29 +547,42 @@ Verification intent (informative): run the same input sequence with no
 observer and with an observer that attaches, stalls, disconnects, and
 reattaches; compare graph results and lifecycle transitions.
 
-Selected HIL detector-view allocation (informative, selected increment):
-an opt-in deployment branch uses the existing PipeWireAO capacity-one
-`copy`/`drop-oldest` queue for complete raw detector ndarrays. The HIL owner
-prepares three source buffers before required-link admission. The deployment
-owns a passive source-to-queue link, independent of GUI attachment, and places
-queue playback on a separate observation data loop. Neither queue endpoint nor
-the optional link is a required runner object. Observation failure cannot be
-treated as a source pause/reset or session-stop request. The ordinary GUI
-rank-two viewer consumes only the queue output, without scientific overlays.
-This allocation adds no AO sample-projection or control wire contract.
+**Capture ownership.** For a direct session, an RTC-owned managed core or
+an independently managed core, the selected mode determines the required
+topology. A detector, command or applied-command tap MAY be omitted when
+authoring a mode. Once declared in `session.links`, its capture Link and
+endpoints MUST pass the same admission and withdrawal checks as the command
+path. MediaSession alone owns these Links. This applies equally to raw queues
+and generated telemetry sinks. The passive flag follows the execution-group
+boundary. Neither passivity nor a module's `nofail` flag waives admission.
 
-This deployment surface needs separate evidence from the existing recorded
-fixture: compare accepted detector/command payloads and identities with the
-branch disabled, enabled without a consumer, and with a stalled, terminated,
-and reattached consumer; remove/recreate only the optional input link; repeat
-after stopped reset; check bounded ownership, actual loop/driver placement,
-and exact cleanup. Retained pre-reset detector pixels remain last-sample data,
-not an observation of the new generation. Generic GUI pixels currently lack
-Acquisition identity; use an independent metadata-aware observer for that
-acceptance check. No latency, scientific convergence, or hardware claim follows
-from a successful view. Complete controlled-preparation CPU evidence and
-remaining default cold repeatability/GUI limits are recorded in
-[LIVE_OBSERVATION_VALIDATION.md](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/LIVE_OBSERVATION_VALIDATION.md).
+| Event | Required behavior |
+| --- | --- |
+| Playback viewer stalls, detaches or disappears | Keep the required cohort and lifecycle unchanged. Retire only the viewer Link on disconnect. A new viewer selects current endpoints. |
+| Declared capture Link or required queue Node, Port or client is missing | Withhold Ready. Loss after admission faults the session, even with no viewer. |
+| Playback alone is lost | Retire affected viewers. Fault only if a required object is also lost or fails. |
+| Actual command Link is lost | Fault the session even if command telemetry continues. Playback cannot stand in for command delivery. |
+
+On required loss MediaSession MUST first request Hold from controlled sources,
+using revocation where supported. After acknowledgement it holds controlled
+graphs and withdraws the required cohort. An unconfirmed Hold requires
+emergency retirement. A session attached to an independently publishing
+external stream has no Run or Hold authority over that source. A healthy
+stopped session can Reset and Start with its admitted Links. Fault requires
+Quit and fresh admission. See [lifecycle](#rtc-dev-004--basic-lifecycle).
+
+The separate latest-output publisher owns at most one optional capture Link
+to its `nofail` queue outside the declared cohort. On an authorized observation
+core it closes a stale proxy and retries discovery every 200 ms. This path
+accepts a schema-bearing `F32_LE[1]` from a prepared complete-frame CPU graph.
+It provides no optional image or command-array capture.
+
+For example, a HIL mode can declare a capacity-one copy/drop-oldest detector
+queue with playback on a separate telemetry loop. The queue capture remains
+required when the GUI disconnects. A viewer must establish fresh acquisition
+identity before treating retained pixels as evidence of a new generation.
+See the [SDK 5.0.1 software checks](validation/telemetry-20261229.md) and
+[earlier HIL evidence](https://github.com/DarrylGamroth/pipewireao-rtc/blob/5a1e471fc9c67cfaa2de153ffc480af1fdb7a7ea/docs/LIVE_OBSERVATION_VALIDATION.md).
 
 ### RTC-DEV-007 — Numerical and state equivalence
 

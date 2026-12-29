@@ -85,7 +85,13 @@ function peer!(resources, s, socket)
 end
 
 function data_stream!(
-    resources, peer, name, direction; telemetry = false, request = nothing
+    resources,
+    peer,
+    name,
+    direction;
+    telemetry = false,
+    request = nothing,
+    group = telemetry ? "pipewireao-telemetry" : "data",
 )
     params = (
         Pod(buffers_param(buffers = telemetry ? 3 : 2, blocks = 1, size = EXTENT)),
@@ -99,7 +105,7 @@ function data_stream!(
         "node.name" => name,
         "media.type" => "Application",
         "node.want-driver" => "true",
-        "node.group" => telemetry ? "pipewireao-telemetry" : "data",
+        "node.group" => group,
     )
     negotiated = Ref(false)
     if request !== nothing
@@ -192,7 +198,7 @@ function attach!(resources, s, from, to)
     ) == (out[1].id, out[2].id, input[1].id, input[2].id)
     @test info.properties["client.id"] == string(s.client_id)
     @test info.format !== nothing
-    return nothing
+    return proxy
 end
 
 function denied!(s, peer, from, to)
@@ -767,6 +773,15 @@ function exercise!(resources, s, socket, ending)
     receive!(resources, s, socket, sender, producer, viewer, source, owner, ending)
 end
 
+const DRIVERS = """
+      { factory = spa-node-factory args = {
+          factory.name = support.node.driver node.name = driver node.loop.name = telemetry-loop
+          priority.driver = 200000 node.group = pipewireao-telemetry } }
+      { factory = spa-node-factory args = {
+          factory.name = support.node.driver node.name = data-driver node.loop.name = data-loop
+          priority.driver = 100 node.group = data } }
+      """
+
 function check(unit, ending)
     metadata = join(
         (
@@ -791,14 +806,7 @@ function check(unit, ending)
             node.group = pipewireao-telemetry device.api = pipewireao.queue queue.max-buffers = 1 queue.storage = copy queue.overflow = drop-oldest }
     } }
     """
-    objects = """
-      { factory = spa-node-factory args = {
-          factory.name = support.node.driver node.name = driver node.loop.name = telemetry-loop
-          priority.driver = 200000 node.group = pipewireao-telemetry } }
-      { factory = spa-node-factory args = {
-          factory.name = support.node.driver node.name = data-driver node.loop.name = data-loop
-          priority.driver = 100 node.group = data } }
-      """
+    objects = DRIVERS
     site_access =
         unit === nothing ? nothing : (; unit, directory = ENV["RTC_TEST_ACCESS_DIR"])
     result = Ref{Any}()
@@ -821,14 +829,18 @@ function check(unit, ending)
     end
     return result[]
 end
-@testset "Managed Links" begin
-    unit = get(ENV, "RTC_TEST_MANAGER_UNIT", nothing)
-    unit === nothing && haskey(ENV, "RTC_TEST_GUI_READER") && check(nothing, :direct)
-    control = check(unit, :control)
-    for ending in (:required, :expire, :owner, :shutdown)
-        @testset "$ending" begin
-            result = check(unit, ending)
-            @test result == control
+if ARGS == ["--telemetry"]
+    include("telemetry.jl")
+else
+    @testset "Managed Links" begin
+        unit = get(ENV, "RTC_TEST_MANAGER_UNIT", nothing)
+        unit === nothing && haskey(ENV, "RTC_TEST_GUI_READER") && check(nothing, :direct)
+        control = check(unit, :control)
+        for ending in (:required, :expire, :owner, :shutdown)
+            @testset "$ending" begin
+                result = check(unit, ending)
+                @test result == control
+            end
         end
     end
 end
