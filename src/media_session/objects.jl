@@ -209,7 +209,19 @@ function _bind_object(
     )
 end
 
+# Apply one owned delta at a time. A tracker read at drain time can skip a
+# transient failure. A present mask with an empty value explicitly clears it.
 _changed(mask, bit) = mask & bit != 0
+function _updated_properties(current, update, bit)
+    _changed(update.change_mask, bit) && return update.properties
+    return current === nothing ? Dict{String,String}() : current.properties
+end
+function _updated_params(current, update, bit)
+    _changed(update.change_mask, bit) && return update.params
+    return current === nothing ? ParamInfo[] : current.params
+end
+
+# Node and Link need typed defaults for state and counts on a sparse first event.
 function _merge_info(::Nothing, update::NodeInfo)
     empty = NodeInfo(
         update.id,
@@ -224,14 +236,6 @@ function _merge_info(::Nothing, update::NodeInfo)
         ParamInfo[],
     )
     return _merge_info(empty, update)
-end
-function _merge_info(::Nothing, update::PortInfo)
-    return _merge_info(
-        PortInfo(
-            update.id, update.direction, UInt64(0), Dict{String,String}(), ParamInfo[]
-        ),
-        update,
-    )
 end
 function _merge_info(::Nothing, update::LinkInfo)
     empty = LinkInfo(
@@ -248,21 +252,7 @@ function _merge_info(::Nothing, update::LinkInfo)
     )
     return _merge_info(empty, update)
 end
-_merge_info(::Nothing, update::ClientInfo) =
-    _merge_info(ClientInfo(update.id, UInt64(0), Dict{String,String}()), update)
-_merge_info(::Nothing, update::FactoryInfo) = _merge_info(
-    FactoryInfo(
-        update.id,
-        update.name,
-        update.type,
-        update.version,
-        UInt64(0),
-        Dict{String,String}(),
-    ),
-    update,
-)
-function _merge_info(current::Union{Nothing,NodeInfo}, update::NodeInfo)
-    current === nothing && return update
+function _merge_info(current::NodeInfo, update::NodeInfo)
     mask = update.change_mask
     return NodeInfo(
         current.id,
@@ -275,25 +265,21 @@ function _merge_info(current::Union{Nothing,NodeInfo}, update::NodeInfo)
         current.n_output_ports,
         _changed(mask, PipeWireAO.NODE_CHANGE_STATE) ? update.state : current.state,
         _changed(mask, PipeWireAO.NODE_CHANGE_STATE) ? update.error : current.error,
-        _changed(mask, PipeWireAO.NODE_CHANGE_PROPERTIES) ? update.properties :
-        current.properties,
-        _changed(mask, PipeWireAO.NODE_CHANGE_PARAMS) ? update.params : current.params,
+        _updated_properties(current, update, PipeWireAO.NODE_CHANGE_PROPERTIES),
+        _updated_params(current, update, PipeWireAO.NODE_CHANGE_PARAMS),
     )
 end
 function _merge_info(current::Union{Nothing,PortInfo}, update::PortInfo)
-    current === nothing && return update
-    mask = update.change_mask
+    base = something(current, update)
     return PortInfo(
-        current.id,
+        base.id,
         update.direction,
-        current.change_mask | mask,
-        _changed(mask, PipeWireAO.PORT_CHANGE_PROPERTIES) ? update.properties :
-        current.properties,
-        _changed(mask, PipeWireAO.PORT_CHANGE_PARAMS) ? update.params : current.params,
+        base.change_mask | update.change_mask,
+        _updated_properties(current, update, PipeWireAO.PORT_CHANGE_PROPERTIES),
+        _updated_params(current, update, PipeWireAO.PORT_CHANGE_PARAMS),
     )
 end
-function _merge_info(current::Union{Nothing,LinkInfo}, update::LinkInfo)
-    current === nothing && return update
+function _merge_info(current::LinkInfo, update::LinkInfo)
     mask = update.change_mask
     return LinkInfo(
         current.id,
@@ -305,27 +291,26 @@ function _merge_info(current::Union{Nothing,LinkInfo}, update::LinkInfo)
         _changed(mask, PipeWireAO.LINK_CHANGE_STATE) ? update.state : current.state,
         _changed(mask, PipeWireAO.LINK_CHANGE_STATE) ? update.error : current.error,
         _changed(mask, PipeWireAO.LINK_CHANGE_FORMAT) ? update.format : current.format,
-        _changed(mask, PipeWireAO.LINK_CHANGE_PROPERTIES) ? update.properties :
-        current.properties,
+        _updated_properties(current, update, PipeWireAO.LINK_CHANGE_PROPERTIES),
     )
 end
 function _merge_info(current::Union{Nothing,ClientInfo}, update::ClientInfo)
-    current === nothing && return update
+    base = something(current, update)
     return ClientInfo(
-        current.id,
-        current.change_mask | update.change_mask,
-        _changed(update.change_mask, UInt64(1)) ? update.properties : current.properties,
+        base.id,
+        base.change_mask | update.change_mask,
+        _updated_properties(current, update, UInt64(1)),
     )
 end
 function _merge_info(current::Union{Nothing,FactoryInfo}, update::FactoryInfo)
-    current === nothing && return update
+    base = something(current, update)
     return FactoryInfo(
-        current.id,
+        base.id,
         update.name,
         update.type,
         update.version,
-        current.change_mask | update.change_mask,
-        _changed(update.change_mask, UInt64(1)) ? update.properties : current.properties,
+        base.change_mask | update.change_mask,
+        _updated_properties(current, update, UInt64(1)),
     )
 end
 function update!(runtime, event::ObjectUpdated)

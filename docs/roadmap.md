@@ -10,6 +10,11 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
+MediaSession keeps the [ordered object event queue](validation/media-session-events-20261229.md).
+Recheck owner-side merging when [PipeWireAO.jl #13](https://github.com/DarrylGamroth/PipeWireAO.jl/issues/13)
+can preserve raw identity fields and [SDK 5 parameter clearing](https://github.com/DarrylGamroth/PipeWireAO/issues/19)
+passes for both Node and Port.
+
 Finite analysis capture on SDK 5 now [limits metadata dropping to owned
 discard outputs](validation/analysis-capture-metadata-20261228.md).
 Explicit consumers retain source metadata, and registered products keep
