@@ -4,33 +4,90 @@
 [Binding parity report](https://github.com/DarrylGamroth/PipeWireAO.jl/issues/13#issuecomment-8179236740) ·
 [Native parameter clear failure](https://github.com/DarrylGamroth/PipeWireAO/issues/19)
 
-Keep the owned delta queue and process every event in order. A read of the
-latest value at drain time can miss an intervening failure. Even a snapshot
-taken at each callback loses some raw identity fields. The next candidate
-for sharing is a binding function that merges owned deltas on the consumer
-thread. It must leave the raw IDs, counters and event mask available to RTC.
+## Shared owner-side merge
 
-## Scope of the cleanup
+RTC requires [PipeWireAO.jl 0.10.1](https://github.com/DarrylGamroth/PipeWireAO.jl/tree/v0.10.1).
+[MediaSession](../../src/media_session/objects.jl) checks the binding serial
+and object ID or the Link sequence, ID and four raw endpoints, then calls
+`PipeWireAO.merge_info` once per accepted event. It applies admission,
+loss reporting and retirement in queue order. This preserves an intervening
+error even if a good event has already arrived. The raw event retains its
+own mask. The accumulated value shares read-only payloads with prior
+events. Removal discards the snapshot for that binding.
 
-In [the RTC merger](../../src/media_session/objects.jl), Port, Client and
-Factory no longer need a synthetic empty object on the first event.
-The first ID and mask come directly from the update. Missing properties
-and parameters start empty. A set bit replaces the entire field, including
-an explicit empty value. Later absent bits preserve prior values. These
-rules now live in two helpers. Five unreachable first-event returns were
-also removed. Julia dispatched to the more specific `::Nothing` methods.
+The binding now owns the five merge paths, initial defaults, cumulative
+masks and explicit clears. This release also includes the
+[selected Link helper](selected-links-20261228.md), so all five callers
+use the selected Node and Port globals directly through Common.
+[RTC-DEV-003](../operations.md#rtc-dev-003--exact-topology-realization-and-cleanup)
+still governs exact topology and cleanup.
 
-Node and Link still need initial state defaults. Counts start at zero,
-Node starts in CREATING and Link starts in INIT without a Format. RTC
-retains all five per-type merge paths, serial checks, validation, loss
-reporting and retirement under
-[RTC-DEV-003](../operations.md#rtc-dev-003--exact-topology-realization-and-cleanup).
-Only control-loop code changed. No frame processing changed.
+The adoption started from clean RTC `69b92781d478040310dfb55be9448f1a391d83d8`
+in `~/workspaces/codex/worktrees/rtc-merge-info` on `codex/rtc-merge-info`.
+The binding release and native SDK used separate clean sources to exclude
+ongoing profiling edits. The core, graph and science environments resolved
+the [registered tree](https://github.com/DarrylGamroth/PackageRegistry/commit/7f6c1ee4f9992e562e5ece0db82372e3e609bf34)
+`d41e5b38a474ad9a18da7728fb6e5f18db49ea2d`.
+
+The object selector passed 259 assertions in each of three runs with the
+same binding source. First run the original RTC. Then, in a temporary copy
+of the test module, evaluate the original merger and the new helper with
+the same previous value and raw delta. Check the type and every field with
+`isequal` and pass the shared result to the owner. Finally run the new
+RTC alone. All 187 compared events matched in the paired run, including
+62 Node, 71 Port, 45 Link, 5 Client and 4 Factory updates. Rejected raw
+Link events never reached the merger. The owner tests checked their fault
+and recovery decisions separately.
+
+### Checks on the corrected SDK
+
+Julia 1.13.5 on Linux x86-64 loaded the [corrected SDK 5](https://github.com/DarrylGamroth/PipeWireAO/blob/287ae45fce7786a2876a11b6eff5b0d714648d77/docs/review/parameter-clear.md)
+at `287ae45fc`. RTC requires Julia 1.13 and excludes 1.10 LTS. The
+published PipeWireAO_jll 5.0.0+0 artifact predates that native fix.
+Use the [binding's isolated artifact override](https://github.com/DarrylGamroth/PipeWireAO.jl/blob/v0.10.1/docs/INFO_MERGE_VALIDATION.md)
+and its SDK environment variables before running the following commands
+from RTC. Keep the registered binding in the workspace.
+
+```sh
+julia +release --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate(; workspace=true)'
+julia +release --startup-file=no --project=. --threads=3,1 test/media_session_objects.jl
+julia +release --startup-file=no --project=. -e 'using Pkg; Pkg.test(; allow_reresolve=false)'
+rtc-run bash -c 'taskset -pc $$'
+rtc-run taskset -c 2 julia +release --startup-file=no --project=. \
+    --threads=1,0 benchmark/media_session_events.jl
+```
+
+| Check | Passed assertions |
+| --- | ---: |
+| RTC core suite with the registered binding | 16,902 across 692 summaries |
+| Private core, acquisition, host and process | 108, 38, 182 and 22 |
+| Transport, allocations and parameter transfer | 163, 80 and 18 |
+| Graph analysis Links, explicit capture and latest output | 61, 21 and 74 |
+| Science calibration transport and named transport | 33 and 120 |
+| Binding tracker fixtures and [callback comparison](../../benchmark/media_session_events.jl) | 156 and 66 |
+
+The extension runs caught three callers still passing `core` to
+`Common.selected_link`. All five graph and science selectors above passed
+after updating those callers. On CPU 2, staging raw events took 0.679 µs
+per event versus 19.791 µs for immediate snapshots using the batch method
+below. These measurements exclude queue draining and owner-side merging.
+
+A separate managed callback check compared the shared result with the
+native tracker after listener teardown. With matching parameter counters,
+all 30 checks passed for Node, Port and Device through a populated list,
+an unrelated property change, two clears and repopulation. The native
+introspection suite passed all six checks.
+
+## Original comparison at RTC #112
+
+The [earlier implementation](https://github.com/DarrylGamroth/pipewireao-rtc/blob/69b92781d478040310dfb55be9448f1a391d83d8/src/media_session/objects.jl#L212-L315)
+merged the five types locally. The following observations describe that
+revision and the original SDK 5 binary.
 
 ## What distinguished the paths
 
 The [queued decision tests](../../test/media_session_events.jl) stage a whole
-burst, then check the owner after each event. The [callback comparison](../../benchmark/media_session_events.jl)
+burst, then check the owner after each event. The [original callback comparison](https://github.com/DarrylGamroth/pipewireao-rtc/blob/69b92781d478040310dfb55be9448f1a391d83d8/benchmark/media_session_events.jl)
 sends the same native inputs to a raw listener and the binding tracker.
 It saves each immediate snapshot, closes the listeners, drains the RTC
 queue and compares every raw and accumulated field, including masks.
@@ -89,8 +146,8 @@ peak occupancy including storage and the first overflow marker. The
 queue rejects event 2,049. [Transport tests](../../test/media_session_transport.jl)
 also exercise the independent byte bound with a reduced limit. Defaults
 are 2,048 events and 4 MiB. These numbers exclude native heap use, server
-delivery, end-to-end latency and hardware timing. They describe today's
-tracker and this workload. A future owner-side merge needs its own check.
+delivery, end-to-end latency and hardware timing. They describe the original
+tracker and this workload. The [binding validation](https://github.com/DarrylGamroth/PipeWireAO.jl/blob/v0.10.1/docs/INFO_MERGE_VALIDATION.md) measures owner-side merging separately.
 
 ## Verification and reproduction
 
@@ -115,6 +172,7 @@ across 692 summaries with `Pkg.test(; allow_reresolve=false)`. The
 [missing object test](../../test/test_configuration_store.jl) deliberately
 removes a stored object and produces the Git retrieval diagnostic.
 
+To reproduce the original comparison, use RTC commit `69b92781`.
 Follow the [core setup](../../AGENTS.md#local-checks) for the registry
 suite. For the source comparison, set `binding` to a local PipeWireAO.jl
 checkout containing the tested revision. Run from the RTC root in Bash.

@@ -204,7 +204,7 @@ function receive_parameter!(
             isempty(parameter_input_links(registry, input.port.id)) ||
                 throw(ArgumentError("parameter input already has a Link"))
             link = Common.selected_link(
-                core, registry, producer, input;
+                registry, producer, input;
                 properties = ("object.path" => name,),
                 on_error = (_, _, error) -> (failure[] = error; nothing),
             )

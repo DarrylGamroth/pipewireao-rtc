@@ -1,5 +1,5 @@
-# Opt-in SDK 5 comparison for RTC #112. Run with the pinned PipeWireAO.jl
-# test checkout described in docs/validation/media-session-events-20261229.md.
+# Opt-in SDK 5 comparison for RTC #112. Run with PipeWireAO.jl 0.10.1
+# as described in docs/validation/media-session-events-20261229.md.
 using PipeWireAO, PipeWireAORTC, Test
 const S = PipeWireAORTC.MediaSession
 const PW = PipeWireAO.LibPipeWire
@@ -44,7 +44,7 @@ function compare_events(tracker, updates, exceptions)
     for (index, (update, snapshot)) in enumerate(zip(updates, snapshots))
         raw = S.next_event!(queue).info
         @test all(k -> getfield(raw, k) == getfield(update, k), fieldnames(typeof(raw)))
-        current = S._merge_info(current, raw)
+        current = PipeWireAO.merge_info(current, raw)
         differences = filter(fieldnames(typeof(current))) do key
             getfield(current, key) != getfield(snapshot, key)
         end
@@ -74,8 +74,8 @@ function compare_trackers(node)
         delta(NODE_CHANGE_PARAMS),
         delta(NODE_CHANGE_PARAMS; params = changed),
     )
-    # Do not clear a populated native parameter list here. Both SDK 5
-    # trackers abort on that transition. See the separate validation record.
+    # Exercise clears in the owner tests. The published SDK 5.0.0+0
+    # native tracker predates the parameter-clear fix in PipeWireAO #19.
     nodes = compare_events(
         tracker, updates, ((), (), (), (), (), (), (:params,), (:params,))
     )

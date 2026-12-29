@@ -10,20 +10,16 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
-MediaSession keeps the [ordered object event queue](validation/media-session-events-20261229.md).
-Recheck owner-side merging when [PipeWireAO.jl #13](https://github.com/DarrylGamroth/PipeWireAO.jl/issues/13)
-can preserve raw identity fields and [SDK 5 parameter clearing](https://github.com/DarrylGamroth/PipeWireAO/issues/19)
-passes for both Node and Port.
+MediaSession drains its ordered object queue with
+[PipeWireAO.jl 0.10.1](validation/media-session-events-20261229.md#shared-owner-side-merge).
+It checks each binding serial and raw Link identity before merging.
+The same release supplies the [selected Link helper](validation/selected-links-20261228.md)
+for all five callers.
 
 Finite analysis capture on SDK 5 now [limits metadata dropping to owned
 discard outputs](validation/analysis-capture-metadata-20261228.md).
 Explicit consumers retain source metadata, and registered products keep
 their acquisition provenance.
-
-RTC now uses the PipeWireAO.jl Link helper when available. The
-[private-core checks](validation/selected-links-20261228.md) cover endpoint
-replacement and withdrawal. Remove the compatibility path in Common when
-the minimum binding release includes the helper.
 
 The [optional SRTC worker](CONTROL_ENVELOPE.md#slow-calibration-worker)
 uses the parameter owner for startup, serialized computation, mapped output

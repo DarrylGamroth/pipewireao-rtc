@@ -19,38 +19,12 @@ end
 
 # Caller owns the MainLoop or holds the ThreadLoop lock. Keep discovery,
 # negotiated Format checks and proxy retirement with the respective owner.
-function selected_link(core, registry, output, input; properties = (), callbacks...)
-    if isdefined(PipeWireAO, :create_link)
-        return PipeWireAO.create_link(
-            registry,
-            PipeWireAO.LinkEndpoint(output...),
-            PipeWireAO.LinkEndpoint(input...);
-            properties,
-            callbacks...,
-        )
-    end
-
-    # Registered PipeWireAO 0.10.0 predates #12. Retire this branch once
-    # the minimum supported binding includes the public helper.
-    for ((node, port), direction) in ((output, "out"), (input, "in"))
-        current_global(registry, node) && current_global(registry, port) &&
-            node.type == PipeWireAO.NODE_INTERFACE && port.type == PipeWireAO.PORT_INTERFACE &&
-            get(port.properties, "node.id", "") == string(node.id) &&
-            get(port.properties, "port.direction", "") == direction ||
-            throw(ArgumentError("selected Link endpoint changed"))
-    end
-    return PipeWireAO.create_object(
-        core,
-        PipeWireAO.LINK_FACTORY,
-        PipeWireAO.Link;
-        properties = (
-            properties...,
-            "link.output.node" => string(output[1].id),
-            "link.output.port" => string(output[2].id),
-            "link.input.node" => string(input[1].id),
-            "link.input.port" => string(input[2].id),
-            "object.linger" => "false",
-        ),
+function selected_link(registry, output, input; properties = (), callbacks...)
+    return PipeWireAO.create_link(
+        registry,
+        PipeWireAO.LinkEndpoint(output...),
+        PipeWireAO.LinkEndpoint(input...);
+        properties,
         callbacks...,
     )
 end

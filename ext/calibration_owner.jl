@@ -352,7 +352,7 @@ function calibration_link(
             endpoint -> calibration_incarnation_present(registry, endpoint), (output, input)
         ) || error("initial calibration endpoint changed before linking")
         PipeWireAORTC.Common.selected_link(
-            core, registry, output, input; on_info, on_removed, on_error
+            registry, output, input; on_info, on_removed, on_error
         )
     end
 end

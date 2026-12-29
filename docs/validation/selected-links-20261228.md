@@ -14,10 +14,11 @@ This excluded the profiling edits in the sibling checkout.
 [Common](../../src/common.jl) passes the selected Node and Port globals to
 `LinkEndpoint` and submits through `create_link`. Five callers stopped
 assembling four endpoint properties and `object.linger=false`. A single
-compatibility branch still checks the selections and calls the raw factory
+compatibility branch checked the selections and called the raw factory
 for registered PipeWireAO 0.10.0 (tree
 `7791fb847d7f0ab0bf85133f4561bf03ecd30fce`). The binding commit also
-identifies itself as 0.10.0, so the version alone cannot select the API.
+identified itself as 0.10.0. RTC subsequently [required 0.10.1](media-session-events-20261229.md#shared-owner-side-merge)
+and removed the compatibility branch.
 
 - Analysis retains its source cohort, bound discard owner and readiness
   checks. Calibration retains the selected command Ports, callbacks and
