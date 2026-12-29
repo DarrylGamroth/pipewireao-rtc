@@ -251,6 +251,18 @@ end
         @test_throws D.DeploymentError A.validate_deployment(spec, deployment, root)
         C.write_json(session, Dict("links" => []))
         queue_doc = C.read_json(core)
+        for (field, value) in (
+            "queue.storage" => "lease",
+            "queue.overflow" => "backpressure",
+            "queue.max-buffers" => 3,
+        )
+            retained = deepcopy(queue_doc)
+            args = retained["context.modules"][1]["args"]
+            args[field] = value
+            args["playback.props"][field] = string(value)
+            C.write_json(core, retained)
+            @test_throws D.DeploymentError A.validate_deployment(spec, deployment, root)
+        end
         spoofed = deepcopy(queue_doc)
         args = spoofed["context.modules"][1]["args"]
         args["queue.storage"] = "lease"

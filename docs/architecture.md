@@ -1446,6 +1446,16 @@ must be unique, and a distinct source cannot also be a graph destination.
 All graph declarations are checked before any are written.
 These declarations are consumed during export.
 
+After mode composition and profile substitution, the exporter derives
+`queue.storage`, `queue.overflow` and `queue.max-buffers` in `playback.props`
+from each queue module's arguments. Raw modules declare all three. The
+`telemetry` template defaults to copy, drop-oldest and one buffer. SDK 5
+supports 1–62 pending buffers. Decimal strings and integers denote the same
+capacity. Contradictory playback values fail export before sealing. A bounded
+copy/drop-oldest viewer may use a larger history, while analysis requires
+capacity one. [RTC-DEV-006](operations.md#rtc-dev-006--optional-observation)
+defines which capture and playback failures affect the session.
+
 A selected mode may add `observation-outputs` to a graph declaration. Each
 entry names a new boundary output and its existing internal `node:port`
 endpoint. The exporter adds the typed port to the session graph and requires

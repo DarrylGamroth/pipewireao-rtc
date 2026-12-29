@@ -96,7 +96,6 @@ function render_templates!(application, spec, profile, prefix)
     declarations = modules["context.modules"]
     _native_module_declarations(declarations)
     append!(core["context.modules"], declarations)
-    telemetry_queues!(core; metadata_defaults = false)
     outputs = Dict{String,Any}(corepath => core)
     clients = Dict{String,String}()
     for (role, path) in spec["client"]
@@ -158,11 +157,11 @@ function telemetry_queues!(core; metadata_defaults = true)
     for declaration in get(core, "context.modules", [])
         get(declaration, "name", nothing) == "libpipewire-module-queue" || continue
         args = declaration["args"]
+        playback = queue_playback_policy!(args)
         get(args, "queue.media", nothing) == "application/ndarray" &&
             queue_metadata!(args; defaults = metadata_defaults)
         get(args, "queue.storage", nothing) == "copy" &&
         get(args, "queue.overflow", nothing) == "drop-oldest" || continue
-        playback = get!(args, "playback.props", Dict{String,Any}())
         get!(playback, "node.group", "pipewireao-telemetry")
     end
     return nothing

@@ -20,6 +20,10 @@ It checks each binding serial and raw Link identity before merging.
 The same release supplies the [selected Link helper](validation/selected-links-20261228.md)
 for all five callers.
 
+[Telemetry export and failure handling](validation/telemetry-20261229.md)
+now distinguish required detector and command capture from optional viewers.
+Raw and templated queues publish the same policy the module uses.
+
 Finite analysis capture on SDK 5 now [limits metadata dropping to owned
 discard outputs](validation/analysis-capture-metadata-20261228.md).
 Explicit consumers retain source metadata, and registered products keep

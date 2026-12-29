@@ -133,7 +133,6 @@ function prepare_mode!(
         combined = substitute(combined, bindings)
         if field == "core"
             queue_inputs = queue_templates!(combined; metadata_defaults = false)
-            telemetry_queues!(combined; metadata_defaults = false)
             validate_telemetry_groups(combined)
         end
         ScienceExport.write_spa_config(fullpath, combined)
