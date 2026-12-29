@@ -420,14 +420,33 @@ function analysis_input_owner(graph)
     return FilterGraphs.prepare_synchronized_inputs(graph; match = :acquisition)
 end
 
+function analysis_output_metadata(config, outputs)
+    discarded = analysis_discard_outputs(config, keys(outputs))
+    isempty(discarded) && return outputs
+
+    # SDK 5 discard sinks negotiate only Header. The local capture observer
+    # reads admitted graph metadata independently of the transport buffers.
+    # Retain every declared requirement so incompatible profiles still fail.
+    names = Symbol.(discarded)
+    settings = map(names) do name
+        (; outputs[name]..., propagation = :drop)
+    end
+    return merge(outputs, NamedTuple{names}(settings))
+end
+
 function prepare_analysis_node(config, remote, graph, boundary_layout, capture)
     input_owner = analysis_input_owner(graph)
+    (; input_metadata, output_metadata) = Owner.metadata_profiles(graph)
+    if capture !== nothing
+        output_metadata = analysis_output_metadata(config, output_metadata)
+    end
     observer_options = capture === nothing ? NamedTuple() : (; frame_observer = capture)
     return FilterGraphPipeWire.PipeWireNode(
         input_owner;
         name = config.name,
         remote,
-        Owner.metadata_profiles(graph)...,
+        input_metadata,
+        output_metadata,
         rate = config.rate,
         boundary_layout,
         connect = false,

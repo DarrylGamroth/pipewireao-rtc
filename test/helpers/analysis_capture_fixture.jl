@@ -70,6 +70,86 @@ function start_analysis_capture(path, remote, state, log)
     )
 end
 
+const DOMAIN = AcquisitionDomain(ntuple(UInt8, 16))
+const PERIOD_NS = UInt64(1_000_000)
+
+function capture_output_formats(directory)
+    graph = FilterGraphPipeWire.prepare_service_graph(joinpath(directory, "graph.conf"))
+    try
+        return FilterGraphs.output_formats(graph)
+    finally
+        FilterGraphPipeWire.close_execution(graph)
+    end
+end
+
+function submit_capture_frame!(source, frame, sequence; flags = UInt32(0))
+    stamp = sequence * PERIOD_NS
+    header = BufferHeader(flags, UInt32(0), Int64(stamp), Int64(0), sequence)
+    return submit_array!(
+        source, frame, header;
+        identity = AcquisitionIdentity(DOMAIN, UInt64(1), sequence),
+        exposure_duration_ns = PERIOD_NS,
+        reference_timestamp = ReferenceTimestamp(stamp; duration_nanoseconds = PERIOD_NS),
+    )
+end
+
+wire_type(::Type{Float32}) = NdArray.F32_LE
+wire_type(::Type{UInt64}) = NdArray.U64_LE
+wire_type(::Type{Bool}) = NdArray.BOOL8
+
+function connect_analysis_sink!(sinks, core, port, descriptor, seen)
+    format = NdArrayFormat(
+        wire_type(descriptor.element_type), descriptor.shape;
+        layout = NdArray.ROW_MAJOR, rate = SPA.Fraction(1000, 1),
+    )
+    buffer = StreamBuffer()
+    name = "analysis-explicit-$port"
+    sink = Stream(
+        core, name;
+        properties = Dict("node.name" => name, "node.reliable" => "true"),
+        on_process = stream -> begin
+            dequeue_buffer!(buffer, stream) || return nothing
+            try
+                if seen !== nothing
+                    header = buffer_header(buffer)
+                    identity = acquisition_identity(metadata_records(buffer))
+                    exposure = exposure_timing(buffer)
+                    timestamp = reference_timestamp(buffer)
+                    if header !== nothing && identity !== nothing &&
+                        exposure !== nothing && timestamp !== nothing
+                        sequence = header.sequence
+                        expected = AcquisitionIdentity(DOMAIN, UInt64(1), sequence)
+                        seen[] |= identity == expected && exposure.has_duration &&
+                            exposure.duration_nanoseconds == PERIOD_NS &&
+                            timestamp.timestamp_nanoseconds == sequence * PERIOD_NS &&
+                            timestamp.duration_nanoseconds == PERIOD_NS
+                    end
+                end
+            finally
+                queue_buffer!(buffer, stream)
+            end
+            return nothing
+        end,
+    )
+    push!(sinks, sink)
+    connect!(
+        sink, :input;
+        flags = STREAM_MAP_BUFFERS | STREAM_DONT_RECONNECT | STREAM_NO_CONVERT,
+        params = (
+            ndarray_format(format; schema = descriptor.schema),
+            Pod(buffers_param(size = payload_size(format), buffers = 2)),
+            Pod(header_metadata_param()),
+            (
+                Pod(metadata_param(MetadataRequirement(kind))) for kind in (
+                    SPA.META_ACQUISITION_IDENTITY,
+                    SPA.META_EXPOSURE_TIMING,
+                    SPA.META_REFERENCE_TIMESTAMP,
+                )
+            )...,
+        ),
+    )
+end
+
 function check_missing_discard_factory()
     with_control_private_core(;
         modules = "{ name = libpipewire-module-spa-node-factory }"

@@ -46,13 +46,14 @@ function acquire(
     remote,
     directory,
     name;
-    explicit_mean = false,
+    consumer = :none,
     reject = false,
 )
     stage = joinpath(directory, name)
     mkpath(stage)
-    output_links = if explicit_mean
-        (Dict("output" => name * ":mean", "input" => "analysis-explicit-mean:in"),)
+    output_links = if consumer !== :none
+        port = consumer === :stream ? "input_1" : "in"
+        (Dict("output" => name * ":mean", "input" => "analysis-explicit-mean:$port"),)
     else
         ()
     end
@@ -63,8 +64,15 @@ function acquire(
     log = open(log_path, "w+")
     child = nothing
     explicit = nothing
+    sinks = Stream[]
+    seen = Threads.Atomic{Bool}(false)
     try
-        if explicit_mean
+        if consumer === :stream
+            descriptor = capture_output_formats(stage).mean
+            with_thread_loop_lock(loop) do _
+                connect_analysis_sink!(sinks, core, :mean, descriptor, seen)
+            end
+        elseif consumer === :discard
             explicit = with_thread_loop_lock(loop) do _
                 create_object(
                     core,
@@ -92,7 +100,9 @@ function acquire(
         end
         roundtrip(registry)
         consumers = nodes(registry, name * ".discard."; prefix = true)
-        @test length(consumers) == (explicit_mean ? 5 : 6)
+        @test length(consumers) == (consumer === :none ? 6 : 5)
+        links = find_globals(registry; interface = PipeWireAO.LINK_INTERFACE)
+        @test length(links) == 7
         @test node_properties(
             loop, registry, only(nodes(registry, "analysis-test-source"))
         )["node.loop.name"] == "telemetry-loop"
@@ -106,14 +116,12 @@ function acquire(
         # Constant input makes the accepted-frame mean known even if ordinary
         # native scheduling drops input exposures. Deliberately invalid Header
         # metadata exercises rejection and automatic exit without registration.
+        frame = fill(7.0f0, 4)
         sequence = UInt64(0)
         while !isfile(receipt_path) && !Base.process_exited(child) && sequence < 80
             sequence += 1
             flags = reject ? SPA.META_HEADER_FLAG_DISCONT : UInt32(0)
-            header = BufferHeader(
-                flags, UInt32(0), Int64(sequence * 1_000_000), Int64(0), sequence
-            )
-            token = submit_array!(source, fill(7.0f0, 4), header)
+            token = submit_capture_frame!(source, frame, sequence; flags)
             try
                 wait_array_source!(source, token; timeout_ns = 2_000_000_000)
             catch
@@ -130,14 +138,16 @@ function acquire(
         end
         wait_proof(() -> Base.process_exited(child), 30, "finite analysis completion")
         wait(child)
-        @test success(child)
+        @test success(child) == (consumer !== :discard)
         @test isfile(receipt_path)
         receipt = C.read_json(receipt_path)
-        @test receipt["state"] == (reject ? "rejected" : "registered")
+        expected = consumer === :discard ? "incomplete" : reject ? "rejected" : "registered"
+        @test receipt["state"] == expected
         roundtrip(registry)
         @test isempty(nodes(registry, name * ".discard."; prefix = true))
         @test isempty(nodes(registry, name))
-        if explicit_mean
+        @test isempty(find_globals(registry; interface = PipeWireAO.LINK_INTERFACE))
+        if consumer !== :none
             @test length(nodes(registry, "analysis-explicit-mean")) == 1
             @test get(
                 node_properties(
@@ -147,11 +157,22 @@ function acquire(
                 nothing,
             ) != "telemetry-loop"
         end
-        if reject
+        if consumer === :discard
+            # An independently declared sink must still accept the source records.
+            @test occursin(
+                "output cannot preserve required source metadata", read(log_path, String)
+            )
+            @test !haskey(receipt, "artifacts")
+        elseif reject
             @test receipt["reason"] == "invalid_metadata"
             @test !haskey(receipt, "artifacts")
         else
+            if consumer === :stream
+                @test seen[]
+            end
             mean = receipt["artifacts"]["mean"]
+            @test mean["manifest"]["metadata"]["acquisition_identity_available"]
+            @test mean["manifest"]["metadata"]["acquisition_generation"] == 1
             @test mean["manifest"]["metadata"]["sample_count"] == 8
             @test mean["manifest"]["preparation"]["BUNIT"] == "adu"
             store = CS.Store(joinpath(state, "pipewireao/configuration"))
@@ -167,7 +188,10 @@ function acquire(
         rethrow()
     finally
         child === nothing || stop_proof_child!(child, "finite analysis child")
-        explicit === nothing || with_thread_loop_lock(_ -> close(explicit), loop)
+        with_thread_loop_lock(loop) do _
+            foreach(close, sinks)
+            explicit === nothing || close(explicit)
+        end
         close(log)
     end
 end
@@ -203,10 +227,11 @@ end
                 layout = NdArray.ROW_MAJOR,
                 rate = SPA.Fraction(1000, 1),
             )
-            for (name, explicit_mean, reject) in (
-                ("capture-unused", false, false),
-                ("capture-explicit", true, false),
-                ("capture-rejected", false, true),
+            for (name, consumer, reject) in (
+                ("capture-unused", :none, false),
+                ("capture-explicit", :stream, false),
+                ("capture-rejected", :none, true),
+                ("capture-incompatible", :discard, false),
             )
                 source = NdArraySource(
                     core,
@@ -226,7 +251,7 @@ end
                         remote,
                         directory,
                         name;
-                        explicit_mean,
+                        consumer,
                         reject,
                     )
                 finally

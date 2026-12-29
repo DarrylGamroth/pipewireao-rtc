@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-28. The active scope is the non-actuating development RTC.
+Updated 2026-12-29. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -9,6 +9,11 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 [Operating requirements](operations.md#requirements) · [Task index](README.md)
 
 ## Current work
+
+Finite analysis capture on SDK 5 now [limits metadata dropping to owned
+discard outputs](validation/analysis-capture-metadata-20261228.md).
+Explicit consumers retain source metadata, and registered products keep
+their acquisition provenance.
 
 RTC now uses the PipeWireAO.jl Link helper when available. The
 [private-core checks](validation/selected-links-20261228.md) cover endpoint

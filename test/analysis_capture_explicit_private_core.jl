@@ -6,58 +6,6 @@ include("helpers/analysis_capture_fixture.jl")
 
 const Common = PipeWireAORTC.Common
 const Store = PipeWireAORTC.ConfigurationStore
-const DOMAIN = AcquisitionDomain(ntuple(UInt8, 16))
-const PERIOD_NS = UInt64(1_000_000)
-
-wire_type(::Type{Float32}) = NdArray.F32_LE
-wire_type(::Type{UInt64}) = NdArray.U64_LE
-wire_type(::Type{Bool}) = NdArray.BOOL8
-
-function connect_analysis_sink!(sinks, core, port, descriptor, seen)
-    format = NdArrayFormat(
-        wire_type(descriptor.element_type), descriptor.shape;
-        layout = NdArray.ROW_MAJOR, rate = SPA.Fraction(1000, 1),
-    )
-    buffer = StreamBuffer()
-    name = "analysis-explicit-$port"
-    sink = Stream(
-        core, name;
-        properties = Dict("node.name" => name, "node.reliable" => "true"),
-        on_process = stream -> begin
-            dequeue_buffer!(buffer, stream) || return nothing
-            try
-                if seen !== nothing
-                    header = buffer_header(buffer)
-                    identity = acquisition_identity(metadata_records(buffer))
-                    timestamp = reference_timestamp(buffer)
-                    if header !== nothing && identity !== nothing && timestamp !== nothing
-                        sequence = header.sequence
-                        seen[] |= identity == AcquisitionIdentity(DOMAIN, UInt64(1), sequence) &&
-                            timestamp.timestamp_nanoseconds == sequence * PERIOD_NS &&
-                            timestamp.duration_nanoseconds == PERIOD_NS
-                    end
-                end
-            finally
-                queue_buffer!(buffer, stream)
-            end
-            return nothing
-        end,
-    )
-    push!(sinks, sink)
-    connect!(
-        sink, :input;
-        flags = STREAM_MAP_BUFFERS | STREAM_DONT_RECONNECT | STREAM_NO_CONVERT,
-        params = (
-            ndarray_format(format; schema = descriptor.schema),
-            Pod(buffers_param(size = payload_size(format), buffers = 2)),
-            Pod(header_metadata_param()),
-            (
-                Pod(metadata_param(MetadataRequirement(kind))) for
-                kind in (SPA.META_ACQUISITION_IDENTITY, SPA.META_EXPOSURE_TIMING, SPA.META_REFERENCE_TIMESTAMP)
-            )...,
-        ),
-    )
-end
 
 @testset "Finite native analysis registers FITS products with explicitly linked outputs" begin
     with_control_private_core(; telemetry_loop = true) do remote, directory, _
@@ -67,12 +15,7 @@ end
             for port in OUTPUTS
         ]
         path = analysis_capture_configuration(directory, name; output_links)
-        graph = FilterGraphPipeWire.prepare_service_graph(joinpath(directory, "graph.conf"))
-        formats = try
-            FilterGraphs.output_formats(graph)
-        finally
-            FilterGraphPipeWire.close_execution(graph)
-        end
+        formats = capture_output_formats(directory)
 
         log_path = joinpath(directory, "analysis.log")
         receipt_path = joinpath(ENV["PIPEWIREAO_RUNTIME_DIR"], "$name-capture.json")
@@ -116,15 +59,8 @@ end
 
                 for sequence in UInt64(1):UInt64(80)
                     (isfile(receipt_path) || process_exited(child)) && break
-                    stamp = sequence * PERIOD_NS
-                    header = BufferHeader(UInt32(0), UInt32(0), Int64(stamp), Int64(0), sequence)
                     try
-                        token = submit_array!(
-                            source, frame, header;
-                            identity = AcquisitionIdentity(DOMAIN, UInt64(1), sequence),
-                            exposure_duration_ns = PERIOD_NS,
-                            reference_timestamp = ReferenceTimestamp(stamp; duration_nanoseconds = PERIOD_NS),
-                        )
+                        token = submit_capture_frame!(source, frame, sequence)
                         wait_array_source!(source, token; timeout_ns = 2_000_000_000)
                     catch
                         # A submit racing the completed capture can lose its Link.
