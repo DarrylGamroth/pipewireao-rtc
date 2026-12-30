@@ -41,3 +41,135 @@ manager, liveness, cgroup and subprocess observations. In a disposable copy,
 changing the remaining-time check in SystemdOwners.checked from positive to
 nonnegative produced six failures in the signed budget tests. The normal
 implementation passed all 39 assertions in that group.
+
+## Configuration and observation
+
+- **#116** The optional analysis suite passed 143 assertions. Required outputs
+  `science:out`, `science:out:0` and `science:out 0` keep their session
+  interpretation with analysis enabled or disabled. Analysis-owned endpoints
+  still use their own rules.
+- **#117** The MediaSession object suite passed 274 assertions. The first
+  Active callback uses monotonic receipt time, with strict expiry at equality.
+  Tests cover both sides by 1 ns, delayed dispatch, stale identity and retirement.
+  The live managed and telemetry selectors exercise replacement, reattachment,
+  required loss and command delivery. They do not measure scheduling latency.
+- **#118** Calibration endpoint tests passed 263 assertions. A cached source
+  advanced silently after an early one-shot wake. Rearming lets the next wake
+  observe expiry without transport traffic. The normal monotonic clock also
+  timed out. A frozen source cannot establish expiry. Poll checks repeatedly.
+  The capture extension uses its own wait and notification protocol and was
+  left unchanged. Private-core capture passed 18 assertions.
+- **#119** Control and calibration client checks passed 81 and 99 assertions.
+  Session client coverage includes 17 canonical UUID assertions. The locator
+  and configuration accept a canonical nil UUID and live identity rejects it.
+  Newline, extra byte, case and embedded NUL fail at ingress. This preserves
+  [the discovery contract and #105 evidence](../SESSION_DISCOVERY.md)
+  for canonical names, file selection and fresh Status. At GUI revision `bdd1f4b`,
+  `native_rtc/session/discovery.rs` checks length and lowercase layout.
+  `transport.rs` additionally rejects nil. These match Julia by inspection.
+  No Rust changes or new Rust execution are claimed.
+- **#120** Session client, runtime and private-core tests passed 61, 155
+  and 108 assertions. Stop, Reset and Start check typed completions against
+  the selected incarnation and use one deadline. The CLI renders each
+  verified reply. A Ready session must still be Ready when selected for
+  Start, and ensure_running! requires a fresh Running observation.
+- **#121** Fresh Julia processes passed definition (213), geometry (154)
+  and export (283). Definition owns the common pupil checks. Mirror
+  description and publication/simulation comparisons still need the selected
+  deployment and retain their existing lookups.
+- **#124** Session stop passed 99 assertions, including 16 site launcher
+  assertions. The generated actions differ only on cooperative success.
+  Fallback retains the captured project when cleanup fails. Existing
+  installed scripts are unchanged.
+
+## Local reproduction
+
+Use the commands in [CI](../../.github/workflows/ci.yml) with
+`TMPDIR=/var/tmp` and `OPENBLAS_NUM_THREADS=1`. For focused checks run
+`julia --startup-file=no --project=test test/test_NAME.jl` replacing NAME
+with analysis, calibration_endpoint, control_client, calibration_action_client,
+session_client, session_configuration, session_runtime, session_stop,
+systemd_owners, instrument_definition, instrument_geometry or instrument_export.
+Use `test/media_session_objects.jl` for viewer checks.
+
+## Owner coverage (#123)
+
+On the original checkout, run the two [issue commands](https://github.com/DarrylGamroth/pipewireao-rtc/issues/123)
+with `--code-coverage=@`. Count distinct (relative path, line number)
+pairs with a positive counter under src and ext for each Julia PID,
+before adding any managed Link selectors.
+
+| Mode | Groups | Assertions | Lines hit | Unique to second mode |
+| --- | ---: | ---: | ---: | ---: |
+| Test project, source loading, 3 default threads | 11 | 181 | 440 | |
+| Package project, compiled modules, 2 default threads | 11 | 181 | 358 | 0 |
+
+Both import Test, PipeWireAORTC, Hsm, Agent and Clocks. Both select
+the test's own OwnerRuntime preparation/finish methods and MonitorTransport
+poll and endpoint methods. Mailbox contention uses cooperative tasks on
+thread 1. The source run covers cleanup, cancellation, exclusion and signed
+budgets in suite order. The standalone run can expose failures loading the
+package with compiled modules, but bootstrap (92) and acquisition (85)
+already load that environment with two threads and exercise real transports.
+The package-image test (31), offline workloads (3), allocations and
+private-core selectors remain independent. No elapsed-time saving is inferred.
+
+## Integrated checks and limits
+
+With an empty user depot and fresh project manifests, add General and
+PackageRegistry as in CI and instantiate the root workspace, test/graph
+and test/science. All three loaded PipeWireAO_jll 5.0.2+0 and the artifact's
+`bin/pipewire-ao --version` reported compiled and linked 5.0.2.
+Independent core identity (13), graph owner (124) and physical offset inputs
+(32) passed in that depot.
+The main matrix reused installed packages. Other local differences from
+hosted CI include the existing user manager and running selectors in
+separate processes with concurrent jobs.
+
+| Check | Passed assertions |
+| --- | ---: |
+| Registered cold install and relocation | 316 |
+| Installed attachment, restart, site promotion and rollback, Quit | 216 |
+| Graph owner | 124 |
+| CPU science cold and private core | 1,542 and 582 |
+| Retained owner | 26 |
+| Retained graph restart, withdrawal and reattachment | 40 |
+| Physical offset inputs and observations | 32 and 147 |
+| Systemd bus and stop | 60 and 5 |
+| Native management endpoint and systemd | 217 and 11 |
+
+- The instrumented managed selector expired during the first live parameter
+  transfer on two runs and twice at `-O0`. The documented invocation without
+  instrumentation passed twice consecutively, 633 each. Use it in CI to
+  preserve the production five-second effect budget. This comparison does
+  not isolate compilation from scheduling. Telemetry passed 750 under coverage.
+- Systemd rejected the bus fixture's CPU 0 with exit 215/CPUAFFINITY.
+  A temporary copy using CPU 8 passed. This host permits 8–15 and 24–31
+  for housekeeping. No persistent affinity or user-manager changes were
+  made. The disposable app's bin directory was outside PATH and
+  ThreadPinningCore logged -22 during precompilation. The installed CLI ran.
+- Meson passed its native test with matching Debian json-c development
+  headers extracted locally. The unchanged management IPC test intermittently
+  timed out querying a disconnected request's receipt and separately lost
+  a child between checking and reading /proc. Both passed on repeat.
+  Receipt lookup shares the operation try-lock, so a race with submission
+  is plausible but unconfirmed. Neither issue is resolved by this series.
+- The configuration store test deliberately removes a loose Git object.
+  The resulting cat-file diagnostic is expected.
+
+The uninterrupted core run passed 20,552 assertions across 705 test
+summaries, including Aqua. It supersedes an interrupted diagnostic run.
+On the integrated branch the core PID executed 17,895 distinct source
+lines, including all 358 from the separate two-thread mock process.
+That process was excluded from the combined reports. The coverage
+checker tests passed 7 assertions. Merging the Julia, installed-application
+and native management reports with `.github/check_coverage.jl` gave
+
+| Included selectors | Covered / executable | Percent |
+| --- | ---: | ---: |
+| Without either new managed selector | 25,276 / 27,961 | 90.397% |
+| With instrumented telemetry as in CI | 25,295 / 27,961 | 90.465% |
+
+Both exceed the unchanged strict 90% threshold. The live parameter
+transfer is a separate functional check in both comparisons. These are
+local results. Hosted Actions has not run on this branch.

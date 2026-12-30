@@ -60,7 +60,8 @@ jobs:
           done
       - name: Test owner bootstrap and acquisition lifecycle
         run: |
-          for selector in owner_bootstrap acquisition_lifecycle_client test_owner_entrypoints; do
+          # test/runtests.jl covers mock entrypoints. Keep both live two-thread tests.
+          for selector in owner_bootstrap acquisition_lifecycle_client; do
             julia --startup-file=no --code-coverage=@ --threads=2,0 --project=. "test/$selector.jl"
           done
       - name: Test calibration responses and native session disconnect
