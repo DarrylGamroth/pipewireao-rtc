@@ -295,7 +295,9 @@ end
 """Wait until the callback returns a result using signed nanosecond decision samples.
 
 Float64 deadlines are the existing seconds compatibility boundary. The caller
-owns cached-clock updates. One source sample starts each wait iteration; Timer
+owns cached-clock updates. A silent update is observed on the next wake.
+An early timer wake rearms the remaining interval. A frozen clock cannot
+establish expiry. One source sample starts each wait iteration; Timer
 alone receives seconds. Native effect admission performs its own fresh checks.
 """
 function await(
@@ -308,22 +310,25 @@ function await(
     deadline = Client._deadline_ns(deadline)
     at = Clocks.time_nanos(clock)::Int64
     previous = at
-    timer = Timer(
-        _ -> wake!(condition, guard), Client.remaining_ns(deadline, at) / 1e9
-    )
+    timer = nothing
     try
         while true
             at >= previous ||
                 throw(Client.UnknownOutcome("calibration owner clock regressed"))
             previous = at
             Client.deadline_check(deadline, Client.NO_CHECK, at)
+            if timer === nothing || !isopen(timer)
+                timer = Timer(
+                    _ -> wake!(condition, guard), Client.remaining_ns(deadline, at) / 1e9
+                )
+            end
             value = f()
             value === nothing || value === false || return value
             wait(condition)
             at = Clocks.time_nanos(clock)::Int64
         end
     finally
-        close(timer)
+        timer === nothing || close(timer)
     end
 end
 
