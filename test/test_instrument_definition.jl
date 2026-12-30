@@ -81,6 +81,31 @@ function operational_instrument()
     return document
 end
 
+@testset "Published and configured pupil registration agree" begin
+    config = PipeWireAORTC.InstrumentConfiguration
+    document = operational_instrument()
+    mirror = document["deformable_mirrors"]["dm"]
+    mirror["layout"]["grid_shape"] = [3, 3]
+    layout = config._instrument_seal(mirror["layout"])
+    for pitch in (0.25, 0.0, true, 1.0e-100, 1.0e100)
+        values = Dict{String,Any}(
+            "actuator_pitch_pupil_radius" => pitch, "rotation_deg" => 15.0,
+            "flip_y" => true, "offset_actuators" => [0.25, -0.1],
+        )
+        mirror["pupil_registration"] = values
+        registration = config._instrument_seal(values)
+        if pitch === 0.25
+            before = JSON.json(document)
+            @test Instrument.validate(document) === document
+            @test JSON.json(document) == before
+            @test config._require_pupil_geometry((; layout), registration) === nothing
+        else
+            @test_throws ArgumentError Instrument.validate(document)
+            @test_throws ArgumentError config._require_pupil_geometry((; layout), registration)
+        end
+    end
+end
+
 @testset "registered optical pupil is distinct from the source grid" begin
     document = operational_instrument()
     mirror = document["deformable_mirrors"]["dm"]

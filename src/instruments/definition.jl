@@ -7,6 +7,8 @@ import ..DeploymentConfiguration
 
 public verify_declaration, mirror_properties
 
+include("pupil_registration.jl")
+
 const PROPERTY = "pipewireao.rtc.session.instrument"
 const HASH_PROPERTY = PROPERTY * ".sha256"
 const MAX_BYTES = 1024 * 1024
@@ -125,13 +127,8 @@ function validate(document)
                 ),
                 "published pupil registration",
             )
-            declaration = getproperty(parentmodule(@__MODULE__), :InstrumentConfiguration)
-            registration = declaration._pupil_registration(
-                declaration._instrument_seal(mirror["pupil_registration"])
-            )
-            declaration._require_pupil_geometry(
-                (; layout = declaration._instrument_seal(layout)), registration
-            )
+            registration = _instrument_seal(mirror["pupil_registration"])
+            _require_pupil_geometry((; layout = _instrument_seal(layout)), registration)
         end
         if haskey(mirror, "pupil")
             haskey(mirror, "pupil_coordinates") || throw(
