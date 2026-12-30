@@ -74,7 +74,8 @@ jobs:
         env:
           TMPDIR: /var/tmp
         run: |
-          julia --startup-file=no --code-coverage=@ --project=. test/integration/managed_links.jl
+          # Instrumentation can exhaust the first live transfer’s five-second budget.
+          julia --startup-file=no --project=. test/integration/managed_links.jl
           julia --startup-file=no --code-coverage=@ --project=. test/integration/managed_links.jl --telemetry
       - name: Start the systemd user manager
         run: bash .github/ci_user_manager.sh
