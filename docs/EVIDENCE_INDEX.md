@@ -2,6 +2,7 @@
 
 | Engineering question | Verification record |
 | --- | --- |
+| How does RTC verify the managed SDK and recovery changes? | [RTC structure review](validation/rtc-review-20261229.md) |
 | Which session records can Julia and Rust select? | [Discovery and fresh Status on SDK 5.0.1](SESSION_DISCOVERY.md#discovery-verification-on-29-december-2026) |
 | Can a displaced Stop expire without faulting a new Quit? | [Deadline boundaries, controller loss and cleanup](validation/stop-quit-20261229.md) |
 | Which telemetry policy reaches observers and which losses fault a session? | [Queue export and live observation faults](validation/telemetry-20261229.md) |

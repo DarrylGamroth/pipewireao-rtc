@@ -24,6 +24,26 @@ using PipeWireAORTC: SessionConfiguration
     end
 end
 
+@testset "RTC-owned managed SDK selection" begin
+    launch = PipeWireAORTC.SessionLaunch
+    sdk = PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir
+    paths = PipeWireAORTC.DeploymentConfiguration.installed_paths(sdk)
+    env = Dict("LD_LIBRARY_PATH" => paths["library"], "PIPEWIREAO_MODULE_DIR" => paths["modules"])
+    @test launch.check_managed_sdk(paths, env) === nothing
+    @test_throws "PIPEWIREAO_PREFIX" launch.check_managed_sdk(
+        paths, merge(env, Dict("PIPEWIREAO_MODULE_DIR" => "/other"))
+    )
+    mktempdir() do root
+        daemon = joinpath(root, "pipewire-ao")
+        selected = merge(paths, Dict("daemon" => daemon))
+        for (compiled, linked) in (("5.0.1", "5.0.2"), ("5.0.2", "5.0.1"), ("6.0.0", "6.0.0"))
+            write(daemon, "#!/bin/sh\necho Compiled with libpipewire $compiled\necho Linked with libpipewire $linked\n")
+            chmod(daemon, 0o700)
+            @test_throws "PIPEWIREAO_PREFIX" launch.check_managed_sdk(selected, env)
+        end
+    end
+end
+
 @testset "graph run control determines whether exclusive access is required" begin
     deployment = PipeWireAORTC.DeploymentConfiguration
     graph = Dict("node.name" => "test.graph")

@@ -365,6 +365,31 @@ function graph_templates(package)
     return isdir(directory) ? filter(name -> endswith(name, ".conf.in"), readdir(directory)) : String[]
 end
 
+# An external prefix can select a different daemon and library from the JLL.
+# Earlier SDKs cannot apply socket policy to the queue's in-process client.
+function check_managed_sdk(paths, env)
+    daemon = paths["daemon"]
+    modules = paths["modules"]
+    access = joinpath(modules, "libpipewire-module-access.so")
+    message = "managed core requires a complete PipeWireAO SDK 5.0.2 or later in series 5 " *
+              "(check PIPEWIREAO_PREFIX, daemon $daemon, module $access)"
+    env["LD_LIBRARY_PATH"] == paths["library"] &&
+        env["PIPEWIREAO_MODULE_DIR"] == modules &&
+        isfile(access) && dirname(realpath(access)) == realpath(modules) ||
+        fail(message)
+    result = C.run_checked([daemon, "--version"]; env, timeout = 5, maximum_output_bytes = 4096)
+    result.returncode == 0 || fail(message)
+    for label in ("Compiled", "Linked")
+        prefix = "$label with libpipewire "
+        lines = filter(line -> startswith(line, prefix), split(result.stdout, '\n'))
+        length(lines) == 1 || fail(message)
+        version = tryparse(VersionNumber, chop(only(lines); head = length(prefix), tail = 0))
+        version !== nothing && v"5.0.2" <= version < v"6" ||
+            fail("$message, found $(only(lines))")
+    end
+    return nothing
+end
+
 # Render socket policy after substitution, including for previously exported
 # core templates. Clients wait for native permissions from MediaSession.
 function managed_core!(config, remote)
@@ -909,6 +934,7 @@ function prepare!(request::Request; activation, render!::Function)
         core = services["core"]
         if external === nothing
             core_env = owner_environment(paths, spec, bindings, runtime, "core")
+            private_manager && check_managed_sdk(paths, core_env)
             S.install_fragment!(
                 core.unit,
                 S.service_unit(
