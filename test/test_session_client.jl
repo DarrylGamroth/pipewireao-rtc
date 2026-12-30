@@ -92,9 +92,10 @@ end
     op = C.operation_id(command)
     reply = completion(R.Running; operation = op)
     @test_throws ArgumentError S.check_step(connection, reply, command, R.Running)
+    details = (state = R.Running,)
     valid = C.Completion(
         E.ReplyHeader(identity, record.incarnation, Int64(11), op, Int32(0)),
-        reply.lifecycle, reply.result, nothing,
+        R.Running, R.RunnerResult{:session_start,typeof(details)}(R.Completed, details), nothing,
     )
     @test S.check_step(connection, valid, command, R.Running) === nothing
     @test_throws ArgumentError S.check_step(connection, valid, command, R.Ready)
