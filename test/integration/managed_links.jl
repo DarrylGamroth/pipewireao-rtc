@@ -604,7 +604,7 @@ function receive!(resources, s, socket, sender, producer, viewer, source, owner,
     @test replacement.identity != view.identity
     @test transfer in ids(s.registry)
     # The old callback must not retire the successor, even after numeric ID reuse.
-    RTC.update!(s, RTC.ViewerChanged(node_id(replacement.sink.stream), old_serial, false))
+    RTC.update!(s, RTC.ViewerChanged(node_id(replacement.sink.stream), old_serial, false, 0))
     complete!(s, producer, consumer, 2, 43)
     @test ids(s.registry) == union(base, [replacement.identity])
     output = submit(3)
