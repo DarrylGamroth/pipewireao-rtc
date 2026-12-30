@@ -134,6 +134,16 @@ function wait_until(predicate; timeout = 10)
         sleep(0.02)
     end
 end
+# A child can be reaped while we open or read its stat file.
+function exited_or_zombie(pid)
+    stat = try
+        read("/proc/$pid/stat", String)
+    catch err
+        err isa SystemError && err.errnum in (Libc.ENOENT, Libc.ESRCH) || rethrow()
+        return true
+    end
+    return occursin(") Z ", stat)
+end
 function stop_service(process)
     process_running(process) && kill(process, Base.SIGTERM)
     wait_until(() -> !process_running(process))
@@ -419,23 +429,24 @@ end
             # Lost acknowledgement still produces a complete receipt, never replay.
             materialization = envelope("get")
             submit(path, materialization; disconnect = true)
-            recovery =
-                () -> submit(
+            # Lookup competes for the same admission lock as get. Wait for the
+            # atomic receipt reservation before making any competing request.
+            id = materialization["id"]
+            reservation = joinpath(directory, "receipts", id * ".json")
+            wait_until() do
+                isfile(reservation) || return false
+                reply = submit(
                     path,
-                    envelope(
-                        "receipt";
-                        domain = MANAGEMENT,
-                        arguments = Dict("id" => materialization["id"]),
-                    ),
+                    envelope("receipt"; domain = MANAGEMENT, arguments = Dict("id" => id)),
                 )
-            receipt = Ref{Any}(nothing)
-            wait_until(
-                () -> begin
-                    receipt[] = recovery()
-                    get(receipt[], "ok", false) &&
-                        receipt[]["result"]["state"] == "complete"
-                end,
-            )
+                get(reply, "error", nothing) == "Busy" && return false
+                @test reply["ok"]
+                receipt = reply["result"]
+                @test receipt["id"] == id
+                @test receipt["state"] == "complete"
+                @test receipt["response"]["ok"]
+                return true
+            end
             @test !submit(path, materialization)["ok"]
             @test count(==("get"), readlines(joinpath(directory, "effects"))) == 1
 
@@ -476,11 +487,7 @@ end
             wait_until(() -> isfile(joinpath(directory, "child")))
             child = parse(Int, strip(read(joinpath(directory, "child"), String)))
             @test fetch(held)["unavailable"]
-            wait_until(
-                () ->
-                    !isfile("/proc/$child/stat") ||
-                    occursin(") Z", read("/proc/$child/stat", String)),
-            )
+            wait_until(() -> exited_or_zombie(child))
             @test submit(path, envelope("list"))["ok"]
             previous = length(readlines(joinpath(directory, "workers")))
             sleep(3.2)
@@ -686,11 +693,7 @@ end
         started = time()
         stop_service(process)
         @test time() - started < 2
-        wait_until(
-            () ->
-                !isfile("/proc/$child/stat") ||
-                occursin(") Z", read("/proc/$child/stat", String)),
-        )
+        wait_until(() -> exited_or_zombie(child))
         # The interrupted connection closes; it cannot supply an acknowledgement.
         try
             fetch(active)
@@ -740,11 +743,7 @@ end
         worker = parse(Int, read(joinpath(directory, "entered"), String))
         kill(process, Base.SIGKILL)
         wait_until(() -> !process_running(process))
-        wait_until(
-            () ->
-                !isfile("/proc/$worker/stat") ||
-                occursin(") Z", read("/proc/$worker/stat", String)),
-        )
+        wait_until(() -> exited_or_zombie(worker))
         try
             fetch(active)
         catch

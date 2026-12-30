@@ -196,3 +196,42 @@ passed 30/30 with no SIGTERM to the fixture. Its preparation process
 exercised 355 lines absent from the failed reports. The local diagnostic
 combination with those reports reached 90.870%. Only a fresh hosted run
 can verify the gate. No production code or coverage rules changed.
+
+## Management IPC follow-up (2026-12-30)
+
+Started from clean `ebcdacf8` in `rtc-management-ipc` on
+`codex/rtc-management-ipc`. The two intermittent failures above were
+reproduced separately. Both concerned ordering in the acceptance test.
+
+- **Disconnected get.** The companion admits one operation at a time,
+  including receipt queries. In a disposable build, delaying get by 15 ms
+  before the operation try-lock and holding a successful receipt lookup
+  for 30 ms after acquiring it reproduced the timeout. The trace showed
+  Busy for the disconnected get before any receipt was reserved. There
+  was no admitted work to recover. The test now observes publication of
+  the atomic reservation before querying over IPC. Only a Busy lookup
+  is retried. The original get is never retried for recovery. The test
+  checks the returned identity, complete state, successful recorded reply,
+  duplicate rejection and exactly one effect.
+- **Process retirement.** The first unmodified run failed opening
+  `/proc/<pid>/stat` after the existence check. All three retirement waits
+  now read once per observation. ENOENT and ESRCH mean the process is gone.
+  A zombie also satisfies retirement. Other errors propagate.
+
+The changes leave native admission, timeouts and durable storage unchanged.
+
+Local verification used Julia 1.13.5 on Linux, three default threads, one
+OpenBLAS thread, TMPDIR=/var/tmp and the CI debug build with coverage.
+Julia 1.10 LTS is outside the project's compatibility range. The matching
+Debian json-c 0.18 development package was extracted locally.
+
+- Meson passed 1/1. With PIPEWIREAO_MANAGEMENT_BINARY set to the unmodified
+  build, six consecutive fresh runs of
+  `julia --startup-file=no --code-coverage=@ --project=. test/management_endpoint.jl`
+  passed 219/219 each. The same invocation for `test/management_systemd.jl`
+  passed 11/11 in three fresh runs.
+- Two runs against the delayed diagnostic build passed 221/221 each.
+  The extra pair of assertions checked the protocol and ID of an additional
+  lookup. A separate local exercise started 100 short-lived children,
+  observed each live, requested termination, waited for retirement and
+  checked again after reaping. All 200 live and exited assertions passed.
