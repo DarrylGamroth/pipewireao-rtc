@@ -4,407 +4,130 @@
 [![codecov](https://codecov.io/gh/DarrylGamroth/pipewireao-rtc/branch/main/graph/badge.svg)](https://codecov.io/gh/DarrylGamroth/pipewireao-rtc)
 [![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
 
-`pipewireao-rtc` is the headless, non-actuating adaptive-optics application. It
-owns admission, lifecycle and declared application links through its Julia
-`MediaSession` module and public PipeWireAO interfaces. Independent WirePlumber
-may provide site-configured device policy separately. The Julia package provides
-configuration, installation and native clients. systemd user
-services own process lifetime and resource policy. PipeWireAO schedules
-NDArray transport. FGN and FilterGraphs execute scientific graphs. AOS/HIL
-supplies simulated instrument sources and sinks. AdaptiveOpticsCalibration
-supplies calibration algorithms. The GUI and command-line tools are clients.
+PipeWireAORTC runs a headless adaptive optics real-time controller (RTC)
+for development with simulated or independently supervised instruments.
+**The current profile is non-actuating.** Physical-device operation and
+safe-state recovery require separate qualification.
 
-## Start here
+The Julia `MediaSession` module admits owners, creates the declared PipeWire
+Links and controls the session lifecycle. systemd user services supervise
+processes. PipeWireAO transports arrays, and FGN or FilterGraphs runs
+the scientific graphs. The GUI and command line are clients of the same
+native controls.
 
-- [Deploy an instrument from its definitions](#deploy-an-instrument-from-its-definitions)
-- [Start and stop the installed RTC](docs/SYSTEMD_SESSION_STARTUP.md)
-- [Find the relevant design, operating contract or test](docs/README.md)
-- [Current work and qualification](docs/roadmap.md#current-work)
+[Task index](docs/README.md) · [Architecture](docs/architecture.md) ·
+[Operating contract](docs/operations.md) · [Roadmap](docs/roadmap.md#current-work)
 
-## Upgrading from 0.9 to 0.10
+## Requirements
 
-Regenerate application exports and update the session and its clients
-together. Recovery Close now checks the expected controller generations.
-Send managed graph writes through MediaSession. Keep historical calibration
-readers with the instrument fixtures. The RTC no longer reads the archived
-extrapolator format.
+- Linux with a systemd user manager and `waitpid` from util-linux for installed sessions.
+- Julia 1.13 and the General and [DarrylGamrothRegistry](https://github.com/DarrylGamroth/PackageRegistry) registries.
+- For this checkout, PipeWireAO.jl 0.10.1 or later in 0.10 and
+  PipeWireAO_jll 5.0.2 or later in SDK 5. Keep the daemon, libraries and
+  modules together. SDK 5.0.2 fixes startup of the managed telemetry queue.
 
-RTC 0.10.5 through 0.10.8 require PipeWireAO 0.10 and PipeWireAO_jll 5.x. Upgrade
-the daemon, clients, plugins and bindings together. Use HIL 0.6.7 or later
-in the 0.6 series for managed simulations. Graph owners require
-FilterGraphAlgorithms 0.14.2, FilterGraphs 0.12.2 and FilterGraphPipeWire
-0.6.2 or later in their respective minor series. See the
-[SDK 5 graph checks](test/graph/README.md) for the pinned environment.
+PipeWireAORTC 0.10.12 raises the minimum SDK and binding versions. When
+upgrading from 0.10.11, update the application environment and check the
+resolved Manifest against [Project.toml](Project.toml) before deployment.
 
-PipeWireAORTC 0.10.10 with AdaptiveOpticsSim 0.7.4 adds
-[Reynolds film damping](docs/HIL_CONFIGURATION.md#reynolds-film-damping)
-for transitional through atmospheric operation. To include finite edge
-resistance with `reynolds_edge`, use PipeWireAORTC 0.10.11 and
-AdaptiveOpticsSim 0.7.5.
-PipeWireAORTC 0.10.9 and AdaptiveOpticsSim 0.7.3 support
-[gas damping for temporal mirrors](docs/HIL_CONFIGURATION.md#molecular-gas-damping).
-PipeWireAORTC 0.10.8 supports calibrated spatial settling modes with
-AdaptiveOpticsSim 0.7.2. PipeWireAORTC 0.10.7 introduced [temporal mirror responses](docs/HIL_CONFIGURATION.md#set-a-mirror-response-before-export)
-in simulation definitions with AdaptiveOpticsSim 0.7.1 on CPU.
+## Install the operator CLI with Pkg Apps
 
-PipeWireAORTC 0.10.6 adds [scalar SRTC properties](docs/CONTROL_ENVELOPE.md#scalar-srtc-properties).
-A binding with a calibration polarity accepts gain magnitudes. MediaSession
-applies the sign when it writes the graph property. Bindings without a
-polarity keep their signed values.
-
-## Development workspace
-
-Open [rtc.code-workspace](rtc.code-workspace) to edit the shared RTC package,
-REVOLT application, scientific graph packages, PipeWireAO, the WirePlumber
-upstream/package integration, GUI and the Classic, Copper and GPI 2.0 plants
-together. The `rtc` folder is the
-checkout containing this workspace file; opening it in a worktree selects that
-worktree explicitly. Each repository retains its own history and dependencies.
-The workspace does not start services or select a Julia deployment environment.
-
-See [simulation and RTC configuration](docs/HIL_CONFIGURATION.md#migrate-an-rtc-application)
-for the boundary between the simulator, controller graphs and session.
-
-## Julia package API
-
-Use `using PipeWireAORTC` in Julia 1.13 or newer. See [Project.toml](Project.toml)
-for package identity and dependency bounds. The application Project and Manifest
-select the RTC package and its dependencies. PipeWireAO supplies the native
-libraries and runtime assets.
-
-| Module | Purpose |
-| --- | --- |
-| `SessionConfiguration` | Generate and write native session configuration |
-| `SessionInstall` | Install a sealed session package |
-| `SessionRuntime` | Start, attach, inspect and stop an installed session |
-| `SessionClient` | Send controls to a selected session |
-| `ConfigurationStore` | Register and retrieve Git artifacts through a SQLite catalog |
-| `ConfigurationStoreCLI` | Headless management interface used by GUI, CLI and scripts |
-| `CalibrationAcquisition` | Sequence calibration acquisition actions |
-| `SessionCLI` | Translate command arguments and reports |
-| `OwnerBootstrapRuntime`, `ParameterSource`, `SourceControl` | Cold admission, parameter publication and source controls |
-| `Artifacts` | Select FITS images and prepare owned arrays and transient wire bytes |
-| `GraphOwner` | Optional FilterGraphPipeWire process with RTC admission and FITS bindings |
-
-## Registered applications
-
-A deployment selects `runtime = { kind = registered project = "." }` in
-`deployment.conf`. Its Project and Manifest resolve registered packages,
-including PipeWireAORTC; the application does not bundle a copy of the RTC
-package or its test workspace. Instrument identity, simulation declarations,
-RTC configuration, graphs and profiles remain authored in the instrument
-repository. The shared build tool prepares those files against the registered
-application environment. The native PipeWireAO prefix is supplied explicitly
-at installation. The installer generates its launcher and exact systemd unit;
-the registered Julia dependency supplies the implementation.
-
-A *sealed application* in the validation reports is a deployment snapshot.
-The export records the instrument configuration, graphs, calibration files
-and runtime inputs. The Julia Manifest pins the package versions and source
-trees. When a Git snapshot is configured, the installer checks the files
-against that exact commit. This lets another installation reproduce the same
-inputs and makes it possible to check exactly what changed between two runs.
-
-A development checkout can run against a separately supervised simulator.
-Restarting the RTC service reuses its installation while the simulator keeps
-publishing. Create a new snapshot to deploy changed inputs or record a
-reproducible instrument test. The previous snapshot remains available for
-comparison or rollback if retained.
-Applications without a Git snapshot still validate files, schemas and
-scientific data on load.
-
-`GraphOwner.main` accepts graph options and `--fits-bindings PATH`. It publishes
-Preparing before loading optional graph packages. Simulation runs in a separate
-AdaptiveOpticsSimPipeWireHIL process using the declared PipeWire ports. See
-[standalone HIL configuration and migration](docs/HIL_CONFIGURATION.md).
-
-### Install the operator CLI with Pkg Apps
-
-With Julia 1.13 and DarrylGamrothRegistry available, install the operator CLI
-from the registry.
+Add any missing registries, then install the registered operator app.
 
 ```sh
+# Run each registry command only if that registry is absent.
+julia --startup-file=no -e 'using Pkg; Pkg.Registry.add("General")'
+julia --startup-file=no -e 'using Pkg; Pkg.Registry.add(Pkg.RegistrySpec(url="https://github.com/DarrylGamroth/PackageRegistry.git"))'
+
 julia --startup-file=no -e 'using Pkg; Pkg.Apps.add("PipeWireAORTC")'
 export PATH="$HOME/.julia/bin:$PATH"
+pipewireao-rtc-session --help
 pipewireao-rtc-session sessions
 ```
 
-If the depot is elsewhere, use its `bin` directory. Use a leading `--` when
-an RTC command contains its own argument separator.
+If you use a custom Julia depot, add its `bin` directory to `PATH`.
+Pkg Apps installs the CLI in its own environment. The service uses the
+Julia project selected at deployment.
 
-```sh
-pipewireao-rtc-session -- control --session SESSION -- status
-```
+## Deploy an instrument from its definitions
 
-Pkg Apps installs the operator command in its own Julia environment. The RTC
-service loads the runtime chosen at deployment. Julia callers can use
-`PipeWireAORTC.SessionCLI.main(["sessions"])`.
+Start with an instrument directory, a portable profile, a host profile
+and an instantiated Julia environment. The [deployment guide](docs/SYSTEMD_SESSION_STARTUP.md#select-a-runtime-and-deploy)
+covers site runtime selection, fixed installations, graph qualification
+and rollback. Use a fresh destination for each installation.
 
-### Deploy an instrument from its definitions
-
-The scientist supplies an instrument directory containing the detector and
-mirror declarations, RTC configuration, named graphs, calibration assets and
-a portable profile. The site provisions a Julia runtime environment with a
-registered Project and Manifest, the matching native PipeWireAO prefix, and a
-host profile with CPU placement and device bindings. Multiple instruments can
-reuse one site environment when their dependencies are compatible.
-
-Use compatible package ranges in each instrument's optional `Project.toml`.
-The site maintains one registered Julia environment containing the packages
-the instruments use. Instantiate it in the depot available to the service
-account. With a CLI and RTC that support `select-runtime`, prepare the selected
-release once and install each instrument into a new destination.
-
-```sh
-pipewireao-rtc-session select-runtime --site-runtime "$site" --environment "$site_environment"
-pipewireao-rtc-session deploy --instrument "$instrument" \
-  --profile "$instrument/profiles/$mode/profile.yaml" --host "$host_profile" \
-  --site-runtime "$site" --pipewire-prefix "$prefix" --destination "$install_dir"
-```
-
-The first command prints the immutable release directory. Keep that path for
-rollback. Run `select-runtime` again to promote an update. For an installed
-profile that declares graph qualification, such as CAL2, include its installation
-in the promotion command. Repeat `--qualify-installation` for each such profile,
-or for a service that uses its own Julia executable, depot or CPU target.
-
-```sh
-pipewireao-rtc-session select-runtime --site-runtime "$site" --environment "$site_environment" \
-  --qualify-installation "$cal2_install_dir"
-```
-
-Qualification exercises the declared graphs against their installed calibration
-before changing the site selection. Admission checks that result on restart.
-The next service start adopts the selected release. A running observation keeps its
-original runtime through Quit. To roll back, pass the earlier printed directory
-to `select-runtime --environment` with the same `--site-runtime`. Releases share
-installed Julia packages and the site's compiled caches. Selection does not
-start instruments or change calibration files.
-
-To keep a fixed installation, use `deploy --environment "$site_environment"`
-in place of `--site-runtime "$site"`. Existing fixed installations opt in by
-deploying once to a new destination. A portable export can also be installed
-with `install --package EXPORT --site-runtime "$site" --pipewire-prefix "$prefix"
---destination NEW_DIR`. That form checks the exported Project's requirements.
-The selected runtime must load the same native library as the installed
-PipeWireAO prefix. Coordinate a native SDK change with the core and providers.
-For a deployment with independently prestarted graph services, include the
-instrument's graphs in its planned restart after promotion.
-[Retained controller restart](docs/SYSTEMD_SESSION_STARTUP.md#keep-controller-graph-services-running-across-an-rtc-restart)
-
-For a batch of fixed installations, load the registered package once in the
-instantiated environment using the service account's Julia executable, depot
-and CPU target. Skip this step when a compatible package image is already
-available. The installer can then reuse that image and still verifies each
-installed cache. See the [CPU measurements](docs/validation/julia-rtc-simplification-20261216.md#installation-and-restart).
-
-```sh
-julia --startup-file=no --threads=1,0 --project="$site_environment" -e 'using PipeWireAORTC'
-```
-
-Link the generated units once for your chosen instance. On every subsequent
-launch, start the installed service. MediaSession verifies its live owners and
-Links and reports Ready with the integrators open.
-
-```sh
-systemctl --user start "pipewireao-session@$instance.service"
-pipewireao-rtc-session sessions
-pipewireao-rtc-session -- control --session "$session_uuid" -- status
-```
-
-The instance name selects the service. Take the session UUID from the discovery
-listing for the native command. An independent simulator can continue publishing
-across RTC restarts. A new hardware interface or algorithm requires a compatible driver or
-graph plugin. Simulator-specific build options remain with the simulator tools.
-[Service activation and independent providers](docs/SYSTEMD_SESSION_STARTUP.md#startup)
-
-[session_cli.jl](session_cli.jl) calls the package's `SessionCLI` module.
-Import `SessionConfiguration`, `SessionLaunch` or `SessionInstall` directly
-from `PipeWireAORTC` for programmatic use.
-Control protocol codecs, clients and endpoints live under `src/control/`.
-Correction sequencing lives under `src/correction/`. Graph hosting lives under
-`src/graphs/`. Cold readers for calibration assets live under `src/simulation/`.
-Use a registered application Project and Manifest or a site release.
-[Prepare a fresh export](docs/JULIA_DEPLOYMENT_USAGE.md#package-and-resources)
-from instrument definitions when updating. Installation generates the launcher,
-activation record and service units together. It rejects packages containing
-an installed launcher.
-
-Use Julia help for callable contracts, including optional science entry points
-before their extensions load. For example, enter
-`?PipeWireAORTC.CalibrationAcquisition.Plan` or
-`?PipeWireAORTC.InstrumentConfiguration.prepare_system` at the REPL. Docstrings
-describe ownership, units and lifecycle effects; the architecture and operating
-contract remain authoritative for system requirements.
-
-### FITS calibration inputs
-
-```julia
-using PipeWireAORTC.Artifacts
-reference = FITSArtifact("artifacts/reference-slopes.fits"; hdu=1, axes=(2, 1))
-prepared = prepare(reference, Float32, (188, 2))
-slopes = prepared.data  # owned logical subaperture × axis array
-```
-
-Multidimensional FITS inputs require explicit axis order, including square
-matrices. Preparation validates bounds, finite values and exact integer/Boolean
-conversion, retaining hashes and FITS units in `prepared.provenance`. It performs
-no calibration or unit conversion and creates no packed artifact files.
-
-Use [FITS parameter preloads](docs/JULIA_DEPLOYMENT_USAGE.md#fits-parameter-preloads)
-to initialize a sparse parameter port before publication. Live writes use the
-native parameter endpoint. A [slow real-time controller](docs/CONTROL_ENVELOPE.md#scalar-srtc-properties)
-can publish arrays to declared ports or update existing scalar properties.
-For a loop gain, bind the polarity from the selected calibration. The
-provider returns a positive magnitude and MediaSession writes the signed
-coefficient. Zero disables new correction input when the binding allows it.
-For a running graph with a declared scalar recipe, read the node's current
-generation, then pass that generation to the recipe. For example, if the
-requested and active generations are both 4,
-
-```sh
-pipewireao-rtc-session -- control --session SESSION -- property-generation science correction
-pipewireao-rtc-session -- control --session SESSION -- srtc-property science correction:gain select 4
-```
+1. Select the runtime and deploy the instrument with the operator CLI.
+2. [Link the generated units and start the instance](docs/SYSTEMD_SESSION_STARTUP.md#start-and-stop-an-installed-rtc).
+3. Verify **Ready** before starting acquisition. An independent simulator
+   can [keep publishing across RTC restarts](docs/HIL_CONFIGURATION.md#attach-an-rtc-to-an-already-publishing-source).
 
 ## Launch an exported session package
 
-Instantiate the one-shot tooling environment:
+For a portable export, supply the export directory, matching SDK prefix
+and a fresh destination.
 
 ```sh
-julia --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate()'
+pipewireao-rtc-session install --package "$export_dir" \
+  --pipewire-prefix "$prefix" --destination "$install_dir"
 ```
 
-A session export includes its scientific configurations, calibration artifacts,
-owner declarations, generated RTC launcher and registered Project/Manifest.
-Instantiate its selected dependencies before launch; RTC and scientific code load
-from those packages. The selected PipeWireAO prefix supplies the native runtime.
-The start helper installs to a fresh stage, starts an exact systemd instance,
-and returns after held admission. The helper exits; the headless RTC remains
-the session authority.
-
-```sh
-julia --startup-file=no --project=. -e '
-    using PipeWireAORTC
-    W = PipeWireAORTC.SessionRuntime
-    println(W.start!(ARGS[1], ARGS[2]))
-' /absolute/exported-package /absolute/fresh-stage
-```
-
-The default PipeWireAO prefix is `/opt/pipewireao`. Select another installed
-prefix with the helper's `prefix` keyword. A Julia-only install can use
-`PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir` as its native prefix.
-The selected native prefix must provide PipeWireAO 5.x.
-It supplies both the queue module and the discard SPA factory.
-Select additional SPA plugins through the application's native configuration.
-
-A site-managed prefix supplies the daemon and its native modules. The Julia environment still resolves its JLL packages.
-To use the site PipeWireAO library in every Julia process as well, configure
-a deployment-depot artifact override to an ABI-compatible SDK with the JLL's
-expected directory layout.
-
-Startup verifies actual process incarnations, native readiness and declared
-placement before acquisition is released. Packages missing the headless RTC or
-required library assets are rejected.
-
-Cold Julia/CUDA compilation can need a longer preparation budget. A sealed
-profile may explicitly set `startup-timeout-ms` (1000–3600000); the default is
-300000. This setting applies to systemd startup, owner admission and initial
-session publication. The caller's absolute deadline must also cover installation
-and startup. Live controls and acquisition retain their existing deadlines.
-Budgets above five minutes require the matching RTC owner policy.
-
-Instrument definitions, calibration selection and deployment profiles live in
-the [instrument repository](../../adaptive-optics-simulations/README.md).
-Select a matching registered RTC release in the application environment
-before regenerating deployment files.
+To install and start a temporary instance from Julia, use
+[`SessionRuntime.start!`](docs/JULIA_DEPLOYMENT_USAGE.md#start-a-fresh-staged-installation).
 
 ## Native session control
 
-List candidate sessions with the Julia client:
+Run `pipewireao-rtc-session sessions` and set `session_uuid` to the intended
+session's UUID. A [discovery record](docs/SESSION_DISCOVERY.md) is a locator.
+Selection verifies the live endpoint and requests fresh Status. The first
+`--` passes the command's own separator through Pkg Apps.
 
 ```sh
+pipewireao-rtc-session -- control --session "$session_uuid" -- status
+```
+
+Choose the operation you need. Start and Stop control acquisition.
+[Opening or closing correction](docs/JULIA_DEPLOYMENT_USAGE.md#open-and-close-correction)
+is a separate operation.
+
+| Intent | Command |
+| --- | --- |
+| Start acquisition from Ready | `pipewireao-rtc-session -- control --session "$session_uuid" -- session-start` |
+| Hold acquisition and return to Ready | `pipewireao-rtc-session -- control --session "$session_uuid" -- session-stop` |
+| Hold, reset and start the simulation | `pipewireao-rtc-session restart --session "$session_uuid"` |
+| Withdraw the session | `pipewireao-rtc-session -- control --session "$session_uuid" -- quit` |
+
+Restart uses one verified connection and one deadline. A failed or unknown
+outcome stops the sequence. Never automatically replay an uncertain command.
+See [shutdown and cleanup](docs/SYSTEMD_SESSION_STARTUP.md#cleanup) for
+systemd stop and recovery.
+
+## Development and testing
+
+From the repository root, load the checkout and list sessions without
+starting a service.
+
+```sh
+julia --startup-file=no --project=. -e 'using Pkg; Pkg.instantiate(; workspace=true)'
 julia --startup-file=no --project=. session_cli.jl sessions
 ```
 
-Explicit selection proves the exact live endpoint and fresh Status. Commands
-use native PipeWire serialization; JSON on stdout is only a local report.
+- [Julia interfaces and examples](docs/JULIA_DEPLOYMENT_USAGE.md#package-interfaces)
+  cover deployment, calibration, FITS inputs and graph controls.
+- [Local checks](AGENTS.md#local-checks) cover the core package.
+  [CPU science](test/science/README.md), [graph owners](test/graph/README.md)
+  and [integration tests](test/integration/README.md) have their own prerequisites.
+- [CI](.github/workflows/ci.yml) runs core and CPU science jobs on pull
+  requests and pushes to `main`. Combined Julia and native management
+  line coverage must exceed 90%. See the [evidence catalog](docs/EVIDENCE_INDEX.md)
+  for the scope of each qualification.
+- [rtc.code-workspace](rtc.code-workspace) opens related repositories
+  together. Each keeps its own history and Julia environment.
 
-```sh
-julia --startup-file=no --project=. session_cli.jl control --session UUID -- status
-julia --startup-file=no --project=. session_cli.jl control --session UUID -- session-start
-julia --startup-file=no --project=. session_cli.jl control --session UUID -- session-stop
-julia --startup-file=no --project=. session_cli.jl control --session UUID -- reset
-julia --startup-file=no --project=. session_cli.jl control --session UUID -- properties GRAPH
-julia --startup-file=no --project=. session_cli.jl control --session UUID -- quit
-```
+## Upgrading from 0.9 to 0.10
 
-Restart the simulation in its existing session with the installed launcher:
-
-```sh
-./bin/pipewireao-rtc-session restart --session UUID
-```
-
-Restart holds the source and controller graphs, resets them to Ready, then
-starts the new run. It sends all three commands over the verified session
-connection. The JSON report includes the native replies and elapsed times
-to the reset Ready state and to Running, in nanoseconds. A failed or unknown
-completion stops the sequence.
-
-Gain updates and sparse ndarray parameter publication use the same endpoint.
-Submission and graph adoption are separate observations. Clients never
-reconnect or repeat a request after an unknown outcome. Normal Quit requests
-headless RTC withdrawal; systemd cleanup reconciles the exact owned cohort.
-Emergency `systemctl --user stop UNIT` is process cleanup, not proof of a
-successful public shutdown.
-
-See [headless artifact registration](docs/JULIA_DEPLOYMENT_USAGE.md#headless-artifact-registration) for catalog and script usage.
-
-## Source layout
-
-| Path | Responsibility |
-| --- | --- |
-| `Project.toml` | Julia package identity, dependencies and compatibility bounds |
-| `src/control/` | Control codecs, clients, endpoints and cold admission |
-| `src/correction/` | Correction-loop control, recovery, supervision and physical offsets |
-| `src/graphs/` | Scientific graph preparation and execution entry point |
-| `src/simulation/` | Cold simulation and pupil-source configuration |
-| `src/diagnostics/` | Phase timing capture |
-| `src/media_session/` | Session lifecycle, admission, declared Links and execution groups |
-| `src/deployment/` | Export, launch and installation tools |
-| `runtime/` | Local management companion in C |
-| `test/` | Package tests and native protocol records under `test/data/` |
-| `assets/deployment/` | Generic systemd, PipeWire and parameter-source resources |
-| `configs/` | Retained development graph/session configurations |
-| `session_cli.jl` | One-shot native session and systemd installation commands |
-
-See the [task index](docs/README.md) for deployment and validation commands.
-The [evidence catalog](docs/EVIDENCE_INDEX.md) records which software,
-instruments and operating conditions each result covers.
-
-## Finite source control
-
-`SourceControl` owns the existing native v1 source run/reset/query mailbox
-and retained snapshots. The implementation was moved from the REVOLT HIL
-resources without changing wire keys, IDs or request/response semantics.
-Instrument owners apply accepted requests between completed exchanges and
-publish under their source loop lock. Scientific stepping and reporting remain
-with each instrument; callbacks stage only bounded scalar requests.
-
-## Continuous integration
-
-Pushes to `main` and pull requests run the Julia package tests, Aqua, native
-management tests, and RTC control tests on private PipeWire cores. On `main`,
-a separate CPU job runs the [science extension tests](test/science/README.md)
-with read-only access to their dependencies. CI combines Julia's execution
-counts from all jobs before CoverageTools accounts for untested functions in
-`src/` and `ext/`. It adds native coverage for `runtime/management.c`, uploads
-the report to Codecov using GitHub OIDC, and requires more than 90% line coverage.
-
-## Fault qualification tests
-
-[RTC fault tests](test/integration/README.md) cover session lifecycle fault paths
-and opt-in installed-session sink/link loss and graph-owner exit. They run in
-isolated sessions and preserve the headless RTC/systemd authority boundary.
-Physical-device safe-state and recovery qualification remain outside the current
-non-actuating profile.
+Regenerate exports and update sessions and clients together. Recovery Close
+checks the expected controller generations. Route managed graph writes through
+MediaSession. Keep legacy extrapolator readers with their instrument fixtures.
+See [simulation migration](docs/HIL_CONFIGURATION.md#migrate-an-rtc-application),
+[mirror response options](docs/HIL_CONFIGURATION.md#set-a-mirror-response-before-export)
+and [scalar SRTC properties](docs/CONTROL_ENVELOPE.md#scalar-srtc-properties).

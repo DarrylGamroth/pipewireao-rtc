@@ -194,8 +194,11 @@ the real cleanup. Repeating the managed graph preparation step with the
 old no-op stop failed the new session-close assertion. Cooperative stop
 passed 30/30 with no SIGTERM to the fixture. Its preparation process
 exercised 355 lines absent from the failed reports. The local diagnostic
-combination with those reports reached 90.870%. Only a fresh hosted run
-can verify the gate. No production code or coverage rules changed.
+combination with those reports reached 90.870%. The [hosted rerun](https://github.com/DarrylGamroth/pipewireao-rtc/actions/runs/52717205487)
+at `ebcdacf8` passed all three jobs with 25,288/27,960 lines (90.443%).
+Three further isolated local repeats passed 30/30 each. The service
+recorded 2,811 source lines on every run, including 235 of the 245 lines
+gained on GitHub. No production code or coverage rules changed.
 
 ## Management IPC follow-up (2026-12-30)
 

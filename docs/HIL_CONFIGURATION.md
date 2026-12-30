@@ -2,8 +2,8 @@
 
 AdaptiveOpticsSimPipeWireHIL runs configured simulations over PipeWire without
 an RTC runtime dependency. AOS owns numerical models, graphs and model time.
-A separate session authority owns admission and links to the selected RTC or
-SPA protocol plugins.
+In an RTC deployment, MediaSession owns admission and the declared Links
+to simulator endpoints.
 
 Schema 1 retains the lockstep frame/command product. Schema 2 supports current
 external-pupil and clocked-optical execution, independent camera exposures,
@@ -14,8 +14,19 @@ for cold export; HIL neither imports nor copies it.
 
 ## Set a mirror response before export
 
-With PipeWireAORTC 0.10.7 and AdaptiveOpticsSim 0.7.1 or later, add a
-`responses` entry to the simulation definition. Its key is the graph
+For managed simulations, use AdaptiveOpticsSimPipeWireHIL 0.6.7 or later
+in the 0.6 series. The following versions introduced each mirror model.
+Choose a compatible pair that includes every feature used by the instrument.
+
+| Mirror feature | PipeWireAORTC | AdaptiveOpticsSim (AOS) |
+| --- | --- | --- |
+| Temporal response | 0.10.7 | 0.7.1 |
+| Calibrated spatial settling modes | 0.10.8 | 0.7.2 |
+| Molecular gas damping | 0.10.9 | 0.7.3 |
+| Reynolds film damping | 0.10.10 | 0.7.4 |
+| Finite edge resistance (`reynolds_edge`) | 0.10.11 | 0.7.5 |
+
+Add a `responses` entry to the simulation definition. Its key is the graph
 input name. The input must feed the `pdm_command` port of a measured,
 coordinate Gaussian or grid Gaussian mirror. The example uses illustrative
 values for a 1 kHz plant and a 4 kHz mirror clock.
@@ -59,7 +70,7 @@ checks whenever the prescription changes. See the
 
 ### Spatial settling modes
 
-With PipeWireAORTC 0.10.8 and AOS 0.7.2, add one or more calibrated mode
+Add one or more calibrated mode
 shapes to a temporal mirror. This example assumes 277 physical commands.
 Replace the illustrative numbers and file with measurements for the
 operating bias, gas, pressure and temperature.
@@ -93,7 +104,7 @@ can use the AOS single-tick node to evaluate intermediate surfaces.
 
 ### Molecular gas damping
 
-Use PipeWireAORTC 0.10.9 and AdaptiveOpticsSim 0.7.3. Omit `gas` and
+Omit `gas` and
 `gas_geometry` for a measured total damping ratio. With gas enabled,
 provide the **vacuum** damping ratio of each resonance to avoid counting
 gas losses twice. This illustrative mirror has one shared resonance.
@@ -140,7 +151,7 @@ before using a revised plant.
 
 ### Reynolds film damping
 
-Use PipeWireAORTC 0.10.10 with AOS 0.7.4 for a thin rectangular gas film
+Use the Reynolds model for a thin rectangular gas film
 vented on all four edges. This example uses room-temperature air at one
 atmosphere and a translating patch. The mechanical parameters are illustrative.
 
@@ -179,7 +190,7 @@ resonance if present. Keep the common `gas` on the response.
 
 For finite flow resistance at open edges, set `model: reynolds_edge`
 and supply the operating pressure, for example `pressure_pa: 300` in
-the same gap. This option requires PipeWireAORTC 0.10.11 and AOS 0.7.5.
+the same gap.
 It pairs a channel viscosity law with a pressure drop beyond each edge.
 Use it when comparing transitional flow (0.1 ≤ Kn ≤ 10) against measurements.
 Keep `reynolds` for an ambient-pressure perimeter. Neither choice models

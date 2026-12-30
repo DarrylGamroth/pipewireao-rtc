@@ -13,9 +13,10 @@ matrix through `reconstruction:reconstructor` for both backends. The platform
 campaign's `--fgn-root` selects the generator, binary and recorded source root
 consistently; its default remains the main FGN checkout.
 
-[Implementation and qualification](../../calculon-algorithms-main-copper/docs/classic-composed-row.md)
-and [results](../../calculon-algorithms-main-copper/docs/classic-composed-row-results.json)
-record the numerical/component tests and live replay. Both 1,029-frame windows
+The original run used `docs/classic-composed-row.md` and
+`docs/classic-composed-row-results.json` in the separate
+`calculon-algorithms-main-copper` worktree for component tests and live replay.
+Both 1,029-frame windows
 at 100 and 250 Hz had exact delivery, zero deadline overruns and DM command
 bytes identical to the saved fused FGN baseline. Terminal-packet → DM medians
 were 65.713 and 66.284 µs. Acceptance coefficients were unchanged.

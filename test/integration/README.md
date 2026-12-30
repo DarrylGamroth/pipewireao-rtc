@@ -336,6 +336,11 @@ use a complete matching installation, including the access module. The launcher
 checks the compiled and linked daemon versions and the module location.
 An older version with a locally patched module is unsupported.
 
+Run the live parameter transfer without coverage instrumentation, as in CI.
+The [instrumented trials](../../docs/validation/rtc-review-20261229.md#integrated-checks-and-limits)
+exceeded the five-second effect deadline. The separate telemetry selector
+still runs with coverage in CI.
+
 ```sh
 TMPDIR=/var/tmp julia --startup-file=no --project=. test/integration/managed_links.jl
 ```

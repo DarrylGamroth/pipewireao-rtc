@@ -4,12 +4,10 @@ The Julia CLI and Rust GUI share a locator format and reject records
 with multiple hard links. [SDK 5.0.1 discovery checks](#discovery-verification-on-29-december-2026)
 cover both clients on a private core.
 
-This contract implements the listing boundary selected for RTC issue #4. A
-deployment supervisor publishes a local locator while it is alive. A locator
-is a hint for finding the supervisor's public operator endpoint; it is not
-health, lifecycle, permission, or proof that the endpoint still has the
-advertised identity. The native control contract remains authoritative after
-selection.
+MediaSession is the deployment supervisor for the public session endpoint.
+The locator tells a client where to request fresh Status. Listing it proves
+neither health nor permission to control the session. The native control
+contract remains authoritative after selection.
 
 ## Ownership and location
 
@@ -45,11 +43,15 @@ control request. Its fields and order are:
 | --- | --- | --- |
 | Schema version | Int | Exactly 1 |
 | Operator label | String | Nonempty UTF-8, no NUL, at most 256 bytes; duplicates allowed |
-| Stable session ID | String | Lowercase canonical UUID; equals the UUID in the filename |
+| Stable session ID | String | Exactly 36 lowercase ASCII bytes in canonical UUID form, matching the filename |
 | Supervisor owner PID | Id | Positive UInt32 bit value |
 | Supervisor incarnation | Long | Positive Int64, new for each supervisor endpoint incarnation |
 | Private PipeWire observation remote | String | Absolute socket path, at most 2,048 bytes |
 | Supervisor endpoint node name | String | Nonempty ASCII `[A-Za-z0-9_.-]`, at most 128 bytes |
+
+A canonical nil UUID can be represented in a locator. The live endpoint
+requires a nonzero UUID. Julia rejects Boolean PID and incarnation values
+before opening a connection.
 
 The complete POD is at most 4 KiB. The filename is derived only from the stable
 session UUID, so labels do not need to be unique. The fixed record identifies a

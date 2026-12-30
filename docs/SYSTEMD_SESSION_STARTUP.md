@@ -7,7 +7,84 @@ For deployments with a dedicated service account, the system manager can
 [reserve whole CPU cores](CPU_ISOLATION.md) before the user manager starts.
 Host profiles can require the RTC to verify the reservation at admission.
 
+## Select a runtime and deploy
+
+Supply an instrument directory containing the detector and
+mirror declarations, RTC configuration, named graphs, calibration assets and
+a portable profile. The site provides a Julia runtime environment with a
+registered Project and Manifest, the matching native PipeWireAO prefix, and a
+host profile with CPU placement and device bindings. Multiple instruments can
+reuse one site environment when their dependencies are compatible.
+
+Use compatible package ranges in each instrument's optional `Project.toml`.
+The site maintains one registered Julia environment containing the packages
+the instruments use. Instantiate it in the depot available to the service
+account. Prepare the selected release once and install each instrument
+into a new destination.
+
+Set `site` to the site runtime directory and `site_environment` to the
+instantiated Julia project. Set `instrument` to the instrument directory,
+`mode` to a profile name and `host_profile` to the host YAML file. Use
+absolute paths for the native SDK prefix (`prefix`) and the new installation
+directory (`install_dir`).
+
+```sh
+pipewireao-rtc-session select-runtime --site-runtime "$site" --environment "$site_environment"
+pipewireao-rtc-session deploy --instrument "$instrument" \
+  --profile "$instrument/profiles/$mode/profile.yaml" --host "$host_profile" \
+  --site-runtime "$site" --pipewire-prefix "$prefix" --destination "$install_dir"
+```
+
+The first command prints the immutable release directory. Keep that path for
+rollback. Run `select-runtime` again to promote an update. For an installed
+profile that declares graph qualification, such as CAL2, include its installation
+in the promotion command. Repeat `--qualify-installation` for each such profile,
+or for a service that uses its own Julia executable, depot or CPU target.
+
+```sh
+pipewireao-rtc-session select-runtime --site-runtime "$site" --environment "$site_environment" \
+  --qualify-installation "$cal2_install_dir"
+```
+
+Qualification exercises the declared graphs against their installed calibration
+before changing the site selection. Admission checks that result on restart.
+The next service start adopts the selected release. A running observation keeps its
+original runtime through Quit. To roll back, pass the earlier printed directory
+to `select-runtime --environment` with the same `--site-runtime`. Releases share
+installed Julia packages and the site's compiled caches. Selection does not
+start instruments or change calibration files.
+
+To keep a fixed installation, use `deploy --environment "$site_environment"`
+in place of `--site-runtime "$site"`. Existing fixed installations opt in by
+deploying once to a new destination. A portable export can also be installed
+with `install --package EXPORT --site-runtime "$site" --pipewire-prefix "$prefix"
+--destination NEW_DIR`. That form checks the exported Project's requirements.
+The selected runtime must load the same native library as the installed
+PipeWireAO prefix. Coordinate a native SDK change with the core and providers.
+For a deployment with independently prestarted graph services, include the
+instrument's graphs in the [planned restart](#keep-controller-graph-services-running-across-an-rtc-restart) after promotion.
+
+For a batch of fixed installations, load the registered package once in the
+instantiated environment using the service account's Julia executable, depot
+and CPU target. Skip this step when a compatible package image is already
+available. The installer can then reuse that image and still verifies each
+installed cache. See the [CPU measurements](validation/julia-rtc-simplification-20261216.md#installation-and-restart).
+
+```sh
+julia --startup-file=no --threads=1,0 --project="$site_environment" -e 'using PipeWireAORTC'
+```
+
+After deployment, set `app` to `install_dir` and [link the generated units](#start-and-stop-an-installed-rtc).
+
 ## Startup
+
+Use the [SDK and Julia versions for this checkout](../README.md#requirements).
+For an RTC-owned managed core, preparation checks the daemon's compiled
+and linked versions and the selected access module before starting the core.
+Keep an external prefix, its modules and the Julia client's libraries on
+the same SDK build. The version check cannot detect individual modules
+replaced in place. Fixed installations keep their pinned runtime. Site
+installations select a release at the start of each invocation.
 
 Use the generated `Type=notify` session unit with `NotifyAccess=main`,
 its activation digest and the cooperative stop hook. Persistent graph
@@ -293,10 +370,23 @@ unit="pipewireao-session@$instance.service"
 )
 ```
 
-After linking the instance, start and stop it through systemd.
+After linking the instance, start the service and inspect its native Status.
+Use the UUID from the listing for the intended session. The systemd instance
+name selects the service. The UUID selects the native endpoint.
 
 ```sh
 systemctl --user start "$unit"
+pipewireao-rtc-session sessions
+# Set session_uuid from the listing before continuing.
+pipewireao-rtc-session -- control --session "$session_uuid" -- status
+```
+
+Use [native commands](../README.md#native-session-control) to run, hold or
+quit the session. To stop the service from systemd, use the following command.
+It requests [cooperative cleanup](#cleanup). A successful service stop alone
+does not establish a correlated native Quit completion.
+
+```sh
 systemctl --user stop "$unit"
 ```
 
@@ -412,6 +502,13 @@ The successful ledger records the RTC's PID as `cleanup_pid`. Direct
 attachment releases that session's Links and native claims. Independent
 sources, cores and retained graph service processes keep their identities.
 systemd retires direct attachment's RTC-scoped parameter and analysis units.
+
+The launch ledger and retained final snapshot each have a 1 MiB serialized
+limit. If diagnostics exceed the available space, look for
+`diagnostics_truncated` and inspect the service journal. If required facts
+alone cannot fit, the write fails and preserves the previous readable record.
+A retained final snapshot is historical evidence. It cannot authorize cleanup
+of a running invocation.
 
 The installed post-exit hook checks both a clean process exit and the
 retirement receipt for the same invocation before skipping the Julia

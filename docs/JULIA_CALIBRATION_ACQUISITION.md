@@ -194,11 +194,11 @@ before lending the graph, and these calibration nodes expose no live sparse
 Parameter Ports. Completion must explicitly release storage and the worker task
 must finish before prepared graph storage can be closed or reused.
 
-This requires PipeWireAO 0.9.1, FilterGraphPipeWire 0.4.1 and a native SDK exporting
-`pw_ndarray_filter_get_loop`. The currently registered artifact lacks that
-accessor; use the [validated source cohort](reviews/20261104-calibration-worker/REVIEW.md)
-until its artifact release. Client-library selection and the test daemon prefix
-must identify the same SDK.
+Use the [graph-owner dependency set](../test/graph/README.md) and the same
+SDK for the Julia client and the private daemon. The registered SDK 5.0.2
+library exports `pw_ndarray_filter_get_loop`. The source build in the
+[earlier worker verification](reviews/20261104-calibration-worker/REVIEW.md)
+predates that artifact.
 
 This CPU simulation endpoint uses normal configured detector noise and ADC,
 actual transported command adoption and correlated raw/WFS streams. It rechecks

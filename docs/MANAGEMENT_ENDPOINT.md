@@ -132,8 +132,15 @@ Explicit receipt lookup uses a fresh envelope ID and nested request
 `{"protocol":"pipewireao.management/1","op":"receipt","arguments":{"id":"original id"}}`.
 It returns the original request identity/domain and `state` (`accepted`, `complete`
 or `unknown`), plus `response` only when recorded. This read never replays work or
-proves live readiness. SO_PEERCRED limits access to the owning user; the browser
-bridge retains its narrower attachment/capability checks and does not expose
+proves live readiness.
+
+Receipt lookup competes for the same admission slot as the original
+request. A disconnected caller may have missed a Busy refusal before
+admission. A missing receipt alone cannot establish what happened.
+Use a fresh query ID for each lookup and never resubmit an uncertain
+mutation to recover its result.
+
+SO_PEERCRED limits access to the owning user. The browser bridge retains its narrower attachment/capability checks and does not expose
 arbitrary receipt lookup to network clients. Record IDs are local recovery
 identifiers, not mutation authorization. Unknown GUI errors include their owner
 request ID for deliberate recovery through owner tooling.

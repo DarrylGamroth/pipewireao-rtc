@@ -4,16 +4,15 @@ This records the earlier installed complete-frame scientific HIL owner under
 RTC-DEV-025/026. The finite default is unchanged. HEART transport is excluded
 from this extension; HEART remains unchanged.
 
-The qualification coordinator below was retired with the earlier session
-coordinator. Its command is historical and is not runnable from a fresh package.
-The new session authority is WirePlumber. Current export/start/control commands
-are in [the Julia guide](JULIA_DEPLOYMENT_USAGE.md). Requalification of sustained
-measurement through that authority remains a separate gate; these recorded
-results do not establish it.
+The original coordinator and qualification command have been retired.
+MediaSession now owns admission, lifecycle and declared Links. Use the
+[operator guide](SYSTEMD_SESSION_STARTUP.md#select-a-runtime-and-deploy)
+for current deployments. Sustained measurement under the current authority
+requires separate qualification.
 
 ## Export options
 
-The current `REVOLTRTC.jl/bin/export_hil.jl` exporter retains these options:
+The historical `REVOLTRTC.jl/bin/export_hil.jl` runs used these options.
 
 | Option | Meaning |
 | --- | --- |
@@ -142,8 +141,8 @@ These are offline analyses: they operate on saved data, outside the live loop.
 They complement live delivery and correction evidence. They do not qualify
 foreign callbacks, pacing, transport delivery or unrecorded plant trajectories.
 
-See the [plan](SUSTAINED_HIL_PLAN.md), [independent review](SUSTAINED_HIL_REVIEW.md)
-and the [sealed evidence ledger](SUSTAINED_HIL_EVIDENCE.json) for completed
+See the [plan](https://github.com/DarrylGamroth/pipewireao-rtc/blob/57337d6d52db7e23d27a55d58e358995f235b3d7/docs/SUSTAINED_HIL_PLAN.md), [independent review](https://github.com/DarrylGamroth/pipewireao-rtc/blob/57337d6d52db7e23d27a55d58e358995f235b3d7/docs/SUSTAINED_HIL_REVIEW.md)
+and the [sealed evidence ledger](https://github.com/DarrylGamroth/pipewireao-rtc/blob/57337d6d52db7e23d27a55d58e358995f235b3d7/docs/SUSTAINED_HIL_EVIDENCE.json) for completed
 continuous, stopped-reset, paced, clipping and released-package observations.
 Midrun control/report processing remains outside the qualified zero-allocation
 guarantee; `lifecycle` mode keeps that failed gate visible.

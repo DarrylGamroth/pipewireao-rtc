@@ -1,6 +1,6 @@
 # PipeWireAO development roadmap
 
-Updated 2026-12-29. The active scope is the non-actuating development RTC.
+Updated 2026-12-30. The active scope is the non-actuating development RTC.
 MediaSession owns lifecycle, exact admission and declared PipeWire Links.
 systemd supervises processes. Graph and source owners keep their native
 execution and publication responsibilities. Independent WirePlumber can
@@ -10,8 +10,16 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
-New RTC deployments require [SDK 5.0.2](validation/rtc-review-20261229.md)
-for managed queue startup. CI runs both managed Link and telemetry selectors.
+PipeWireAORTC 0.10.12 requires PipeWireAO.jl 0.10.1 or later in 0.10 and
+[SDK 5.0.2 or later in SDK 5](validation/rtc-review-20261229.md).
+The [RTC review](https://github.com/DarrylGamroth/pipewireao-rtc/issues/125)
+covered managed Links, telemetry, control identity, launch record recovery
+and test reliability. CI runs both live Link selectors and checks combined
+line coverage above 90%.
+
+The remaining deployment work is [integrated qualification](https://github.com/DarrylGamroth/pipewireao-rtc/issues/9)
+and the [Classic observation queue failure](https://github.com/DarrylGamroth/pipewireao-rtc/issues/13).
+Passing the software fixtures alone does not qualify those deployments.
 
 RTC maintains [session protocol cases](../test/data/native-session-v1/README.md)
 for the Julia and Rust clients. The shared cases distinguish operations a
@@ -116,8 +124,9 @@ The session now publishes [filter graph topology](architecture.md#filter-graph-t
 for clients that expand Julia and FGN nodes in the PipeWire graph.
 
 PipeWireAORTC requires a numeric [acquisition ID](ACQUISITION_LIFECYCLE_CONTROL.md).
-Managed simulations on RTC 0.10.7 require AdaptiveOpticsSimPipeWireHIL
-0.6.7 or later in the 0.6 series. HIL 0.6.1 requires RTC 0.9.
+Managed simulations require AdaptiveOpticsSimPipeWireHIL 0.6.7 or later
+in the 0.6 series. See [simulation configuration](HIL_CONFIGURATION.md)
+for the model versions required by each mirror response.
 Clients select a session by ID, verify its identity and request conditional
 Start. Simulator owners resolve revocations under the loop lock.
 The [API migration record](validation/session-api-20261213.md) lists caller changes
@@ -345,8 +354,8 @@ flowchart LR
    cache, native Ready, a fresh attachment after graceful and abrupt RTC
    exit, and explicit retained-graph stop. Confirm withdrawal of RTC-owned
    Links and scoped companion exit while the independent provider and core
-   keep running. PipeWireAO 4.0.10 ships the capture-loan withdrawal fix and
-   the discard SPA factory. An installed CPU CAL2 session verified LLOWFS and
+   keep running. The historical PipeWireAO 4.0.10 tests covered the capture-loan
+   withdrawal fix and the discard SPA factory. An installed CPU CAL2 session verified LLOWFS and
    SCC publication through native Quit and reattachment with the integrators
    open. [Bundled queue and CAL2 lifecycle evidence](validation/cal2-bundled-queue-20261125/README.md) ·
    [RTC-DEV-021](operations.md#rtc-dev-021--admission-and-coherent-lifecycle) ·

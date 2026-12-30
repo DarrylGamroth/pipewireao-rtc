@@ -100,10 +100,11 @@ effects in the stub dispatcher,
 acquisition/report cursor lag, unsupported calibration Reset, correction
 window/generation change, queued expiry, controller removal, terminal Core
 synchronization and clean resource closure. A warmed idle `has_pending` and
-service fast path each measure zero Julia heap bytes. Run it with:
+service fast path each measured zero Julia heap bytes. Run the maintained
+private-core selector from the repository root.
 
 ```sh
-taskset -c 15 julia --project=. -e 'using PipeWireAORTC; include("test/native_acquisition_lifecycle_client.jl")'
+TMPDIR=/var/tmp julia --startup-file=no --threads=2,0 --project=. test/acquisition_lifecycle_client.jl
 ```
 
 The fixture has no scientific acquisition or installed
