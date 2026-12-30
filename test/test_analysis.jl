@@ -145,6 +145,20 @@ end
         spec["artifacts"]["core.conf"] = nothing
         deployment = joinpath(root, "deployment.conf")
         @test A.validate_deployment(spec, deployment, root) === nothing
+        for address in ("science:out", "science:out:0", "science:out 0")
+            row = Dict("output" => address, "input" => "sink:in", "passive" => true)
+            document = Dict("links" => [row])
+            C.write_json(session, document)
+            links = D.validate_session_links(document)
+            @test only(links).passive
+            @test only(links).output.port == split(address, ':'; limit = 2)[2]
+            @test A.validate_deployment(spec, deployment, root, links) === nothing
+            @test A.validate_deployment(spec, deployment, root) === nothing
+            @test A.validate_deployment(
+                merge(spec, Dict("analysis" => [])), deployment, root
+            ) === nothing
+        end
+        C.write_json(session, Dict("links" => []))
         # Optional calibrated prefixes retain the ordinary sealed FITS authority.
         bindings = joinpath(root, "parameters.conf")
         fits = joinpath(root, "background.fits")
@@ -497,8 +511,6 @@ end
 end
 
 module InvocationCleanupProof
-import Clocks
-import PipeWireAORTC.SessionLaunch: validate_ledger, optional_role
 const events = String[]
 const invocation = "0123456789abcdef0123456789abcdef"
 module S
@@ -513,26 +525,32 @@ quiescent_unit(unit; kwargs...) = true
 remove_fragments!(args...; kwargs...) = push!(events, "remove fragments")
 end
 cleanup_role!(record, role, deadline; kwargs...) = push!(events, role)
-fail(message) = error(message)
-launch_record!(args...) = nothing
 end
 
 @testset "analysis is stopped and removed in the invocation sweep" begin
-    source = read(
-        joinpath(pkgdir(PipeWireAORTC), "src/deployment/session_launch.jl"), String
-    )
-    position = first(findfirst("function cleanup_record!", source))
-    expression, _ = Meta.parse(source, position)
-    Core.eval(InvocationCleanupProof, expression)
     owners = Dict(role => Dict{String,Any}() for role in ("core", "simulator", "julia"))
     owners["analysis-wfs"] = Dict("optional" => true)
     record = Dict{String,Any}(
         "version" => 2, "invocation" => INVOCATION, "owners" => owners, "error" => nothing,
     )
-    @test InvocationCleanupProof.cleanup_record!(
-        "/unused", record, INVOCATION, "simulator"
-    ) === nothing
+    mktempdir() do runtime
+        record["runtime"] = runtime
+        redirect_stderr(devnull) do
+            L.analysis_error!(record, ErrorException("x"^S.LAUNCH_RECORD_BYTES))
+        end
+        recovered = L._read_ledger(runtime)
+        @test recovered["diagnostics_truncated"]
+        @test L.cleanup_record!(
+            runtime, recovered, INVOCATION, "simulator";
+            service_result = "success",
+            manager = InvocationCleanupProof.S,
+            cleanup_role = InvocationCleanupProof.cleanup_role!,
+        ) === nothing
+        stopped = L._read_ledger(runtime)
+        @test stopped["phase"] == "stopped"
+        @test stopped["cleanup_complete"]
+        @test stopped["owners"] == owners
+    end
     @test InvocationCleanupProof.events ==
         ["core", "simulator", "julia", "analysis-wfs", "remove fragments"]
-    @test record["cleanup_complete"] === true
 end

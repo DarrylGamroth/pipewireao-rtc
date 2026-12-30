@@ -123,6 +123,34 @@ mutable struct WaitClock <: Clocks.AbstractNanoClock
 end
 Clocks.time_nanos(clock::WaitClock) = (clock.reads += 1; clock.at)
 
+@testset "Early timer wake retains a bounded calibration wait" begin
+    for clock in (Clocks.CachedNanoClock(Int64(0)), Clocks.SystemNanoClock())
+        condition = Base.AsyncCondition()
+        guard = ReentrantLock()
+        calls = Ref(0)
+        deadline = Clocks.time_nanos(clock) + 20_000_000
+        waiter = @async try
+            E.await(condition, guard, deadline; clock) do
+                calls[] += 1
+                nothing
+            end
+        catch error
+            error
+        end
+        try
+            if clock isa Clocks.CachedNanoClock
+                @test timedwait(() -> calls[] >= 2, 3) == :ok
+                Clocks.update!(clock, deadline)
+            end
+            @test timedwait(() -> istaskdone(waiter), 3) == :ok
+            istaskdone(waiter) && @test fetch(waiter) isa PipeWireAORTC.ControlClient.UnknownOutcome
+        finally
+            close(condition)
+            wait(waiter)
+        end
+    end
+end
+
 @testset "calibration waits use one signed sample per decision" begin
     for origin in (typemin(Int64), -Int64(2)^60, Int64(2)^53 + 1, typemax(Int64) - 1)
         condition = Base.AsyncCondition()

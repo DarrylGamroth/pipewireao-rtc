@@ -1,7 +1,38 @@
 # One-shot ordinary unit installation, startup reconciliation and removal.
 # This code does not admit a session or release scientific ingress.
+const LAUNCH_RECORD_BYTES = 1024 * 1024
+
+read_launch_record(path) = Common.read_json(path; maximum = LAUNCH_RECORD_BYTES)
+
+# Keep the live in-memory record intact. On overflow, replace only diagnostic
+# text in the persisted copy. Identity, retained intent and failure flags survive.
+function write_launch_record(path, record)
+    payload = Common.json_payload(record)
+    if ncodeunits(payload) > LAUNCH_RECORD_BYTES
+        compact = deepcopy(record)
+        compact["diagnostics_truncated"] = true
+        notice = "Diagnostic truncated. See service journal."
+        for key in ("analysis_errors", "cleanup_errors")
+            isempty(get(compact, key, ())) && continue
+            @warn "Launch diagnostics exceeded the record limit" key errors = compact[key]
+            compact[key] = [notice]
+        end
+        for item in (compact, values(get(compact, "owners", ()))...)
+            item isa AbstractDict || continue
+            message = get(item, "error", nothing)
+            message isa AbstractString && !isempty(message) || continue
+            @warn "Launch error exceeded the record limit" message
+            item["error"] = notice
+        end
+        payload = Common.json_payload(compact)
+        ncodeunits(payload) <= LAUNCH_RECORD_BYTES ||
+            throw(ArgumentError("required launch record exceeds size bound"))
+    end
+    return Common.write_payload(path, payload; atomic = true)
+end
+
 save_unit_record!(runtime, record) =
-    Common.write_json(joinpath(runtime, "launch.json"), record; atomic = true)
+    write_launch_record(joinpath(runtime, "launch.json"), record)
 
 function runtime_unit_directory()
     root = get(ENV, "XDG_RUNTIME_DIR", "")

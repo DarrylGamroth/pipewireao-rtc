@@ -446,25 +446,14 @@ end
 end
 
 module OwnerClockBoundary
-import Clocks
-import PipeWireAORTC
-const deadline_ns = PipeWireAORTC.SystemdOwners.deadline_ns
-const fail = PipeWireAORTC.SystemdOwners.fail
+import PipeWireAORTC.SystemdOwners as SO
 const empty = Ref(false)
 const probes = Ref(0)
-cgroup_empty(group) = (probes[] += 1; empty[])
-module Common
 const calls = Any[]
-run_checked(argv; kwargs...) = (push!(calls, (; argv, kwargs...)); (; returncode = 0))
-end
-for name in ("checked", "wait_empty")
-    source = read(
-        joinpath(pkgdir(PipeWireAORTC), "src/deployment/systemd_owners.jl"), String
-    )
-    position = first(findfirst("function " * name * "(", source))
-    expression, _ = Meta.parse(source, position)
-    Core.eval(@__MODULE__, expression)
-end
+is_empty(group) = (probes[] += 1; empty[])
+run_command(argv; kwargs...) = (push!(calls, (; argv, kwargs...)); (; returncode = 0))
+checked(args...; kwargs...) = SO.checked(args...; run_command, kwargs...)
+wait_empty(args...; kwargs...) = SO.wait_empty(args...; is_empty, kwargs...)
 end
 
 mutable struct OwnerClock <: Clocks.AbstractNanoClock
@@ -489,25 +478,25 @@ end
         B.empty[] = true
         @test B.wait_empty("unused", origin + 1; clock)
         @test clock.reads == 1
-        empty!(B.Common.calls)
+        empty!(B.calls)
         clock = OwnerClock(origin)
         @test B.checked(["unused"]; deadline = origin + 1, clock).returncode == 0
-        @test only(B.Common.calls).timeout === 1.0e-9 && clock.reads == 1
-        empty!(B.Common.calls)
+        @test only(B.calls).timeout === 1.0e-9 && clock.reads == 1
+        empty!(B.calls)
         @test_throws SO.OwnerError B.checked(["unused"]; deadline = origin, clock)
-        @test isempty(B.Common.calls)
+        @test isempty(B.calls)
     end
     B.empty[] = false
     clock = OwnerClock(Int64(-10), Int64(-11))
     @test_throws SO.OwnerError B.wait_empty("unused", Int64(-9); clock)
     @test clock.reads == 2
-    empty!(B.Common.calls)
+    empty!(B.calls)
     @test_throws OverflowError B.checked(
         ["unused"];
         deadline = typemax(Int64),
         clock = Clocks.CachedNanoClock(typemin(Int64)),
     )
-    @test isempty(B.Common.calls)
+    @test isempty(B.calls)
     @test SO.deadline_ns(1.25) === Int64(1_250_000_000)
     @test SO.deadline_ns(Int64(2)^53 + 1) === Int64(2)^53 + 1
     for invalid in (Inf, -Inf, NaN)

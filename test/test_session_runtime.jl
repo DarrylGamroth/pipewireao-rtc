@@ -396,45 +396,32 @@ end
     )
 end
 
-module CoreClockBoundary
-import Clocks
-import PipeWireAORTC
-const fail = PipeWireAORTC.SessionLaunch.fail
-module S
-import PipeWireAORTC.SystemdOwners: duration_ns
-const calls = Ref(0)
-alive(service) = (calls[] += 1; false)
-end
-source = read(joinpath(pkgdir(PipeWireAORTC), "src/deployment/session_launch.jl"), String)
-position = first(findfirst("function wait_core!(", source))
-expression, _ = Meta.parse(source, position)
-Core.eval(@__MODULE__, expression)
-end
-
 @testset "Private core setup rejects signed expiry, regression and overflow" begin
-    B = CoreClockBoundary
+    B = PipeWireAORTC.SessionLaunch
+    calls = Ref(0)
+    alive(service) = (calls[] += 1; false)
     for origin in (Int64(-10), Int64(0), Int64(2)^53 + 1)
-        B.S.calls[] = 0
+        calls[] = 0
         clock = SessionWaitClock(origin)
         @test_throws PipeWireAORTC.SessionLaunch.LaunchError B.wait_core!(
-            nothing, "unused"; clock
+            nothing, "unused"; alive, clock
         )
-        @test clock.reads == 2 && B.S.calls[] == 1
-        B.S.calls[] = 0
+        @test clock.reads == 2 && calls[] == 1
+        calls[] = 0
         clock = SessionWaitClock(origin, origin + 1)
         @test_throws PipeWireAORTC.SessionLaunch.LaunchError B.wait_core!(
-            nothing, "unused"; seconds = 1.0e-9, clock
+            nothing, "unused"; alive, seconds = 1.0e-9, clock
         )
-        @test clock.reads == 2 && B.S.calls[] == 0
+        @test clock.reads == 2 && calls[] == 0
     end
-    B.S.calls[] = 0
+    calls[] = 0
     clock = SessionWaitClock(Int64(-10), Int64(-11))
     @test_throws PipeWireAORTC.SessionLaunch.LaunchError B.wait_core!(
-        nothing, "unused"; clock
+        nothing, "unused"; alive, clock
     )
-    @test clock.reads == 2 && B.S.calls[] == 0
+    @test clock.reads == 2 && calls[] == 0
     @test_throws OverflowError B.wait_core!(
-        nothing, "unused"; clock = Clocks.CachedNanoClock(typemax(Int64))
+        nothing, "unused"; alive, clock = Clocks.CachedNanoClock(typemax(Int64))
     )
-    @test B.S.calls[] == 0
+    @test calls[] == 0
 end

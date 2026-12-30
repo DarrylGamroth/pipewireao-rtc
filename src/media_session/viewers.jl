@@ -19,6 +19,7 @@ struct ViewerChanged <: AbstractEvent
     id::UInt32
     serial::UInt64
     active::Bool
+    received::Int64
 end
 
 function update!(session, event::ViewerChanged)
@@ -26,7 +27,8 @@ function update!(session, event::ViewerChanged)
     viewer !== nothing && _serial(viewer.stream.properties) == event.serial ||
         return nothing
     selected = viewer.selection
-    if event.active &&
+    if event.active && !viewer.retired &&
+        (viewer.active || event.received < viewer.deadline) &&
         selected !== nothing &&
         all(g -> Common.current_global(session.registry, g), selected)
         viewer.active = true
@@ -114,8 +116,10 @@ function attach_viewer!(session, viewer)
     viewer.selection = (output..., stream, input)
     expected = (output[1].id, output[2].id, stream.id, input.id)
     queue_events = session.queue
-    active = ViewerChanged(stream.id, _serial(stream.properties), true)
-    retired = ViewerChanged(stream.id, active.serial, false)
+    # Native iteration can straddle setup expiry. Capture receipt before owner dispatch.
+    clock = session.source_clock
+    id, serial = stream.id, _serial(stream.properties)
+    retired = ViewerChanged(id, serial, false, 0)
     viewer.proxy = Common.selected_link(
         session.registry,
         output,
@@ -132,7 +136,7 @@ function attach_viewer!(session, viewer)
                (PipeWireAO.LINK_STATE_ERROR, PipeWireAO.LINK_STATE_UNLINKED)
                 stage!(queue_events, retired)
             elseif info.state == PipeWireAO.LINK_STATE_ACTIVE
-                stage!(queue_events, active)
+                stage!(queue_events, ViewerChanged(id, serial, true, Clocks.time_nanos(clock)))
             end
             nothing
         end,

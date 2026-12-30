@@ -232,6 +232,7 @@ end
 function checked(
     argv;
     timeout = 5,
+    run_command = Common.run_checked,
     deadline = nothing,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
@@ -241,7 +242,7 @@ function checked(
         remaining > 0 || fail("systemd owner operation exceeded its deadline")
         timeout = min(timeout, remaining / 1.0e9)
     end
-    Common.run_checked(argv; timeout, maximum_output_bytes = 64 * 1024)
+    run_command(argv; timeout, maximum_output_bytes = 64 * 1024)
 end
 
 function properties(
@@ -497,7 +498,8 @@ function cgroup_empty(group::AbstractString)
 end
 
 function wait_empty(
-    group, deadline; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock()
+    group, deadline; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
+    is_empty = cgroup_empty,
 )
     deadline = deadline_ns(deadline)
     previous = nothing
@@ -505,8 +507,8 @@ function wait_empty(
         current = Clocks.time_nanos(clock)
         previous === nothing || current >= previous || fail("systemd owner clock regressed")
         previous = current
-        current < deadline || return cgroup_empty(group)
-        cgroup_empty(group) && return true
+        current < deadline || return is_empty(group)
+        is_empty(group) && return true
         sleep(min(Int64(50_000_000), Base.checked_sub(deadline, current)) / 1.0e9)
     end
 end

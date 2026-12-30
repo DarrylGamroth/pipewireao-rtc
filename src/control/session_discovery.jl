@@ -1,5 +1,6 @@
 """Owner-published, per-user discovery hints for live RTC sessions."""
 module SessionDiscovery
+import ..Common: canonical_session_uuid
 
 using PipeWireAO
 
@@ -162,7 +163,7 @@ function _string(value::AbstractString; limit::Int)
 end
 function _session_id(value::AbstractString)
     id = _string(value; limit = 36)
-    occursin(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id) ||
+    canonical_session_uuid(id) ||
         throw(ArgumentError("session ID must be a lowercase UUID"))
     return id
 end

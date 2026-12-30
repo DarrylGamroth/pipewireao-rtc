@@ -7,6 +7,8 @@ module InstrumentConfiguration
 
 import JSON, SHA, FITSIO
 import ..Schemas
+import ..InstrumentDefinition:
+    _instrument_seal, _mirror_axis_count, _pupil_registration, _require_pupil_geometry
 import ..Common, ..DeploymentConfiguration, ..InstrumentDefinition, ..Artifacts
 
 public SIMULATOR_PREPARATION

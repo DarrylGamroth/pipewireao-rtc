@@ -5,6 +5,7 @@ module validates those roles against retained systemd owner records and writes
 configuration only; the Julia session policy owns admission and lifecycle.
 """
 module SessionConfiguration
+import ..Common: canonical_session_uuid
 
 import ..PipeWireAORTC
 import JSON, SHA
@@ -166,7 +167,7 @@ function private_remote_bindings(runtime::String, remote::String)
 end
 session_uuid(value) = fail("invalid session UUID binding")
 function session_uuid(value::String)
-    occursin(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$", value) ||
+    canonical_session_uuid(value) ||
         fail("invalid session UUID binding")
     return value
 end

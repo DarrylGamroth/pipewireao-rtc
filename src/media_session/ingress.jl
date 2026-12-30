@@ -301,7 +301,7 @@ end
 _group_operation(operation) = operation in (START_GROUP_OPERATION, STOP_GROUP_OPERATION)
 function _check_request_order!(gate, ticket)
     if ticket.header.token <= gate.last_token
-        _reject!(gate, ticket.header, -Base.Libc.ESTALE, "Session token already used or superseded")
+        _reject!(gate, ticket.header, -Base.Libc.ESTALE, SessionCodec.SUPERSEDED_REASON)
         return false
     end
     if _now(gate) >= ticket.deadline
@@ -455,7 +455,7 @@ end
                          gate.lifecycle == RunnerCodec.Running &&
                          _group_operation(pending.header.operation)
         if !stopping_group
-            _reject!(gate, ticket.header, -Base.Libc.EBUSY, "Session operation already pending")
+            _reject!(gate, ticket.header, -Base.Libc.EBUSY, SessionCodec.PENDING_REASON)
             return Hsm.EventHandled
         end
     end

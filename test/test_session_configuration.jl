@@ -24,6 +24,26 @@ using PipeWireAORTC: SessionConfiguration
     end
 end
 
+@testset "RTC-owned managed SDK selection" begin
+    launch = PipeWireAORTC.SessionLaunch
+    sdk = PipeWireAO.LibPipeWire.PipeWireAO_jll.artifact_dir
+    paths = PipeWireAORTC.DeploymentConfiguration.installed_paths(sdk)
+    env = Dict("LD_LIBRARY_PATH" => paths["library"], "PIPEWIREAO_MODULE_DIR" => paths["modules"])
+    @test launch.check_managed_sdk(paths, env) === nothing
+    @test_throws "PIPEWIREAO_PREFIX" launch.check_managed_sdk(
+        paths, merge(env, Dict("PIPEWIREAO_MODULE_DIR" => "/other"))
+    )
+    mktempdir() do root
+        daemon = joinpath(root, "pipewire-ao")
+        selected = merge(paths, Dict("daemon" => daemon))
+        for (compiled, linked) in (("5.0.1", "5.0.2"), ("5.0.2", "5.0.1"), ("6.0.0", "6.0.0"))
+            write(daemon, "#!/bin/sh\necho Compiled with libpipewire $compiled\necho Linked with libpipewire $linked\n")
+            chmod(daemon, 0o700)
+            @test_throws "PIPEWIREAO_PREFIX" launch.check_managed_sdk(selected, env)
+        end
+    end
+end
+
 @testset "graph run control determines whether exclusive access is required" begin
     deployment = PipeWireAORTC.DeploymentConfiguration
     graph = Dict("node.name" => "test.graph")
@@ -476,32 +496,15 @@ end
 end
 
 module LaunchLedgerCleanupTests
-import Clocks
-using PipeWireAORTC
-import PipeWireAORTC.SessionLaunch: _read_ledger, validate_ledger, fail
 const events = String[]
-module S
-import PipeWireAORTC.SystemdOwners: valid_invocation, ROLE, PREFIX
-import ..events
 cancel_start_jobs!(args...; kwargs...) = push!(events, "cancel")
 cancel_unit_starts!(invocation, unit; kwargs...) = push!(events, "cancel $unit")
 cleanup_unit(unit; kwargs...) = push!(events, unit)
-end
-monotonic() = 0.0
-cleanup_record!(args...; kwargs...) =
-    (push!(events, "consumers"); error("unexpected consumer cleanup"))
-launch_record!(args...) = push!(events, "write")
 end
 
 @testset "ledger versions fence cleanup before manager mutations" begin
     L = PipeWireAORTC.SessionLaunch
     C = PipeWireAORTC.Common
-    source = read(
-        joinpath(pkgdir(PipeWireAORTC), "src/deployment/session_launch.jl"), String
-    )
-    position = first(findfirst("function cleanup_invocation!", source))
-    expression, _ = Meta.parse(source, position)
-    Core.eval(LaunchLedgerCleanupTests, expression)
     invocation = "0123456789abcdef0123456789abcdef"
     mktempdir() do root
         runtime = mkpath(joinpath(root, invocation))
@@ -517,15 +520,27 @@ end
         before = read(path)
         withenv("INVOCATION_ID" => invocation) do
             empty!(LaunchLedgerCleanupTests.events)
-            @test_throws ArgumentError LaunchLedgerCleanupTests.cleanup_invocation!(
-                root, invocation; source_role = "simulator"
+            @test_throws ArgumentError L.cleanup_invocation!(
+                root, invocation; source_role = "simulator", manager = LaunchLedgerCleanupTests
             )
             @test isempty(LaunchLedgerCleanupTests.events) && read(path) == before
-            for unreadable in (:missing, :malformed)
-                unreadable === :missing ? rm(path) : write(path, "{")
+            C.write_json(path, merge(record, Dict("version" => L.LEDGER_VERSION,
+                                                 "source_role" => "detector")))
+            @test_throws L.LaunchError L.cleanup_invocation!(
+                root, invocation; source_role = "simulator", manager = LaunchLedgerCleanupTests
+            )
+            @test isempty(LaunchLedgerCleanupTests.events)
+            for unreadable in (:missing, :malformed, :oversized)
+                if unreadable === :missing
+                    rm(path)
+                elseif unreadable === :malformed
+                    write(path, "{")
+                else
+                    write(path, " "^PipeWireAORTC.SystemdOwners.LAUNCH_RECORD_BYTES * "{}")
+                end
                 empty!(LaunchLedgerCleanupTests.events)
-                @test_throws L.LaunchError LaunchLedgerCleanupTests.cleanup_invocation!(
-                    root, invocation; source_role = "simulator"
+                @test_throws L.LaunchError L.cleanup_invocation!(
+                    root, invocation; source_role = "simulator", manager = LaunchLedgerCleanupTests
                 )
                 @test LaunchLedgerCleanupTests.events == [
                     "cancel",
@@ -539,36 +554,73 @@ end
     end
 end
 
+@testset "Bounded launch records retain recovery identity" begin
+    L = PipeWireAORTC.SessionLaunch
+    S = PipeWireAORTC.SystemdOwners
+    R = PipeWireAORTC.SessionRuntime
+    mktempdir() do root
+        id = "a"^32
+        runtime = mkdir(joinpath(root, id))
+        path = joinpath(runtime, "launch.json")
+        owner = Dict{String,Any}("pid" => 42, "error" => "")
+        record = Dict{String,Any}(
+            "version" => L.LEDGER_VERSION, "runtime" => runtime, "invocation" => id,
+            "source_role" => "detector", "owners" => Dict("detector" => owner), "padding" => "",
+        )
+        L.launch_record!(runtime, record)
+        record["padding"] = "x"^(S.LAUNCH_RECORD_BYTES - filesize(path))
+        L.launch_record!(runtime, record)
+        @test filesize(path) == S.LAUNCH_RECORD_BYTES
+        record["padding"] *= "x"
+        @test_throws ArgumentError S.save_unit_record!(runtime, record)
+        primary = ErrorException("owner failed")
+        failure = try
+            L.save_launch_failure!(runtime, record, primary)
+        catch error
+            error
+        end
+        @test failure isa CompositeException
+        @test first(failure.exceptions) === primary
+        @test last(failure.exceptions) isa ArgumentError
+        @test filesize(path) == S.LAUNCH_RECORD_BYTES
+        @test L.load_record(runtime, id, "detector")["invocation"] == id
+        record["padding"] = ""
+        diagnostic = repeat("α\\\"", 200_000)
+        redirect_stderr(devnull) do
+            for _ in 1:2
+                L.analysis_error!(record, ErrorException(diagnostic))
+                @test R._launch_record(root, id)["diagnostics_truncated"]
+            end
+            owner["error"] = diagnostic
+            record["cleanup_errors"] = [diagnostic]
+            S.save_unit_record!(runtime, record)
+            S.write_launch_record(joinpath(root, "final-launch.json"), record)
+        end
+        saved = L.load_record(runtime, id, "detector")
+        @test saved == S.read_launch_record(joinpath(root, "final-launch.json"))
+        @test saved["owners"]["detector"]["pid"] == 42
+        @test !isempty(saved["cleanup_errors"])
+        @test saved["owners"]["detector"]["error"] != diagnostic
+        @test owner["error"] == diagnostic
+    end
+end
+
 module FailedStartPreflightTests
-import Clocks
-import PipeWireAORTC
-const Common = PipeWireAORTC.Common
-const Runtime = PipeWireAORTC.SessionRuntime
-const _failed_start_record = Runtime._failed_start_record
-_read_failed_start_ledger(args...) = Runtime._read_failed_start_ledger(args...)
+const fragment = Ref("")
 const events = String[]
 struct ManagerStopObserved <: Exception end
-module S
-import PipeWireAORTC.SystemdOwners: valid_invocation
-import ..ManagerStopObserved
 const queries = Ref(0)
 function properties(args...; kwargs...)
     queries[] += 1
     queries[] == 1 || throw(ManagerStopObserved())
     return Dict(
         "LoadState" => "loaded",
-        "FragmentPath" => "/retained/session.service",
+        "FragmentPath" => fragment[],
         "InvocationID" => "0123456789abcdef0123456789abcdef",
         "MainPID" => "0",
         "ControlGroup" => "/test.slice/session.service",
     )
 end
-end
-monotonic() = 0.0
-remaining(args...) = 1.0
-_owned_link(args...) = nothing
-_exact_fragment(args...) = true
-_unrun_instance(args...; kwargs...) = false
 checked(args...; kwargs...) = push!(events, "stop")
 end
 
@@ -576,15 +628,18 @@ end
     R = PipeWireAORTC.SessionRuntime
     C = PipeWireAORTC.Common
     F = FailedStartPreflightTests
-    source = read(
-        joinpath(pkgdir(PipeWireAORTC), "src/deployment/session_runtime.jl"), String
-    )
-    position = first(findfirst("function _reconcile_failed_start!", source))
-    expression, _ = Meta.parse(source, position)
-    Core.eval(F, expression)
     invocation = "0123456789abcdef0123456789abcdef"
     unit = "pipewireao-session@test.service"
     mktempdir() do root
+        F.fragment[] = touch(joinpath(root, unit))
+        function reconcile()
+            withenv("XDG_RUNTIME_DIR" => root) do
+                R._reconcile_failed_start!(
+                    root, unit, root, F.fragment[], true, ErrorException("start failed");
+                    properties = F.properties, run_command = F.checked,
+                )
+            end
+        end
         runtime = mkpath(joinpath(root, invocation))
         path = joinpath(runtime, "launch.json")
         C.write_json(
@@ -597,30 +652,16 @@ end
             ),
         )
         empty!(F.events)
-        F.S.queries[] = 0
-        @test_throws ArgumentError F._reconcile_failed_start!(
-            root,
-            unit,
-            root,
-            "/retained/session.service",
-            true,
-            ErrorException("start failed"),
-        )
-        @test isempty(F.events) && F.S.queries[] == 0
+        F.queries[] = 0
+        @test_throws ArgumentError reconcile()
+        @test isempty(F.events) && F.queries[] == 0
         for unreadable in (:missing, :malformed)
             unreadable === :missing ? rm(path) : write(path, "{")
             empty!(F.events)
-            F.S.queries[] = 0
-            @test_throws F.ManagerStopObserved F._reconcile_failed_start!(
-                root,
-                unit,
-                root,
-                "/retained/session.service",
-                true,
-                ErrorException("start failed"),
-            )
+            F.queries[] = 0
+            @test_throws F.ManagerStopObserved reconcile()
             @test F.events == ["stop"]
-            @test F.S.queries[] == 2
+            @test F.queries[] == 2
             # The later strict ledger read still rejects missing/malformed data.
             expected = try
                 C.read_json(path)

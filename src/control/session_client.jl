@@ -178,11 +178,26 @@ function retryable_rejection(reply::Rejection)
     reply.lifecycle == Runner.Running && reply.error.field == "session" || return false
     return (
         reply.header.result == -Base.Libc.EBUSY &&
-        reply.error.message == "Session operation already pending"
+        reply.error.message == Session.PENDING_REASON
     ) || (
         reply.header.result == -Base.Libc.ESTALE &&
-        reply.error.message == "Session token already used or superseded"
+        reply.error.message == Session.SUPERSEDED_REASON
     )
+end
+
+function check_incarnation(connection::Connection, reply)
+    reply.header.endpoint_instance == connection.selected.status.incarnation ||
+        throw(ArgumentError("direct reply came from a different endpoint incarnation"))
+end
+
+function check_step(connection::Connection, reply, command, expected::Runner.Lifecycle)
+    check_incarnation(connection, reply)
+    reply isa Completion &&
+        reply.header.operation == Session.operation_id(command) &&
+        reply.header.result == 0 && reply.error === nothing &&
+        reply.result !== nothing && reply.lifecycle == expected && return nothing
+    reason = reply.error === nothing ? string(reply.lifecycle) : reply.error.message
+    throw(ArgumentError("RTC operation $(Session.operation_id(command)) did not complete in $expected ($reason)"))
 end
 
 """
@@ -194,8 +209,7 @@ function render_direct(
     connection::Connection, reply::Union{Session.Completion,Session.Rejection}
 )
     selected = connection.selected
-    reply.header.endpoint_instance == selected.status.incarnation ||
-        throw(ArgumentError("direct reply came from a different endpoint incarnation"))
+    check_incarnation(connection, reply)
     result = RunnerCommands.render(reply)
     result["session_id"] = selected.status.session_id
     result["authority"] = "rtc_session"

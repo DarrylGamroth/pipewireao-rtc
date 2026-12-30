@@ -10,6 +10,35 @@ using PipeWireAORTC.SessionConfiguration: link_order as _link_order, link_prereq
 import PipeWireAORTC:
     OwnerBootstrapCodec, ControlClient, AcquisitionLifecycleCodec, DeploymentConfiguration,
     ParameterSource, SourceControl
+struct ViewerRegistry
+    objects::Dict{UInt32,PipeWireAO.Global}
+end
+PipeWireAO.find_global(registry::ViewerRegistry, id::Integer) = get(registry.objects, id, nothing)
+
+@testset "Initial viewer activation uses receipt time" begin
+    selection = ntuple(4) do i
+        kind = isodd(i) ? PipeWireAO.NODE_INTERFACE : PipeWireAO.PORT_INTERFACE
+        PipeWireAO.Global(i, 0, kind, 3, Dict("object.serial" => string(i + 100)))
+    end
+    registry = ViewerRegistry(Dict(o.id => o for o in selection))
+    stream = selection[3]
+    deadline = S.VIEWER_SETUP_NS
+    for at in (deadline - 1, deadline, deadline + 1)
+        viewer = S.Viewer(stream, deadline, selection, nothing, false, false)
+        access = (; viewers = Dict(stream.id => viewer))
+        cached = Clocks.CachedNanoClock(at < deadline ? deadline + 1 : deadline - 1)
+        session = (; access, registry, clock = cached)
+        S.update!(session, S.ViewerChanged(stream.id, 102, true, deadline - 1))
+        @test !viewer.active && !viewer.retired
+        S.update!(session, S.ViewerChanged(stream.id, 103, true, at))
+        @test viewer.active == (at < deadline)
+        @test viewer.retired == (at >= deadline)
+        S.update!(session, S.ViewerChanged(stream.id, 103, true, deadline + 2))
+        @test viewer.active == (at < deadline)
+        @test viewer.retired == (at >= deadline)
+    end
+end
+
 const PolicySPA = PipeWireAO.SPA
 const PolicyPod = PipeWireAO.Pod
 const SECOND = Int64(1_000_000_000)

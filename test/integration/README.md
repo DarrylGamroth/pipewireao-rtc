@@ -330,14 +330,17 @@ cargo test --locked -p pipewireao-gui-native --lib --no-run
 ```
 
 Export its absolute path as `RTC_TEST_GUI_READER` for end-to-end GUI checks.
-The owned case requires the SDK socket-access fix. Use a private SDK prefix
-with the corrected module and leave the installed artifact intact.
+The RTC-owned managed case requires SDK 5.0.2 or newer in series 5.
+Use the registered JLL without overrides. For an external `PIPEWIREAO_PREFIX`,
+use a complete matching installation, including the access module. The launcher
+checks the compiled and linked daemon versions and the module location.
+An older version with a locally patched module is unsupported.
 
 ```sh
-PIPEWIREAO_PREFIX="$fixed_sdk" julia --startup-file=no --project=. test/integration/managed_links.jl
+TMPDIR=/var/tmp julia --startup-file=no --project=. test/integration/managed_links.jl
 ```
 
-For independent access use SDK 5.0.1 and build the site module from RTC.
+For independent access use the matching SDK and build the site module from RTC.
 Run Julia as the MainPID of a unique private test user service. The service
 must satisfy the same manager-unit check as a deployed instance.
 

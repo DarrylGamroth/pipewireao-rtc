@@ -2,7 +2,7 @@
 
 This environment runs this RTC checkout with FilterGraphAlgorithms 0.14.2,
 FilterGraphs 0.12.2, FilterGraphPipeWire 0.6.2, PipeWireAO 0.10.1 and
-PipeWireAO_jll 5.0.1. The [CPU science environment](../science/README.md)
+PipeWireAO_jll 5.0.2. The [CPU science environment](../science/README.md)
 uses the same graph and SDK versions.
 Both run the camera priming tests. The graph-owner selector uses the SDK
 from its own manifest for native configuration parsing.

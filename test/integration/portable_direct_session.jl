@@ -674,6 +674,13 @@ function check_attachment(seed, root; reject_placement = false, abrupt_exit = fa
             @test [restarted[k]["state"] for k in ("hold", "reset", "start")] == ["Ready", "Ready", "Running"]
             held = command("session-stop")
             @test held["ok"] && held["state"] == "Ready"
+            # The first call starts from Ready. The second verifies Running in place.
+            for _ in 1:2
+                running = Runtime.ensure_running!(attached)
+                @test running["phase"] == "running" && running["admitted"] === true
+                @test running["ready"]["session_id"] == id
+            end
+            @test command("session-stop")["state"] == "Ready"
         end
         if abrupt_exit
             run(systemctl("kill", "--kill-whom=main", "--signal=SIGKILL", attached.unit))

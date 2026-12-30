@@ -1061,7 +1061,7 @@ function validate_application(value::AbstractDict, path, prefix)
             end
         end
     end
-    PipeWireAORTC.Analysis.validate_deployment(value, path, prefix)
+    PipeWireAORTC.Analysis.validate_deployment(value, path, prefix, links)
     if haskey(value, "instrument")
         asset = relative_asset(dirname(path), value["instrument"])
         haskey(value["artifacts"], value["instrument"]) ||

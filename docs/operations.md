@@ -538,7 +538,9 @@ decimal fields in order, the output Node ID and serial and the output Port
 ID and serial. MediaSession accepts only the requesting Stream's sole free
 input and a native playback source of a bounded copy/drop-oldest queue in
 the same daemon. It retains at most 32 viewer requests and allows five
-seconds for initial activation. Removing an endpoint or retiring the session
+seconds for initial activation. The first Active observation must arrive
+strictly before expiry. Use its monotonic callback receipt time even if
+owner dispatch is delayed, and recheck the selected identities. Removing an endpoint or retiring the session
 withdraws the optional Link. The consumer releases its Stream to detach.
 The observer gains no factory or graph write permission.
 See [managed Link verification](validation/managed-links-20261229.md).

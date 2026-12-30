@@ -301,7 +301,15 @@ end
 
 function launch_record!(runtime, record)
     validate_ledger(record)
-    C.write_json(joinpath(runtime, "launch.json"), record; atomic = true)
+    S.save_unit_record!(runtime, record)
+end
+
+function save_launch_failure!(runtime, record, primary)
+    try
+        launch_record!(runtime, record)
+    catch save_error
+        throw(CompositeException(Any[primary, save_error]))
+    end
 end
 
 function private_remote_environment(env, runtime, bindings)
@@ -363,6 +371,31 @@ end
 function graph_templates(package)
     directory = joinpath(package, "graphs")
     return isdir(directory) ? filter(name -> endswith(name, ".conf.in"), readdir(directory)) : String[]
+end
+
+# An external prefix can select a different daemon and library from the JLL.
+# Earlier SDKs cannot apply socket policy to the queue's in-process client.
+function check_managed_sdk(paths, env)
+    daemon = paths["daemon"]
+    modules = paths["modules"]
+    access = joinpath(modules, "libpipewire-module-access.so")
+    message = "managed core requires a complete PipeWireAO SDK 5.0.2 or later in series 5 " *
+              "(check PIPEWIREAO_PREFIX, daemon $daemon, module $access)"
+    env["LD_LIBRARY_PATH"] == paths["library"] &&
+        env["PIPEWIREAO_MODULE_DIR"] == modules &&
+        isfile(access) && dirname(realpath(access)) == realpath(modules) ||
+        fail(message)
+    result = C.run_checked([daemon, "--version"]; env, timeout = 5, maximum_output_bytes = 4096)
+    result.returncode == 0 || fail(message)
+    for label in ("Compiled", "Linked")
+        prefix = "$label with libpipewire "
+        lines = filter(line -> startswith(line, prefix), split(result.stdout, '\n'))
+        length(lines) == 1 || fail(message)
+        version = tryparse(VersionNumber, chop(only(lines); head = length(prefix), tail = 0))
+        version !== nothing && v"5.0.2" <= version < v"6" ||
+            fail("$message, found $(only(lines))")
+    end
+    return nothing
 end
 
 # Render socket policy after substitution, including for previously exported
@@ -613,6 +646,7 @@ function wait_core!(
     socket;
     managed = false,
     seconds = 15,
+    alive = S.alive,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
     previous = Clocks.time_nanos(clock)
@@ -622,7 +656,7 @@ function wait_core!(
         current >= previous || fail("private core wait clock regressed")
         previous = current
         current < deadline || break
-        S.alive(service) || fail("private core exited before its socket was available")
+        alive(service) || fail("private core exited before its socket was available")
         if ispath(managed ? socket * "-manager" : socket)
             try
                 managed && return claim_manager(socket)
@@ -909,6 +943,7 @@ function prepare!(request::Request; activation, render!::Function)
         core = services["core"]
         if external === nothing
             core_env = owner_environment(paths, spec, bindings, runtime, "core")
+            private_manager && check_managed_sdk(paths, core_env)
             S.install_fragment!(
                 core.unit,
                 S.service_unit(
@@ -1079,7 +1114,7 @@ function prepare!(request::Request; activation, render!::Function)
         manager === nothing || close(manager)
         record["phase"] = "failed"
         record["error"] = sprint(showerror, error)
-        launch_record!(runtime, record)
+        save_launch_failure!(runtime, record, error)
         # ExecStopPost runs after a failed activation. It performs the same
         # core/source-first cleanup using this retained launch ledger.
         rethrow()
@@ -1089,11 +1124,13 @@ end
 function _read_ledger(runtime)
     path = joinpath(runtime, "launch.json")
     isfile(path) || fail("invocation launch ledger is unavailable")
-    return C.read_json(path; maximum = 1024 * 1024)
+    return S.read_launch_record(path)
 end
 
-function load_record(runtime, invocation, source_role)
-    record = _read_ledger(runtime)
+load_record(runtime, invocation, source_role) =
+    checked_record(_read_ledger(runtime), invocation, source_role)
+
+function checked_record(record, invocation, source_role)
     validate_ledger(record)
     record["invocation"] == invocation && record["source_role"] == source_role ||
         fail("invocation launch ledger identity differs from cleanup request")
@@ -1177,6 +1214,7 @@ function cleanup_invocation!(
     runtime_root::AbstractString,
     id::AbstractString;
     source_role::AbstractString,
+    manager = S,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
     invocation = S.valid_invocation(id)
@@ -1190,11 +1228,11 @@ function cleanup_invocation!(
         # If the ledger is unreadable, only ingress can be safely revoked by
         # the exact invocation names. Consumer cleanup remains fenced.
         deadline = Base.checked_add(Clocks.time_nanos(clock), Int64(45_000_000_000))
-        S.cancel_start_jobs!(invocation, deadline; clock)
+        manager.cancel_start_jobs!(invocation, deadline; clock)
         for role in ("core", String(source_role))
             unit = S.PREFIX * invocation * "-" * role * ".service"
-            S.cancel_unit_starts!(invocation, unit; deadline, clock)
-            S.cleanup_unit(unit; deadline, clock)
+            manager.cancel_unit_starts!(invocation, unit; deadline, clock)
+            manager.cleanup_unit(unit; deadline, clock)
         end
         fail(
             "owner ledger unavailable after core/source revocation: " *
@@ -1203,16 +1241,14 @@ function cleanup_invocation!(
     end
     # A readable unsupported ledger is not permission to reinterpret an older
     # layout, nor to enter the unreadable-ledger emergency fallback above.
-    validate_ledger(record)
-    record["invocation"] == invocation && record["source_role"] == source_role ||
-        fail("invocation launch ledger identity differs from cleanup request")
+    checked_record(record, invocation, source_role)
     try
-        cleanup_record!(runtime, record, invocation, source_role; clock)
+        cleanup_record!(runtime, record, invocation, source_role; clock, manager)
     catch error
         record["phase"] = "failed"
         record["error"] === nothing && (record["error"] = sprint(showerror, error))
         push!(get!(record, "cleanup_errors", String[]), sprint(showerror, error))
-        launch_record!(runtime, record)
+        save_launch_failure!(runtime, record, error)
         rethrow()
     end
     return nothing
@@ -1224,14 +1260,16 @@ function cleanup_record!(
     invocation,
     source_role;
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
+    manager = S,
+    cleanup_role = cleanup_role!,
     service_result = get(ENV, "SERVICE_RESULT", ""),
 )
     validate_ledger(record)
     previous = Clocks.time_nanos(clock)
     deadline = Base.checked_add(previous, Int64(240_000_000_000))
-    S.cancel_start_jobs!(invocation, deadline; clock)
-    units = S.listed_units(invocation; deadline, clock)
-    jobs = S.listed_jobs(invocation; deadline, clock)
+    manager.cancel_start_jobs!(invocation, deadline; clock)
+    units = manager.listed_units(invocation; deadline, clock)
+    jobs = manager.listed_jobs(invocation; deadline, clock)
     names = Set(vcat(units, last.(jobs)))
     roles = Set{String}()
     prefix = S.PREFIX * invocation * "-"
@@ -1243,11 +1281,11 @@ function cleanup_record!(
     union!(roles, String.(keys(record["owners"])))
     for role in ("core", String(source_role))
         role in roles || continue
-        cleanup_role!(record, role, deadline; clock)
+        cleanup_role(record, role, deadline; clock)
     end
     cleanup_order(role) = (optional_role(record, role), role)
     for role in sort!(collect(setdiff(roles, Set(["core", String(source_role)]))); by = cleanup_order)
-        cleanup_role!(record, role, deadline; clock)
+        cleanup_role(record, role, deadline; clock)
     end
     # Start requests may materialize after the first enumeration. Repeat the
     # exact-prefix sweep; never accept a single empty listing as completion.
@@ -1259,24 +1297,24 @@ function cleanup_record!(
             fail("invocation cleanup clock regressed")
         previous = current
         current < deadline || break
-        units = S.listed_units(invocation; deadline, clock)
-        jobs = S.listed_jobs(invocation; deadline, clock)
-        if isempty(jobs) && all(unit -> S.quiescent_unit(unit; deadline, clock), units)
+        units = manager.listed_units(invocation; deadline, clock)
+        jobs = manager.listed_jobs(invocation; deadline, clock)
+        if isempty(jobs) && all(unit -> manager.quiescent_unit(unit; deadline, clock), units)
             quiet += 1
             quiet >= 3 && break
             sleep(0.05)
             continue
         end
         quiet = 0
-        S.cancel_start_jobs!(invocation, deadline; clock)
+        manager.cancel_start_jobs!(invocation, deadline; clock)
         for role in ("core", String(source_role))
-            cleanup_role!(record, role, deadline; clock)
+            cleanup_role(record, role, deadline; clock)
         end
         for unit in sort!(units; by = unit -> startswith(unit, prefix * "analysis-"))
             startswith(unit, prefix) && endswith(unit, ".service") || continue
             role = unit[(ncodeunits(prefix)+1):(end-ncodeunits(".service"))]
             role in ("core", source_role) && continue
-            occursin(S.ROLE, role) && cleanup_role!(record, role, deadline; clock)
+            occursin(S.ROLE, role) && cleanup_role(record, role, deadline; clock)
         end
     end
     quiet >= 3 || fail("RTC invocation cleanup exceeded its deadline")
@@ -1285,10 +1323,10 @@ function cleanup_record!(
     if haskey(record, "cohort_unit")
         record["cohort_unit"] == S.cohort_name(invocation) ||
             fail("cleanup cohort identity differs")
-        S.cleanup_unit(record["cohort_unit"]; deadline, clock)
+        manager.cleanup_unit(record["cohort_unit"]; deadline, clock)
     end
     get(record, "unit_files_removed", false) ||
-        S.remove_fragments!(runtime, record, deadline; clock)
+        manager.remove_fragments!(runtime, record, deadline; clock)
     record["service_result"] = service_result
     record["cleanup_pid"] = getpid()
     record["cleanup_complete"] = true

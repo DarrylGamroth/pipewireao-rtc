@@ -50,8 +50,11 @@ end
             @test !success(addenv(hook, success_env...))
         end
         touch(marker)
+        project = joinpath(root, invocation * ".project")
+        symlink(root, project)
         for hook in (cleanup, direct)
             @test success(addenv(hook, success_env...))
+            @test islink(project)
             @test !success(addenv(addenv(hook, success_env...), "INVOCATION_ID" => "b"^32))
             @test !success(addenv(addenv(hook, success_env...), "EXIT_STATUS" => "1"))
             @test !success(addenv(addenv(hook, success_env...), "EXIT_CODE" => "killed"))
@@ -60,6 +63,38 @@ end
         @test !success(addenv(request, "INVOCATION_ID" => "../foreign", "MAINPID" => "1"))
         @test success(addenv(request, "INVOCATION_ID" => invocation, "MAINPID" => ""))
         @test !isfile(joinpath(root, invocation * ".stop"))
+    end
+end
+
+@testset "Site cooperative stop releases only its own project marker" begin
+    mktempdir() do root
+        id = "b"^32
+        stopped = joinpath(root, id * ".stopped")
+        marker = joinpath(root, id * ".project")
+        launcher = joinpath(root, "launcher")
+        write(launcher, SessionInstall.site_service_launcher("/bin/false", root))
+        chmod(launcher, 0o700)
+        cleanup = `$launcher cleanup --invocation $id --runtime-root $root --source-role detector`
+        retire = `$launcher retire-direct --unit pipewireao-session@fixture.service --runtime-root $root`
+        for hook in (cleanup, retire)
+            command = addenv(
+                hook, "INVOCATION_ID" => id, "SERVICE_RESULT" => "success",
+                "EXIT_CODE" => "exited", "EXIT_STATUS" => "0",
+            )
+            symlink(root, marker)
+            @test !success(command) && islink(marker)
+            symlink(launcher, stopped)
+            @test !success(command) && islink(marker)
+            rm(stopped)
+            touch(stopped)
+            for change in ("EXIT_STATUS" => "1", "INVOCATION_ID" => "c"^32,
+                           "SERVICE_RESULT" => "failed", "INVOCATION_ID" => "")
+                @test !success(addenv(command, change)) && islink(marker)
+            end
+            @test success(command)
+            @test !islink(marker)
+            rm(stopped)
+        end
     end
 end
 

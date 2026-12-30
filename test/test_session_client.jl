@@ -88,10 +88,38 @@ end
     )
     connection = S.Connection(D.SelectedSession(record, status), nothing)
     @test S.selected_status(connection) === status
+    command = C.RunnerCommand(:session_start)
+    op = C.operation_id(command)
+    reply = completion(R.Running; operation = op)
+    @test_throws ArgumentError S.check_step(connection, reply, command, R.Running)
+    details = (state = R.Running,)
+    valid = C.Completion(
+        E.ReplyHeader(identity, record.incarnation, Int64(11), op, Int32(0)),
+        R.Running, R.RunnerResult{:session_start,typeof(details)}(R.Completed, details), nothing,
+    )
+    @test S.check_step(connection, valid, command, R.Running) === nothing
+    @test_throws ArgumentError S.check_step(connection, valid, command, R.Ready)
+    @test_throws ArgumentError S.check_step(connection, valid, C.RunnerCommand(:reset), R.Running)
+    @test S.render_direct(connection, valid)["state"] == "Running"
     recovery = PipeWireAORTC.CorrectionRecovery
     transport = recovery.SessionTransport(connection)
     @test recovery.transport_instance(transport) == status.incarnation
     @test recovery.transport_initial_token(transport) == status.query_token
+end
+
+@testset "Canonical UUIDs across locator, configuration and live profile" begin
+    configuration = PipeWireAORTC.SessionConfiguration
+    profile = PipeWireAORTC.SessionProfile
+    id = "01234567-89ab-cdef-0123-456789abcdef"
+    zero = "00000000-0000-0000-0000-000000000000"
+    for parse_id in (configuration.session_uuid, profile._session_uuid, D._session_id)
+        @test parse_id(id) == id
+        for invalid in (id * "\n", id * "x", uppercase(id), replace(id, 'a' => '\0'))
+            @test_throws Exception parse_id(invalid)
+        end
+    end
+    @test configuration.session_uuid(zero) == D._session_id(zero) == zero
+    @test_throws ArgumentError profile._session_uuid(zero)
 end
 
 @testset "Status command" begin

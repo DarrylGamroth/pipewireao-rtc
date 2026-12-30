@@ -271,7 +271,7 @@ function _direct_launch_record(root)
     !ispath(path) && !islink(path) && return nothing
     !islink(root) && !islink(path) ||
         throw(ArgumentError("direct launch receipt must use the exact systemd runtime"))
-    record = Common.read_json(path; maximum = 1024 * 1024)
+    record = S.read_launch_record(path)
     PipeWireAORTC.SessionLaunch.validate_ledger(record)
     get(record, "direct_attach", false) === true && record["runtime"] == root ||
         throw(ArgumentError("invalid direct launch receipt"))
@@ -285,7 +285,7 @@ function _launch_record(root, invocation)
         direct = _direct_launch_record(root)
         direct === nothing || return direct
     end
-    record = Common.read_json(path; maximum = 1024 * 1024)
+    record = S.read_launch_record(path)
     PipeWireAORTC.SessionLaunch.validate_ledger(record)
     get(record, "direct_attach", false) === false && record["runtime"] == runtime ||
         throw(ArgumentError("retained launch ledger differs from its invocation directory"))
@@ -345,7 +345,7 @@ function _read_failed_start_ledger(root, invocation)
     invocation === nothing ||
         id == invocation ||
         throw(ArgumentError("failed session ledger has a different invocation"))
-    record = Common.read_json(joinpath(directory, "launch.json"); maximum = 1024 * 1024)
+    record = S.read_launch_record(joinpath(directory, "launch.json"))
     return id, record
 end
 
@@ -370,6 +370,8 @@ function _reconcile_failed_start!(
     primary;
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     direct::Bool = false,
+    properties = S.properties,
+    run_command = checked,
 )
     # Unreadable launch evidence must not prevent the exact unit stop and its
     # ExecStopPost ingress revocation. A readable old layout still refuses
@@ -383,7 +385,7 @@ function _reconcile_failed_start!(
     previous = Clocks.time_nanos(clock)
     deadline = Base.checked_add(previous, Int64(320_000_000_000))
     _owned_link(unit, unit_file) # Reject a same-name replacement before stopping.
-    before = S.properties(unit; extra = "FragmentPath", deadline, clock)
+    before = properties(unit; extra = "FragmentPath", deadline, clock)
     if !start_attempted && _unrun_instance(before, unit, root, deadline; clock)
         # Link/daemon-reload failed before Start. The manager still exposes
         # only an unrun inherited template (or no unit), so no stop is owed.
@@ -416,7 +418,7 @@ function _reconcile_failed_start!(
         start_attempted ||
         _unit_has_jobs(unit, deadline; clock)
         stop_error = try
-            checked(["systemctl", "--user", "stop", unit], deadline; limit = 300, clock)
+            run_command(["systemctl", "--user", "stop", unit], deadline; limit = 300, clock)
             nothing
         catch error
             error # A timeout may have completed the stop; observe before deciding.
@@ -430,7 +432,7 @@ function _reconcile_failed_start!(
             throw(ArgumentError("session clock regressed"))
         previous = current
         remaining(deadline, 5, current)
-        values = S.properties(unit; extra = "FragmentPath", deadline, clock)
+        values = properties(unit; extra = "FragmentPath", deadline, clock)
         if values["LoadState"] != "not-found"
             fragment = values["FragmentPath"]
             _exact_fragment(fragment, unit_file) ||
@@ -519,7 +521,7 @@ function _reconcile_failed_start!(
                 Int(record["session_pid"]), UInt64(record["session_start_ticks"])
             ) &&
             throw(ArgumentError("failed session retained the RTC process"))
-        Common.write_json(joinpath(target, "final-launch.json"), record; atomic = true)
+        S.write_launch_record(joinpath(target, "final-launch.json"), record)
     end
     _unlink_stage!(unit, unit_file, deadline; clock)
     Common.write_json(
@@ -817,7 +819,10 @@ function session_status(
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline_ns::Int64 = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
 )
-    deadline = deadline_ns
+    return last(_verified_status(handle, deadline_ns, clock))
+end
+
+function _verified_status(handle, deadline, clock)
     live = _identity(handle.unit, handle.runtime_root; deadline, clock)
     (live.invocation, live.main_pid, live.start_ticks, live.cgroup) ==
     (handle.invocation, handle.main_pid, handle.start_ticks, handle.cgroup) ||
@@ -851,7 +856,7 @@ function session_status(
         ) for
         (role, item) in record["owners"] if !PipeWireAORTC.SessionLaunch.is_optional(item)
     )
-    return Dict{String,Any}(
+    return lifecycle, Dict{String,Any}(
         "unit" => handle.unit,
         "session_pid" => handle.main_pid,
         "session_start_ticks" => handle.start_ticks,
@@ -885,26 +890,15 @@ function ensure_running!(
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline_ns::Int64 = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
 )
-    observed = session_status(handle; deadline_ns, clock)
-    if observed["phase"] == "ready"
-        completion = control!(
-            handle,
-            SessionCodec.RunnerCommand(:session_start);
-            deadline = deadline_ns,
-            clock,
-        )
-        completion["ok"] === true && completion["state"] == "Running" || throw(
-            ArgumentError(
-                "RTC session Start did not complete Running: " * string(
-                    get(completion, "error", nothing) === nothing ?
-                    get(completion, "result", nothing) : completion["error"],
-                ),
-            ),
-        )
-        observed = session_status(handle; deadline_ns, clock)
+    lifecycle, observed = _verified_status(handle, deadline_ns, clock)
+    if lifecycle === :ready
+        command = SessionCodec.RunnerCommand(:session_start)
+        _control_reply(handle, command, deadline_ns; clock, required = :ready) do connection, reply
+            Session.check_step(connection, reply, command, SessionCodec.Runner.Running)
+        end
+        lifecycle, observed = _verified_status(handle, deadline_ns, clock)
     end
-    observed["phase"] == "running" ||
-        throw(ArgumentError("RTC session did not retain Running"))
+    lifecycle === :running || throw(ArgumentError("RTC session did not retain Running"))
     return observed
 end
 
@@ -924,7 +918,7 @@ function control!(
     )
 end
 
-function _control_reply(verify, handle, command, deadline; clock)
+function _control_reply(verify, handle, command, deadline; clock, required = nothing)
     live = _identity(handle.unit, handle.runtime_root; deadline, clock)
     (live.invocation, live.main_pid, live.start_ticks, live.cgroup) ==
     (handle.invocation, handle.main_pid, handle.start_ticks, handle.cgroup) ||
@@ -937,6 +931,8 @@ function _control_reply(verify, handle, command, deadline; clock)
         status.incarnation == record["session_control_instance"] &&
         status.remote == record["remote"] ||
             throw(ArgumentError("direct control selected a different RTC session"))
+        required === nothing || status.lifecycle === required ||
+            throw(ArgumentError("RTC changed state before submission"))
         reply = Session.request!(connection, command; deadline_ns = deadline)
         return verify(connection, reply)
     finally
@@ -1118,8 +1114,8 @@ function _retain_stopped!(
     handle::Handle, deadline; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock()
 )
     record = _stopped_record(handle, deadline; clock)
-    handle.stage_root === nothing || Common.write_json(
-        joinpath(handle.stage_root, "final-launch.json"), record; atomic = true
+    handle.stage_root === nothing || S.write_launch_record(
+        joinpath(handle.stage_root, "final-launch.json"), record
     )
     record["phase"] == "stopped" &&
     get(record, "error", nothing) === nothing &&
@@ -1258,7 +1254,7 @@ function final_record(path::AbstractString; invocation = nothing, unit = nothing
     end
     retained = joinpath(base, "final-launch.json")
     record =
-        isfile(retained) ? Common.read_json(retained; maximum = 1024 * 1024) :
+        isfile(retained) ? S.read_launch_record(retained) :
         _launch_record(root, id)
     PipeWireAORTC.SessionLaunch.validate_ledger(record)
     record["unit"] == unit && record["invocation"] == id ||

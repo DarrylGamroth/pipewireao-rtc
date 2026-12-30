@@ -10,6 +10,9 @@ provide site policy. GUI and CLI tools are clients of the native controls.
 
 ## Current work
 
+New RTC deployments require [SDK 5.0.2](validation/rtc-review-20261229.md)
+for managed queue startup. CI runs both managed Link and telemetry selectors.
+
 RTC maintains [session protocol cases](../test/data/native-session-v1/README.md)
 for the Julia and Rust clients. The shared cases distinguish operations a
 client may submit from completions it must be able to observe.
