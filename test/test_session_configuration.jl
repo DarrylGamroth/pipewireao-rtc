@@ -496,32 +496,15 @@ end
 end
 
 module LaunchLedgerCleanupTests
-import Clocks
-using PipeWireAORTC
-import PipeWireAORTC.SessionLaunch: _read_ledger, validate_ledger, fail
 const events = String[]
-module S
-import PipeWireAORTC.SystemdOwners: valid_invocation, ROLE, PREFIX
-import ..events
 cancel_start_jobs!(args...; kwargs...) = push!(events, "cancel")
 cancel_unit_starts!(invocation, unit; kwargs...) = push!(events, "cancel $unit")
 cleanup_unit(unit; kwargs...) = push!(events, unit)
-end
-monotonic() = 0.0
-cleanup_record!(args...; kwargs...) =
-    (push!(events, "consumers"); error("unexpected consumer cleanup"))
-launch_record!(args...) = push!(events, "write")
 end
 
 @testset "ledger versions fence cleanup before manager mutations" begin
     L = PipeWireAORTC.SessionLaunch
     C = PipeWireAORTC.Common
-    source = read(
-        joinpath(pkgdir(PipeWireAORTC), "src/deployment/session_launch.jl"), String
-    )
-    position = first(findfirst("function cleanup_invocation!", source))
-    expression, _ = Meta.parse(source, position)
-    Core.eval(LaunchLedgerCleanupTests, expression)
     invocation = "0123456789abcdef0123456789abcdef"
     mktempdir() do root
         runtime = mkpath(joinpath(root, invocation))
@@ -537,15 +520,27 @@ end
         before = read(path)
         withenv("INVOCATION_ID" => invocation) do
             empty!(LaunchLedgerCleanupTests.events)
-            @test_throws ArgumentError LaunchLedgerCleanupTests.cleanup_invocation!(
-                root, invocation; source_role = "simulator"
+            @test_throws ArgumentError L.cleanup_invocation!(
+                root, invocation; source_role = "simulator", manager = LaunchLedgerCleanupTests
             )
             @test isempty(LaunchLedgerCleanupTests.events) && read(path) == before
-            for unreadable in (:missing, :malformed)
-                unreadable === :missing ? rm(path) : write(path, "{")
+            C.write_json(path, merge(record, Dict("version" => L.LEDGER_VERSION,
+                                                 "source_role" => "detector")))
+            @test_throws L.LaunchError L.cleanup_invocation!(
+                root, invocation; source_role = "simulator", manager = LaunchLedgerCleanupTests
+            )
+            @test isempty(LaunchLedgerCleanupTests.events)
+            for unreadable in (:missing, :malformed, :oversized)
+                if unreadable === :missing
+                    rm(path)
+                elseif unreadable === :malformed
+                    write(path, "{")
+                else
+                    write(path, " "^PipeWireAORTC.SystemdOwners.LAUNCH_RECORD_BYTES * "{}")
+                end
                 empty!(LaunchLedgerCleanupTests.events)
-                @test_throws L.LaunchError LaunchLedgerCleanupTests.cleanup_invocation!(
-                    root, invocation; source_role = "simulator"
+                @test_throws L.LaunchError L.cleanup_invocation!(
+                    root, invocation; source_role = "simulator", manager = LaunchLedgerCleanupTests
                 )
                 @test LaunchLedgerCleanupTests.events == [
                     "cancel",
@@ -556,6 +551,57 @@ end
                 ]
             end
         end
+    end
+end
+
+@testset "Bounded launch records retain recovery identity" begin
+    L = PipeWireAORTC.SessionLaunch
+    S = PipeWireAORTC.SystemdOwners
+    R = PipeWireAORTC.SessionRuntime
+    mktempdir() do root
+        id = "a"^32
+        runtime = mkdir(joinpath(root, id))
+        path = joinpath(runtime, "launch.json")
+        owner = Dict{String,Any}("pid" => 42, "error" => "")
+        record = Dict{String,Any}(
+            "version" => L.LEDGER_VERSION, "runtime" => runtime, "invocation" => id,
+            "source_role" => "detector", "owners" => Dict("detector" => owner), "padding" => "",
+        )
+        L.launch_record!(runtime, record)
+        record["padding"] = "x"^(S.LAUNCH_RECORD_BYTES - filesize(path))
+        L.launch_record!(runtime, record)
+        @test filesize(path) == S.LAUNCH_RECORD_BYTES
+        record["padding"] *= "x"
+        @test_throws ArgumentError S.save_unit_record!(runtime, record)
+        primary = ErrorException("owner failed")
+        failure = try
+            L.save_launch_failure!(runtime, record, primary)
+        catch error
+            error
+        end
+        @test failure isa CompositeException
+        @test first(failure.exceptions) === primary
+        @test last(failure.exceptions) isa ArgumentError
+        @test filesize(path) == S.LAUNCH_RECORD_BYTES
+        @test L.load_record(runtime, id, "detector")["invocation"] == id
+        record["padding"] = ""
+        diagnostic = repeat("α\\\"", 200_000)
+        redirect_stderr(devnull) do
+            for _ in 1:2
+                L.analysis_error!(record, ErrorException(diagnostic))
+                @test R._launch_record(root, id)["diagnostics_truncated"]
+            end
+            owner["error"] = diagnostic
+            record["cleanup_errors"] = [diagnostic]
+            S.save_unit_record!(runtime, record)
+            S.write_launch_record(joinpath(root, "final-launch.json"), record)
+        end
+        saved = L.load_record(runtime, id, "detector")
+        @test saved == S.read_launch_record(joinpath(root, "final-launch.json"))
+        @test saved["owners"]["detector"]["pid"] == 42
+        @test !isempty(saved["cleanup_errors"])
+        @test saved["owners"]["detector"]["error"] != diagnostic
+        @test owner["error"] == diagnostic
     end
 end
 

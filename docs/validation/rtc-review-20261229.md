@@ -20,3 +20,15 @@ With a short TMPDIR and no SDK override, the [managed selectors](../../test/inte
 passed 633 managed Link and 750 telemetry assertions. The portable FGN
 preparation and cleanup test passed 29, independent core identity passed
 13 and session configuration passed 246. The optional GUI reader was absent.
+
+## Recovery (#115)
+
+The original optional analysis probe wrote an unreadable launch record.
+The production writer now compacts diagnostics after JSON encoding and the
+cleanup coordinator processed that retained record through stopped state
+with a fixture manager. The two cleanup tests call package methods directly.
+An unreadable oversized record still permits only limited revocation.
+An exact 1 MiB record fits. If indispensable facts grow beyond the limit,
+including at completion, the new write fails and the last readable record
+survives. This does not guarantee that new completion facts can always fit.
+Portable managed preparation and cleanup passed 29 assertions.

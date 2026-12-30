@@ -271,7 +271,7 @@ function _direct_launch_record(root)
     !ispath(path) && !islink(path) && return nothing
     !islink(root) && !islink(path) ||
         throw(ArgumentError("direct launch receipt must use the exact systemd runtime"))
-    record = Common.read_json(path; maximum = 1024 * 1024)
+    record = S.read_launch_record(path)
     PipeWireAORTC.SessionLaunch.validate_ledger(record)
     get(record, "direct_attach", false) === true && record["runtime"] == root ||
         throw(ArgumentError("invalid direct launch receipt"))
@@ -285,7 +285,7 @@ function _launch_record(root, invocation)
         direct = _direct_launch_record(root)
         direct === nothing || return direct
     end
-    record = Common.read_json(path; maximum = 1024 * 1024)
+    record = S.read_launch_record(path)
     PipeWireAORTC.SessionLaunch.validate_ledger(record)
     get(record, "direct_attach", false) === false && record["runtime"] == runtime ||
         throw(ArgumentError("retained launch ledger differs from its invocation directory"))
@@ -345,7 +345,7 @@ function _read_failed_start_ledger(root, invocation)
     invocation === nothing ||
         id == invocation ||
         throw(ArgumentError("failed session ledger has a different invocation"))
-    record = Common.read_json(joinpath(directory, "launch.json"); maximum = 1024 * 1024)
+    record = S.read_launch_record(joinpath(directory, "launch.json"))
     return id, record
 end
 
@@ -519,7 +519,7 @@ function _reconcile_failed_start!(
                 Int(record["session_pid"]), UInt64(record["session_start_ticks"])
             ) &&
             throw(ArgumentError("failed session retained the RTC process"))
-        Common.write_json(joinpath(target, "final-launch.json"), record; atomic = true)
+        S.write_launch_record(joinpath(target, "final-launch.json"), record)
     end
     _unlink_stage!(unit, unit_file, deadline; clock)
     Common.write_json(
@@ -1118,8 +1118,8 @@ function _retain_stopped!(
     handle::Handle, deadline; clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock()
 )
     record = _stopped_record(handle, deadline; clock)
-    handle.stage_root === nothing || Common.write_json(
-        joinpath(handle.stage_root, "final-launch.json"), record; atomic = true
+    handle.stage_root === nothing || S.write_launch_record(
+        joinpath(handle.stage_root, "final-launch.json"), record
     )
     record["phase"] == "stopped" &&
     get(record, "error", nothing) === nothing &&
@@ -1258,7 +1258,7 @@ function final_record(path::AbstractString; invocation = nothing, unit = nothing
     end
     retained = joinpath(base, "final-launch.json")
     record =
-        isfile(retained) ? Common.read_json(retained; maximum = 1024 * 1024) :
+        isfile(retained) ? S.read_launch_record(retained) :
         _launch_record(root, id)
     PipeWireAORTC.SessionLaunch.validate_ledger(record)
     record["unit"] == unit && record["invocation"] == id ||

@@ -394,7 +394,7 @@ function retire!(runtime_root)
     invocation = S.valid_invocation(get(ENV, "INVOCATION_ID", ""))
     ledger = joinpath(runtime_root, invocation, "launch.json")
     isfile(ledger) || return nothing
-    record = C.read_json(ledger; maximum = 1024 * 1024)
+    record = S.read_launch_record(ledger)
     SessionLaunch.validate_ledger(record)
     record["invocation"] == invocation ||
         throw(ArgumentError("retirement ledger has a different invocation"))

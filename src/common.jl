@@ -392,15 +392,22 @@ Write a JSON value to `path`. With `atomic=true`, replace the target after writi
 temporary file in the same directory.
 """
 function write_json(path::AbstractString, value; atomic::Bool = false)
+    return write_payload(path, json_payload(value); atomic)
+end
+
+function json_payload(value)
     finite_json(value)
-    payload = JSON.json(value) * "\n"
+    return JSON.json(value) * "\n"
+end
+
+function write_payload(path, payload; atomic)
     mkpath(dirname(path))
     if atomic
         temporary, io = mktemp(dirname(path))
         try
             write(io, payload)
             close(io)
-            mv(temporary, path; force = true)
+            Base.Filesystem.rename(temporary, path)
         finally
             isopen(io) && close(io)
             ispath(temporary) && rm(temporary)

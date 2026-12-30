@@ -497,8 +497,6 @@ end
 end
 
 module InvocationCleanupProof
-import Clocks
-import PipeWireAORTC.SessionLaunch: validate_ledger, optional_role
 const events = String[]
 const invocation = "0123456789abcdef0123456789abcdef"
 module S
@@ -513,26 +511,32 @@ quiescent_unit(unit; kwargs...) = true
 remove_fragments!(args...; kwargs...) = push!(events, "remove fragments")
 end
 cleanup_role!(record, role, deadline; kwargs...) = push!(events, role)
-fail(message) = error(message)
-launch_record!(args...) = nothing
 end
 
 @testset "analysis is stopped and removed in the invocation sweep" begin
-    source = read(
-        joinpath(pkgdir(PipeWireAORTC), "src/deployment/session_launch.jl"), String
-    )
-    position = first(findfirst("function cleanup_record!", source))
-    expression, _ = Meta.parse(source, position)
-    Core.eval(InvocationCleanupProof, expression)
     owners = Dict(role => Dict{String,Any}() for role in ("core", "simulator", "julia"))
     owners["analysis-wfs"] = Dict("optional" => true)
     record = Dict{String,Any}(
         "version" => 2, "invocation" => INVOCATION, "owners" => owners, "error" => nothing,
     )
-    @test InvocationCleanupProof.cleanup_record!(
-        "/unused", record, INVOCATION, "simulator"
-    ) === nothing
+    mktempdir() do runtime
+        record["runtime"] = runtime
+        redirect_stderr(devnull) do
+            L.analysis_error!(record, ErrorException("x"^S.LAUNCH_RECORD_BYTES))
+        end
+        recovered = L._read_ledger(runtime)
+        @test recovered["diagnostics_truncated"]
+        @test L.cleanup_record!(
+            runtime, recovered, INVOCATION, "simulator";
+            service_result = "success",
+            manager = InvocationCleanupProof.S,
+            cleanup_role = InvocationCleanupProof.cleanup_role!,
+        ) === nothing
+        stopped = L._read_ledger(runtime)
+        @test stopped["phase"] == "stopped"
+        @test stopped["cleanup_complete"]
+        @test stopped["owners"] == owners
+    end
     @test InvocationCleanupProof.events ==
         ["core", "simulator", "julia", "analysis-wfs", "remove fragments"]
-    @test record["cleanup_complete"] === true
 end
