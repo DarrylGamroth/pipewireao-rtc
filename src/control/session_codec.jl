@@ -23,6 +23,11 @@ export PROFILE,
     decode_completion,
     decode_rejection
 
+# These V1 refusal texts distinguish retryable refusals from other errors
+# with the same errno. Changing either requires coordinated client evolution.
+const PENDING_REASON = "Session operation already pending"
+const SUPERSEDED_REASON = "Session token already used or superseded"
+
 const PROFILE = "pipewireao.rtc.session/1"
 const Runner = RunnerCodec
 const Envelope = ControlCodec

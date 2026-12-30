@@ -88,6 +88,18 @@ end
     )
     connection = S.Connection(D.SelectedSession(record, status), nothing)
     @test S.selected_status(connection) === status
+    command = C.RunnerCommand(:session_start)
+    op = C.operation_id(command)
+    reply = completion(R.Running; operation = op)
+    @test_throws ArgumentError S.check_step(connection, reply, command, R.Running)
+    valid = C.Completion(
+        E.ReplyHeader(identity, record.incarnation, Int64(11), op, Int32(0)),
+        reply.lifecycle, reply.result, nothing,
+    )
+    @test S.check_step(connection, valid, command, R.Running) === nothing
+    @test_throws ArgumentError S.check_step(connection, valid, command, R.Ready)
+    @test_throws ArgumentError S.check_step(connection, valid, C.RunnerCommand(:reset), R.Running)
+    @test S.render_direct(connection, valid)["state"] == "Running"
     recovery = PipeWireAORTC.CorrectionRecovery
     transport = recovery.SessionTransport(connection)
     @test recovery.transport_instance(transport) == status.incarnation

@@ -819,7 +819,10 @@ function session_status(
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline_ns::Int64 = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
 )
-    deadline = deadline_ns
+    return last(_verified_status(handle, deadline_ns, clock))
+end
+
+function _verified_status(handle, deadline, clock)
     live = _identity(handle.unit, handle.runtime_root; deadline, clock)
     (live.invocation, live.main_pid, live.start_ticks, live.cgroup) ==
     (handle.invocation, handle.main_pid, handle.start_ticks, handle.cgroup) ||
@@ -853,7 +856,7 @@ function session_status(
         ) for
         (role, item) in record["owners"] if !PipeWireAORTC.SessionLaunch.is_optional(item)
     )
-    return Dict{String,Any}(
+    return lifecycle, Dict{String,Any}(
         "unit" => handle.unit,
         "session_pid" => handle.main_pid,
         "session_start_ticks" => handle.start_ticks,
@@ -887,26 +890,15 @@ function ensure_running!(
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     deadline_ns::Int64 = Base.checked_add(Clocks.time_nanos(clock), Int64(30_000_000_000)),
 )
-    observed = session_status(handle; deadline_ns, clock)
-    if observed["phase"] == "ready"
-        completion = control!(
-            handle,
-            SessionCodec.RunnerCommand(:session_start);
-            deadline = deadline_ns,
-            clock,
-        )
-        completion["ok"] === true && completion["state"] == "Running" || throw(
-            ArgumentError(
-                "RTC session Start did not complete Running: " * string(
-                    get(completion, "error", nothing) === nothing ?
-                    get(completion, "result", nothing) : completion["error"],
-                ),
-            ),
-        )
-        observed = session_status(handle; deadline_ns, clock)
+    lifecycle, observed = _verified_status(handle, deadline_ns, clock)
+    if lifecycle === :ready
+        command = SessionCodec.RunnerCommand(:session_start)
+        _control_reply(handle, command, deadline_ns; clock, required = :ready) do connection, reply
+            Session.check_step(connection, reply, command, SessionCodec.Runner.Running)
+        end
+        lifecycle, observed = _verified_status(handle, deadline_ns, clock)
     end
-    observed["phase"] == "running" ||
-        throw(ArgumentError("RTC session did not retain Running"))
+    lifecycle === :running || throw(ArgumentError("RTC session did not retain Running"))
     return observed
 end
 
@@ -926,7 +918,7 @@ function control!(
     )
 end
 
-function _control_reply(verify, handle, command, deadline; clock)
+function _control_reply(verify, handle, command, deadline; clock, required = nothing)
     live = _identity(handle.unit, handle.runtime_root; deadline, clock)
     (live.invocation, live.main_pid, live.start_ticks, live.cgroup) ==
     (handle.invocation, handle.main_pid, handle.start_ticks, handle.cgroup) ||
@@ -939,6 +931,8 @@ function _control_reply(verify, handle, command, deadline; clock)
         status.incarnation == record["session_control_instance"] &&
         status.remote == record["remote"] ||
             throw(ArgumentError("direct control selected a different RTC session"))
+        required === nothing || status.lifecycle === required ||
+            throw(ArgumentError("RTC changed state before submission"))
         reply = Session.request!(connection, command; deadline_ns = deadline)
         return verify(connection, reply)
     finally

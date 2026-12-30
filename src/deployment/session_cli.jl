@@ -133,10 +133,8 @@ end
 function restart_step!(connection, operation, state, deadline)
     command = Session.RunnerCommand(operation)
     completion = SessionClient.request!(connection, command; deadline_ns = deadline)
-    reply = SessionClient.render_direct(connection, completion)
-    reply["ok"] === true && reply["state"] == state ||
-        throw(ArgumentError("RTC $operation did not complete in $state: $(reply["error"])"))
-    return reply
+    SessionClient.check_step(connection, completion, command, state)
+    return SessionClient.render_direct(connection, completion)
 end
 
 function restart_session(session_id::AbstractString; clock = Clocks.SystemNanoClock())
@@ -144,10 +142,10 @@ function restart_session(session_id::AbstractString; clock = Clocks.SystemNanoCl
     deadline = Base.checked_add(started, S.duration_ns(30))
     connection = SessionClient.select_session(session_id; deadline_ns = deadline, clock)
     try
-        hold = restart_step!(connection, :session_stop, "Ready", deadline)
-        reset = restart_step!(connection, :reset, "Ready", deadline)
+        hold = restart_step!(connection, :session_stop, Session.Runner.Ready, deadline)
+        reset = restart_step!(connection, :reset, Session.Runner.Ready, deadline)
         ready_elapsed_ns = Clocks.time_nanos(clock) - started
-        start = restart_step!(connection, :session_start, "Running", deadline)
+        start = restart_step!(connection, :session_start, Session.Runner.Running, deadline)
         running_elapsed_ns = Clocks.time_nanos(clock) - started
         return (; hold, reset, start, ready_elapsed_ns, running_elapsed_ns)
     finally
