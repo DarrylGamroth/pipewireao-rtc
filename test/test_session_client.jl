@@ -94,6 +94,21 @@ end
     @test recovery.transport_initial_token(transport) == status.query_token
 end
 
+@testset "Canonical UUIDs across locator, configuration and live profile" begin
+    configuration = PipeWireAORTC.SessionConfiguration
+    profile = PipeWireAORTC.SessionProfile
+    id = "01234567-89ab-cdef-0123-456789abcdef"
+    zero = "00000000-0000-0000-0000-000000000000"
+    for parse_id in (configuration.session_uuid, profile._session_uuid, D._session_id)
+        @test parse_id(id) == id
+        for invalid in (id * "\n", id * "x", uppercase(id), replace(id, 'a' => '\0'))
+            @test_throws Exception parse_id(invalid)
+        end
+    end
+    @test configuration.session_uuid(zero) == D._session_id(zero) == zero
+    @test_throws ArgumentError profile._session_uuid(zero)
+end
+
 @testset "Status command" begin
     @test S.parse_command(["status"]) isa S.RunnerCommand
 end

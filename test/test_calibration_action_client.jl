@@ -183,6 +183,21 @@ end
     end
 end
 
+@testset "Checked owner identity" begin
+    bootstrap = PipeWireAORTC.OwnerBootstrapClient
+    profile = PipeWireAORTC.SessionProfile.Profile()
+    for invalid in (false, true, 0, -1, typemax(UInt64)), pair in ((invalid, 1), (1, invalid))
+        @test_throws ArgumentError CalibrationActionClient.Binding("/unused", "node", pair...)
+        @test_throws ArgumentError bootstrap.Binding("/unused", "node", pair...)
+        @test_throws ArgumentError Generic.connect(
+            profile, "/unused", "node", pair...; deadline = Int64(0)
+        )
+    end
+    @test Generic.owner_identity(typemax(UInt32), UInt64(typemax(Int64))) ===
+        (typemax(UInt32), typemax(Int64))
+    @test_throws ArgumentError Generic.owner_identity(Int64(typemax(UInt32)) + 1, 1)
+end
+
 @testset "zero Collect retains known correlated responses for caller validation" begin
     cursor = Codec.AcquisitionCursor(1, 1, 0, 0)
     exposure = Codec.Exposure(1, 1, 1, 0, 1)

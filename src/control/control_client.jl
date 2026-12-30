@@ -738,6 +738,14 @@ bind_owner(registry, owner, client, observation) = bind(
     end,
 )
 
+function owner_identity(pid::Integer, instance::Integer)
+    pid isa Bool && throw(ArgumentError("owner PID must not be Bool"))
+    instance isa Bool && throw(ArgumentError("owner instance must not be Bool"))
+    0 < pid <= typemax(UInt32) || throw(ArgumentError("owner PID must fit positive Id"))
+    0 < instance <= typemax(Int64) || throw(ArgumentError("owner instance must fit positive Int64"))
+    return UInt32(pid), Int64(instance)
+end
+
 """
     connect(profile, remote, node_name, expected_pid, expected_instance; deadline, check=()->nothing)
 
@@ -766,10 +774,7 @@ function connect(
     trace::Union{Nothing,Trace} = nothing,
 )
     deadline = _deadline_ns(deadline)
-    0 < expected_pid <= typemax(UInt32) ||
-        throw(ArgumentError("expected owner PID must fit positive Id"))
-    0 < expected_instance <= typemax(Int64) ||
-        throw(ArgumentError("expected instance must be positive Int64"))
+    owner_pid, owner_instance = owner_identity(expected_pid, expected_instance)
     0 < ncodeunits(node_name) <= 128 && !occursin('\0', node_name) && isvalid(node_name) ||
         throw(ArgumentError("owner node name must be bounded nonempty UTF-8"))
     _supervise(check)
@@ -793,7 +798,7 @@ function connect(
         marker_name = controller.marker_name
     end
     observation = Observation(
-        profile, Int64(expected_instance), UInt32(expected_pid); trace
+        profile, owner_instance, owner_pid; trace
     )
     client = Client(
         ThreadLoop("deployment.native-control"),

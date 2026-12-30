@@ -16,20 +16,13 @@ struct Binding
     function Binding(
         remote::AbstractString, node::AbstractString, pid::Integer, instance::Integer
     )
-        _check_pid(pid)
-        _check_instance(instance)
+        owner, incarnation = Client.owner_identity(pid, instance)
         path = Client.private_remote(remote)
         occursin(r"^[a-zA-Z0-9_.-]{1,128}$", node) ||
             throw(ArgumentError("invalid bootstrap node name"))
-        0 < pid <= typemax(UInt32) || throw(ArgumentError("invalid bootstrap owner PID"))
-        0 < instance <= typemax(Int64) || throw(ArgumentError("invalid bootstrap instance"))
-        new(path, String(node), UInt32(pid), Int64(instance))
+        new(path, String(node), owner, incarnation)
     end
 end
-_check_pid(::Integer) = nothing
-_check_pid(::Bool) = throw(ArgumentError("bootstrap owner PID must not be Bool"))
-_check_instance(::Integer) = nothing
-_check_instance(::Bool) = throw(ArgumentError("bootstrap instance must not be Bool"))
 _require_status(reply) = error("bootstrap Status was not successful")
 _require_status(reply::Codec.Completion) =
     reply.header.result == 0 || error("bootstrap Status was not successful")

@@ -1,5 +1,6 @@
 """Direct session profile binding for the shared serialized native control client."""
 module SessionProfile
+import ..Common: canonical_session_uuid
 
 using PipeWireAO
 import ..ControlClient
@@ -40,7 +41,7 @@ function ControlClient.node_identity(::Profile, properties, previous)
 end
 _session_uuid(value) = throw(ArgumentError("invalid direct session UUID metadata"))
 function _session_uuid(value::AbstractString)
-    occursin(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", value) &&
+    canonical_session_uuid(value) &&
     value != "00000000-0000-0000-0000-000000000000" ||
         throw(ArgumentError("invalid direct session UUID metadata"))
     return value

@@ -20,12 +20,10 @@ struct Binding
     function Binding(
         remote::AbstractString, node::AbstractString, pid::Integer, instance::Integer
     )
-        0 < pid <= typemax(UInt32) || throw(ArgumentError("invalid calibration owner PID"))
-        0 < instance <= typemax(Int64) ||
-            throw(ArgumentError("invalid calibration owner incarnation"))
+        owner, incarnation = Client.owner_identity(pid, instance)
         0 < ncodeunits(node) <= 128 && isvalid(node) && !occursin('\0', node) ||
             throw(ArgumentError("invalid calibration action node"))
-        new(String(remote), String(node), UInt32(pid), Int64(instance))
+        new(String(remote), String(node), owner, incarnation)
     end
 end
 mutable struct Connection{C}

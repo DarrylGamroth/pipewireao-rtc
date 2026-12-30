@@ -10,6 +10,10 @@ public startup_phase, prepare_reference_clock, ACQUISITION_METADATA, TELEMETRY_M
 export read_json,
     read_yaml, parse_json, write_json, write_yaml, sha256_file, cli_arguments, run_checked
 
+canonical_session_uuid(value::AbstractString) =
+    ncodeunits(value) == 36 &&
+    occursin(r"\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z", value)
+
 function current_global(registry, original)
     current = PipeWireAO.find_global(registry, original.id)
     return current !== nothing && current.type == original.type &&
