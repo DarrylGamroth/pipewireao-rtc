@@ -32,3 +32,12 @@ An exact 1 MiB record fits. If indispensable facts grow beyond the limit,
 including at completion, the new write fails and the last readable record
 survives. This does not guarantee that new completion facts can always fit.
 Portable managed preparation and cleanup passed 29 assertions.
+
+## Deadline and startup test boundaries (#122)
+
+Session configuration, runtime and systemd owner tests passed 264, 155 and
+168 assertions. The tests invoke the real methods and substitute only the
+manager, liveness, cgroup and subprocess observations. In a disposable copy,
+changing the remaining-time check in SystemdOwners.checked from positive to
+nonnegative produced six failures in the signed budget tests. The normal
+implementation passed all 39 assertions in that group.

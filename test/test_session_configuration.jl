@@ -606,35 +606,21 @@ end
 end
 
 module FailedStartPreflightTests
-import Clocks
-import PipeWireAORTC
-const Common = PipeWireAORTC.Common
-const Runtime = PipeWireAORTC.SessionRuntime
-const _failed_start_record = Runtime._failed_start_record
-_read_failed_start_ledger(args...) = Runtime._read_failed_start_ledger(args...)
+const fragment = Ref("")
 const events = String[]
 struct ManagerStopObserved <: Exception end
-module S
-import PipeWireAORTC.SystemdOwners: valid_invocation
-import ..ManagerStopObserved
 const queries = Ref(0)
 function properties(args...; kwargs...)
     queries[] += 1
     queries[] == 1 || throw(ManagerStopObserved())
     return Dict(
         "LoadState" => "loaded",
-        "FragmentPath" => "/retained/session.service",
+        "FragmentPath" => fragment[],
         "InvocationID" => "0123456789abcdef0123456789abcdef",
         "MainPID" => "0",
         "ControlGroup" => "/test.slice/session.service",
     )
 end
-end
-monotonic() = 0.0
-remaining(args...) = 1.0
-_owned_link(args...) = nothing
-_exact_fragment(args...) = true
-_unrun_instance(args...; kwargs...) = false
 checked(args...; kwargs...) = push!(events, "stop")
 end
 
@@ -642,15 +628,18 @@ end
     R = PipeWireAORTC.SessionRuntime
     C = PipeWireAORTC.Common
     F = FailedStartPreflightTests
-    source = read(
-        joinpath(pkgdir(PipeWireAORTC), "src/deployment/session_runtime.jl"), String
-    )
-    position = first(findfirst("function _reconcile_failed_start!", source))
-    expression, _ = Meta.parse(source, position)
-    Core.eval(F, expression)
     invocation = "0123456789abcdef0123456789abcdef"
     unit = "pipewireao-session@test.service"
     mktempdir() do root
+        F.fragment[] = touch(joinpath(root, unit))
+        function reconcile()
+            withenv("XDG_RUNTIME_DIR" => root) do
+                R._reconcile_failed_start!(
+                    root, unit, root, F.fragment[], true, ErrorException("start failed");
+                    properties = F.properties, run_command = F.checked,
+                )
+            end
+        end
         runtime = mkpath(joinpath(root, invocation))
         path = joinpath(runtime, "launch.json")
         C.write_json(
@@ -663,30 +652,16 @@ end
             ),
         )
         empty!(F.events)
-        F.S.queries[] = 0
-        @test_throws ArgumentError F._reconcile_failed_start!(
-            root,
-            unit,
-            root,
-            "/retained/session.service",
-            true,
-            ErrorException("start failed"),
-        )
-        @test isempty(F.events) && F.S.queries[] == 0
+        F.queries[] = 0
+        @test_throws ArgumentError reconcile()
+        @test isempty(F.events) && F.queries[] == 0
         for unreadable in (:missing, :malformed)
             unreadable === :missing ? rm(path) : write(path, "{")
             empty!(F.events)
-            F.S.queries[] = 0
-            @test_throws F.ManagerStopObserved F._reconcile_failed_start!(
-                root,
-                unit,
-                root,
-                "/retained/session.service",
-                true,
-                ErrorException("start failed"),
-            )
+            F.queries[] = 0
+            @test_throws F.ManagerStopObserved reconcile()
             @test F.events == ["stop"]
-            @test F.S.queries[] == 2
+            @test F.queries[] == 2
             # The later strict ledger read still rejects missing/malformed data.
             expected = try
                 C.read_json(path)

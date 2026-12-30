@@ -370,6 +370,8 @@ function _reconcile_failed_start!(
     primary;
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
     direct::Bool = false,
+    properties = S.properties,
+    run_command = checked,
 )
     # Unreadable launch evidence must not prevent the exact unit stop and its
     # ExecStopPost ingress revocation. A readable old layout still refuses
@@ -383,7 +385,7 @@ function _reconcile_failed_start!(
     previous = Clocks.time_nanos(clock)
     deadline = Base.checked_add(previous, Int64(320_000_000_000))
     _owned_link(unit, unit_file) # Reject a same-name replacement before stopping.
-    before = S.properties(unit; extra = "FragmentPath", deadline, clock)
+    before = properties(unit; extra = "FragmentPath", deadline, clock)
     if !start_attempted && _unrun_instance(before, unit, root, deadline; clock)
         # Link/daemon-reload failed before Start. The manager still exposes
         # only an unrun inherited template (or no unit), so no stop is owed.
@@ -416,7 +418,7 @@ function _reconcile_failed_start!(
         start_attempted ||
         _unit_has_jobs(unit, deadline; clock)
         stop_error = try
-            checked(["systemctl", "--user", "stop", unit], deadline; limit = 300, clock)
+            run_command(["systemctl", "--user", "stop", unit], deadline; limit = 300, clock)
             nothing
         catch error
             error # A timeout may have completed the stop; observe before deciding.
@@ -430,7 +432,7 @@ function _reconcile_failed_start!(
             throw(ArgumentError("session clock regressed"))
         previous = current
         remaining(deadline, 5, current)
-        values = S.properties(unit; extra = "FragmentPath", deadline, clock)
+        values = properties(unit; extra = "FragmentPath", deadline, clock)
         if values["LoadState"] != "not-found"
             fragment = values["FragmentPath"]
             _exact_fragment(fragment, unit_file) ||

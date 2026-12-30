@@ -646,6 +646,7 @@ function wait_core!(
     socket;
     managed = false,
     seconds = 15,
+    alive = S.alive,
     clock::Clocks.AbstractNanoClock = Clocks.SystemNanoClock(),
 )
     previous = Clocks.time_nanos(clock)
@@ -655,7 +656,7 @@ function wait_core!(
         current >= previous || fail("private core wait clock regressed")
         previous = current
         current < deadline || break
-        S.alive(service) || fail("private core exited before its socket was available")
+        alive(service) || fail("private core exited before its socket was available")
         if ispath(managed ? socket * "-manager" : socket)
             try
                 managed && return claim_manager(socket)
