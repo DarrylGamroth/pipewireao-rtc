@@ -145,6 +145,20 @@ end
         spec["artifacts"]["core.conf"] = nothing
         deployment = joinpath(root, "deployment.conf")
         @test A.validate_deployment(spec, deployment, root) === nothing
+        for address in ("science:out", "science:out:0", "science:out 0")
+            row = Dict("output" => address, "input" => "sink:in", "passive" => true)
+            document = Dict("links" => [row])
+            C.write_json(session, document)
+            links = D.validate_session_links(document)
+            @test only(links).passive
+            @test only(links).output.port == split(address, ':'; limit = 2)[2]
+            @test A.validate_deployment(spec, deployment, root, links) === nothing
+            @test A.validate_deployment(spec, deployment, root) === nothing
+            @test A.validate_deployment(
+                merge(spec, Dict("analysis" => [])), deployment, root
+            ) === nothing
+        end
+        C.write_json(session, Dict("links" => []))
         # Optional calibrated prefixes retain the ordinary sealed FITS authority.
         bindings = joinpath(root, "parameters.conf")
         fits = joinpath(root, "background.fits")

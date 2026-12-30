@@ -162,7 +162,7 @@ function observation_queues(spec, root, prefix)
     return sources, sinks, playback_by_capture
 end
 
-function validate_deployment(spec, path, prefix)
+function validate_deployment(spec, path, prefix, required_links = nothing)
     entries = get(spec, "analysis", [])
     deployment_analysis_entries(entries)
     isempty(entries) && return nothing
@@ -176,12 +176,12 @@ function validate_deployment(spec, path, prefix)
     root = dirname(abspath(path))
     artifacts = spec["artifacts"]
     sources, sinks, playback_by_capture = observation_queues(spec, root, prefix)
-    session = D.decode(D.relative_asset(root, spec["session"]), prefix)
-    required_inputs, required_outputs = Set{String}(), Set{String}()
-    for link in get(session, "links", [])
-        push!(required_inputs, endpoint(link["input"]).node)
-        push!(required_outputs, endpoint(link["output"]).node)
+    if required_links === nothing
+        session = D.decode(D.relative_asset(root, spec["session"]), prefix)
+        required_links = D.session_links(session)
     end
+    required_inputs = Set(link.input.node for link in required_links)
+    required_outputs = Set(link.output.node for link in required_links)
     client = get(get(spec, "client", Dict()), "analysis", nothing)
     analysis_client(client, artifacts)
     client_config = D.decode(D.relative_asset(root, client), prefix)
