@@ -239,13 +239,15 @@ function prepare_fixture(path, unit, root, launcher)
     end
     try
         S.notify_ready!()
-        while !session.done
+        stop = launcher * ".stop"
+        while !session.done && !isfile(stop)
             RTC.MediaSession.Agent.do_work(session)
             sleep(0.001)
         end
     finally
         close(session)
     end
+    touch(launcher * ".closed")
 end
 
 function host_has_parameter_port(record, prefix)
@@ -293,13 +295,19 @@ function check_managed_prepare(plugin)
         root = joinpath(ENV["XDG_RUNTIME_DIR"], name)
         fixture(package, plugin, prefix, cpu, publisher_cpu, julia, project)
         coverage = filter(startswith("--code-coverage="), Base.julia_cmd().exec)
+        # ExecStop must wait for the fixture to close the session and flush Julia coverage.
+        # Otherwise systemd sends SIGTERM as soon as the stop command returns.
         julia_cleanup = join(D.shell_quote.([julia; coverage]), ' ')
         launcher = joinpath(package, "cleanup")
         write(
             launcher,
             """
 #!/bin/sh
-if [ "\$1" = request-stop ]; then exit 0; fi
+if [ "\$1" = request-stop ]; then
+    : > "\$0.stop"
+    while kill -0 "\$MAINPID" 2>/dev/null; do sleep 0.05; done
+    exit 0
+fi
 exec $julia_cleanup --startup-file=no --project=$(D.shell_quote(project)) $(D.shell_quote(@__FILE__)) "\$@"
 """,
         )
@@ -438,6 +446,7 @@ ExecStopPost=$launcher cleanup --invocation \${INVOCATION_ID} --runtime-root $ro
                 Dict("MANAGED_FGN_PLUGIN" => plugin),
             )
             run(`systemctl --user stop $unit`)
+            @test isfile(launcher * ".closed")
             stopped = Launch.load_record(runtime, invocation, "detector")
             @test stopped["cleanup_complete"] && stopped["unit_files_removed"]
             @test all(

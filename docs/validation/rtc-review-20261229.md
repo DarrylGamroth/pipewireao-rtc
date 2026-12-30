@@ -173,3 +173,26 @@ and native management reports with `.github/check_coverage.jl` gave
 Both exceed the unchanged strict 90% threshold. The live parameter
 transfer is a separate functional check in both comparisons. These are
 local results. Hosted Actions has not run on this branch.
+
+## Hosted coverage follow-up (2026-12-30)
+
+[Merge run 52709799008](https://github.com/DarrylGamroth/pipewireao-rtc/actions/runs/52709799008)
+passed both test jobs at `0db6e51b` but failed combined coverage.
+Running the same checker on the four downloaded reports reproduced
+25,043/27,974 (89.522%). Compared with the preceding successful run,
+147 unchanged lines of session_launch.jl lost coverage.
+
+In a clean worktree (`rtc-125-coverage`, branch `codex/rtc-125-coverage`),
+the portable preparation fixture's no-op ExecStop led to SIGTERM during
+Julia execution. The original 29 checks still passed. Local Julia 1.13.5
+could emit coverage even after SIGTERM, so the missing hosted counters
+alone cannot prove the precise point at which the runner lost them.
+
+The fixture now requests a cooperative exit and waits for the service to
+finish under the unit's existing stop timeout. ExecStopPost still runs
+the real cleanup. Repeating the managed graph preparation step with the
+old no-op stop failed the new session-close assertion. Cooperative stop
+passed 30/30 with no SIGTERM to the fixture. Its preparation process
+exercised 355 lines absent from the failed reports. The local diagnostic
+combination with those reports reached 90.870%. Only a fresh hosted run
+can verify the gate. No production code or coverage rules changed.
